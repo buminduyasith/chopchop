@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from . import plain
+from . import reviewed as reviewed_lib
 from . import tasks as tasklib
 from .features import read_front_matter
 
@@ -61,6 +62,16 @@ def approved(meta):
     status = str(meta.get("status") or "")
     ok = status.startswith("approved") or bool(meta.get("approved_by"))
     return ok and not meta.get("changed_since_approval")
+
+
+def reviewed(meta, path=None):
+    """True when an agent reviewed a design.md or spec.md and its words did not change since. Never an approval.
+    With no path, only the front matter is read (the dashboard's doc list)."""
+    if not meta or not str(meta.get("reviewed_by") or "").strip():  # an empty reviewed_by is no mark
+        return False
+    if meta.get("changed_since_approval"):
+        return False
+    return reviewed_lib.fresh(meta, path) if path else True
 
 
 # --------------------------------------------------------------------------- the parts
@@ -193,14 +204,14 @@ def read(feature):
         stage, who, text, nxt = at("design", "chopchop", "Next: write the design.", "design")
     elif str((design or {}).get("status") or "") == "changes-needed":
         stage, who, text, nxt = at("design", "chopchop", "The lead asked for changes. Next: change the design.", "design")
-    elif not approved(design):
+    elif not (approved(design) or reviewed(design, f["design"])):
         again = " It changed after the last approval." if (design or {}).get("changed_since_approval") else ""
         stage, who, text, nxt = at("design", "lead", "The lead reads the design and approves it.%s" % again, None, None,
                                    "approve the design")
     elif not exists["spec_json"] or str((spec or {}).get("status") or "draft") == "draft":
         stage, who, text, nxt = at("spec", "chopchop", "Next: write the spec." if not exists["spec_json"]
                                    else "The spec has open checks. Next: finish it.", "spec")
-    elif not found and not approved(spec):
+    elif not found and not (approved(spec) or reviewed(spec, f["spec"])):
         stage, who, text, nxt = at("spec", "you", "Read the spec. Say approve when it is right.", None, None,
                                    "approve the spec")
     elif not found:
@@ -261,7 +272,9 @@ def read(feature):
         "docs": {k: str(v) for k, v in f.items() if exists.get(k) and k not in ("tasks", "comments", "auto")},
         "status": {"brief": (brief or {}).get("status"), "design": (design or {}).get("status"),
                    "spec": (spec or {}).get("status"), "brief_ok": approved(brief), "design_ok": approved(design),
-                   "spec_ok": approved(spec)},
+                   "spec_ok": approved(spec), "design_reviewed": reviewed(design, f["design"]),
+                   "spec_reviewed": reviewed(spec, f["spec"]),
+                   "reviewed_by": (spec or {}).get("reviewed_by") or (design or {}).get("reviewed_by")},
         "tasks": dict(counts, total=len(found), committed=len(committed)),
         "auto": auto, "comments": {k: v for k, v in com.items() if k != "prs"}, "prs": com["prs"],
     }

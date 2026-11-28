@@ -23,9 +23,10 @@ HEADINGS = [
 APPENDIX = "Likely questions"
 BLOCKS = {"architecture": 2, "flow": 5, "decisions": 8, "approval": 12}
 BUDGETS = {"small": 500, "medium": 1300, "large": 1800}
-STATUSES = ["draft", "approved", "approved-with-conditions", "changes-needed"]
-STATUS_TEXT = {"draft": "Draft. Not approved yet.", "approved": "Approved.",
-               "approved-with-conditions": "Approved with conditions.", "changes-needed": "Changes needed."}
+STATUSES = ["draft", "agent-reviewed", "approved", "approved-with-conditions", "changes-needed"]
+STATUS_TEXT = {"draft": "Draft. Not approved yet.", "agent-reviewed": "Reviewed by an agent, not approved by a person.",
+               "approved": "Approved.", "approved-with-conditions": "Approved with conditions.",
+               "changes-needed": "Changes needed."}
 MAX_DIAGRAMS = 4
 LONG_SENTENCE = plain.LONG_SENTENCE
 BANNED = plain.BANNED

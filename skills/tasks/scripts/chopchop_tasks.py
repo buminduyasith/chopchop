@@ -30,7 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from chopchoplib import board, cite, events, features, gitops, plain, specdata, tasks  # noqa: E402
+from chopchoplib import board, cite, events, features, gitops, plain, specdata, stage, tasks  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
@@ -364,7 +364,9 @@ def cmd_from_spec(args, ws):
         raise UsageError("The spec is not ready: run /chopchop:spec --build %s until it says ready." % feature.number)
     smeta = features.read_front_matter(feature.path / specdata.SPEC_DIR / specdata.SPEC_MD)
     notes = []
-    if not smeta.get("approved_by"):
+    if not smeta.get("approved_by") and stage.reviewed(smeta, feature.path / specdata.SPEC_DIR / specdata.SPEC_MD):
+        notes.append("the spec was reviewed by an agent (%s), not approved by a person." % smeta["reviewed_by"])
+    elif not smeta.get("approved_by"):
         notes.append("the spec is not approved yet. A person says yes with /chopchop:spec --approve \"Name\".")
     elif smeta.get("changed_since_approval"):
         notes.append("the spec changed after %s approved it. A person approves it again with "
