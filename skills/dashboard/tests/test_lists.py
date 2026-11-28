@@ -1,0 +1,216 @@
+"""The dashboard and feature lists: /api/lists, /api/list/<n>, the agent-reviewed gate and the watcher."""
+
+import json
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PLUGIN = HERE.parents[2]
+sys.path.insert(0, str(HERE.parent / "scripts"))
+sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
+
+import chopchop_dashboard  # noqa: E402
+from chopchoplib import reviewed  # noqa: E402
+from chopchoplib.features import render_front_matter  # noqa: E402
+from dashlib import data, watch  # noqa: E402
+
+PULL = "https://github.com/o/r/pull/7"
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def item(n, title, feature=None, step="queued", needs=None):
+    return {"n": n, "title": title, "slug": title.lower().replace(" ", "-"), "needs": needs or [], "feature": feature,
+            "step": step, "reason": None}
+
+
+WORDS = ("# Feature list · Refund reason and export\n\n## Summary\n\n- Two features.\n\n"
+         "## Feature 1: Refund reason\n\n**What you get:** a reason.\n")
+
+
+class ListServer(unittest.TestCase):
+    """A real server on a free port, over a small workspace made for each test."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = Path(self.tmp.name) / "_chopchop"
+        self.ws.mkdir()
+        self.server = None
+
+    def tearDown(self):
+        if self.server:
+            self.server.stopping.set()
+            self.server.shutdown()
+            self.server.close()
+        self.tmp.cleanup()
+
+    def start(self):
+        self.server = chopchop_dashboard.open_server(self.ws, free_port())
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
+        return self.server.url
+
+    def make_list(self, name="001-refund-extras", items=None, status="draft", words=WORDS, **extra):
+        folder = self.ws / "lists" / name
+        state = {"version": 1, "number": int(name[:3]), "slug": name[4:], "message": "add a refund reason and an export",
+                 "status": status, "approved_by": None, "approved_on": None, "saved": 0,
+                 "items": items if items is not None else [item(1, "Refund reason"), item(2, "Refund export", needs=[1])]}
+        state.update(extra)
+        write(folder / "list.json", json.dumps(state))
+        if words:
+            write(folder / "list.md", words)
+        return folder
+
+    def make_feature(self, number=2, name=None):
+        folder = self.ws / (name or "%03d-IDEA-%d-refund-reason" % (number, number))
+        write(folder / "requirements" / "requirement.md", "# Refund reason\n")
+        return folder
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen(self.server.url + path, timeout=10) as r:
+                return r.status, json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.loads(e.read().decode("utf-8") or "{}")
+            finally:
+                e.close()
+
+    def test_lists_route_shows_a_draft_list(self):
+        self.make_list()
+        self.start()
+        status, body = self.get("/api/lists")
+        self.assertEqual(status, 200)
+        row = body["lists"][0]
+        self.assertEqual((row["number"], row["status"], row["counts"]["items"]), (1, "draft", 2))
+        self.assertEqual(row["title"], "Refund reason and export")
+        self.assertEqual(row["folder"], "001-refund-extras")
+        status, body = self.get("/api/list/1")
+        self.assertEqual(status, 200)
+        self.assertIn("<h1", body["words"]["html"])
+        self.assertEqual([i["title"] for i in body["items"]], ["Refund reason", "Refund export"])
+        self.assertEqual(self.get("/api/list/9"), (404, {"error": "No feature list 9."}))
+        self.assertEqual(len(self.get("/api/features")[1]["lists"]), 1)   # the home data has the lists
+
+    def test_list_view_groups_each_features_prs_once(self):
+        self.make_list(status="running", items=[item(1, "Refund reason", feature=2, step="building")])
+        feature = self.make_feature(2)
+        write(feature / "work" / "auto.json", json.dumps({"tasks": {}, "repos": {"app": {"pr": PULL}}}))
+        write(feature / "tasks" / "T01-reason.md", render_front_matter(
+            {"id": "T01", "title": "Reason", "repo": "app", "wave": 1, "size": "S", "status": "done",
+             "depends_on": [], "touches": [], "pr": PULL}) + "\n# T01\n")
+        self.start()
+        status, body = self.get("/api/list/1")
+        self.assertEqual(status, 200)
+        links = body["items"][0]["links"]
+        self.assertEqual(len(links), 1)
+        self.assertEqual((links[0]["url"], links[0]["repo"], links[0]["tasks"]), (PULL, "app", ["T01"]))
+        feat = body["items"][0]["feature"]
+        self.assertEqual((feat["number"], feat["folder"]), (2, "002-IDEA-2-refund-reason"))
+        self.assertIn("label", feat)
+
+    def test_a_broken_list_json_still_shows_the_page(self):
+        self.make_feature(2)
+        folder = self.ws / "lists" / "001-refund-extras"
+        write(folder / "list.json", '{"items": [')
+        self.start()
+        status, body = self.get("/api/features")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["lists"][0]["error"].startswith("list.json cannot be read: "), body["lists"][0]["error"])
+        self.assertNotIn(str(self.ws), body["lists"][0]["error"])
+        self.assertEqual(body["lists"][0]["items"], [])
+        self.assertEqual([f["number"] for f in body["features"]], [2])
+        status, body = self.get("/api/list/1")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["error"].startswith("list.json cannot be read"), body["error"])
+        self.assertEqual((body["number"], body["items"]), (1, []))
+
+    def test_reviewed_gate_is_agent_reviewed_not_approved(self):
+        feature = self.make_feature(2)
+        write(feature / "requirements" / "brief.md", render_front_matter({"status": "approved", "approved_by": "Asha"}) + "\n# B\n")
+        design = write(feature / "design" / "design.md", render_front_matter({"status": "draft"}) + "\n# Design\n\nWords.\n")
+        reviewed.mark(design, "chopchop:reviewer")
+        self.start()
+        status, body = self.get("/api/feature/2")
+        self.assertEqual(status, 200)
+        gate = next(g for g in body["gates"] if g["id"] == "design")
+        self.assertEqual(gate["state"], "agent-reviewed")
+        self.assertIsNone(gate["approved_by"])
+        self.assertEqual(gate["reviewed_by"], "chopchop:reviewer")
+        doc = next(d for d in body["docs"] if d["key"] == "design")
+        self.assertEqual((doc["status"], doc["approved_by"], doc["ok"]), ("agent-reviewed", None, False))
+        self.assertEqual(doc["reviewed_by"], "chopchop:reviewer")
+        # A change to the words after the mark: the gate is open again.
+        design.write_text(design.read_text(encoding="utf-8") + "\nMore words.\n", encoding="utf-8")
+        gate = next(g for g in self.get("/api/feature/2")[1]["gates"] if g["id"] == "design")
+        self.assertEqual(gate["state"], "open")
+
+    def test_watch_sees_list_changes(self):
+        folder = self.make_list()
+        watcher = watch.Watcher(self.ws, watch.Hub())
+        self.assertIsNone(watcher.changes())
+        write(folder / "list.json", (folder / "list.json").read_text(encoding="utf-8").replace("draft", "approved"))
+        message = watcher.changes()
+        self.assertEqual(message["lists"], ["001-refund-extras"])
+        self.assertEqual(message["features"], [])
+        self.assertIsNone(watcher.changes())
+
+    def test_list_routes_are_read_only(self):
+        folder = self.make_list()
+        before = (folder / "list.json").read_text(encoding="utf-8")
+        self.start()
+        for path in ("/api/lists", "/api/list/1"):
+            req = urllib.request.Request(self.server.url + path, method="POST", data=b"x")
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(e.exception.code, 405)
+            e.exception.close()
+        self.assertEqual((folder / "list.json").read_text(encoding="utf-8"), before)
+
+    def test_list_route_refuses_zero_and_non_numbers(self):
+        self.make_list()
+        self.start()
+        self.assertEqual(self.get("/api/list/0"), (404, {"error": "No feature list 0."}))
+        for path in ("/api/list/abc", "/api/list/1/x"):
+            status, body = self.get(path)
+            self.assertEqual(status, 404, path)
+            self.assertIn("Nothing here", body["error"])
+
+    def test_list_view_shows_an_item_whose_feature_folder_is_gone(self):
+        self.make_list(items=[item(1, "Refund reason", feature=7, step="building")])
+        self.start()
+        status, body = self.get("/api/list/1")
+        self.assertEqual(status, 200)
+        self.assertEqual(body["items"][0]["feature"], {"number": 7, "missing": True})
+        self.assertEqual(body["items"][0]["links"], [])
+
+    def test_list_store_outside_the_workspace_is_skipped(self):
+        self.make_list()
+        outside = Path(self.tmp.name) / "elsewhere"
+        write(outside / "list.json", json.dumps({"status": "draft", "items": []}))
+        (self.ws / "lists" / "002-x").symlink_to(outside, target_is_directory=True)
+        self.start()
+        self.assertEqual([r["number"] for r in self.get("/api/lists")[1]["lists"]], [1])
+        self.assertEqual(self.get("/api/list/2"), (404, {"error": "No feature list 2."}))
+        self.assertEqual([n for n, _ in data.list_stores(self.ws)], [1])
+
+
+if __name__ == "__main__":
+    unittest.main()
