@@ -213,7 +213,7 @@ class PluginTest(unittest.TestCase):
                                                           "ref": "v%s" % manifest["version"]})
         names = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
         self.assertEqual(names, ["auto", "check", "code", "comments", "dashboard", "design", "diagram", "groom", "init", "learn",
-                                 "review", "run", "spec", "stories", "tasks", "update"])
+                                 "list", "review", "run", "spec", "stories", "tasks", "update"])
         for name in names:
             text = (SKILLS / name / "SKILL.md").read_text()
             self.assertTrue(text.startswith("---\nname: %s\n" % name), name)
@@ -227,6 +227,13 @@ class PluginTest(unittest.TestCase):
             self.assertTrue(text.startswith("---\nname: %s\ndescription: " % name), name)
             self.assertNotIn("Agent", text.split("---")[1], name)  # helpers never start helpers
             self.assertNotIn("\u2014", text, name)
+
+    def test_list_skill_relays_lines_and_never_approves(self):
+        text = (SKILLS / "list" / "SKILL.md").read_text()
+        for must in ["--next", "Never read the code", "Agents never approve", "--reviewed",
+                     "Ask the user only when the script prints an Ask: line", "--no-pause"]:
+            self.assertIn(must, text)
+        self.assertNotIn("approved_by", text)  # the agent mark is reviewed_by, a person's yes is not written here
 
 
 if __name__ == "__main__":

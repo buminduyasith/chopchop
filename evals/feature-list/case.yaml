@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: feature-list
+description: /chopchop:list on the refunds sample writes a plain-words feature list, shows it, and stops at the one approval without approving anything itself.
+tags: [list, slow]
+context:
+  scaffold_script: scaffold.sh
