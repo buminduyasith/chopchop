@@ -471,18 +471,24 @@ def cmd_branch(args, ws):
     problem = gitops.safe_name(name, base)
     if problem:
         raise UsageError(problem)
+    starts = {}
+    for item in args.from_branch or []:
+        repo, _, branch = item.partition("=")
+        if repo not in used or not branch:
+            raise UsageError("--from names %s, which is not one of this feature's repos: %s" % (repo, ", ".join(used)))
+        starts[repo] = branch
 
     results = []
     for r in used:
         path = repo_dir(ws, repos[r])
         if args.create:
-            res = gitops.create_branch(path, name, base, push=not args.no_push)
+            res = gitops.create_branch(path, name, base, push=not args.no_push, start=starts.get(r))
         else:
             exists = gitops.is_repo(path) and (gitops.local_branch_exists(path, name) or
                                                (gitops.has_remote(path) and gitops.remote_branch_exists(path, name)))
             res = {"status": "exists" if exists else "planned",
                    "message": "already there" if exists else
-                   ("will be created from origin/%s and pushed" % base if gitops.is_repo(path)
+                   ("will be created from origin/%s and pushed" % starts.get(r, base) if gitops.is_repo(path)
                     else "%s is not a git repo" % path)}
         res.update({"repo": r, "path": str(path)})
         results.append(res)
@@ -491,6 +497,9 @@ def cmd_branch(args, ws):
     if args.create and any(r["status"] in ("created", "exists") for r in results):
         plan_meta["base_branch"] = base
         plan_meta["feature_branch"] = name
+        cut = {r["repo"]: starts[r["repo"]] for r in results if r["status"] == "created" and r["repo"] in starts}
+        if cut:  # only a branch that was really cut from the start branch is stacked on it
+            plan_meta["stacked_on"] = dict(plan_meta.get("stacked_on") or {}, **cut)  # base_branch stays base
         plan_meta["branch_repos"] = sorted(set(plan_meta.get("branch_repos") or []) |
                                            {r["repo"] for r in results if r["status"] in ("created", "exists")})
         plan_path = tasks_dir(feature) / tasks.PLAN_FILE
@@ -657,6 +666,8 @@ def build_parser():
     p.add_argument("--create", action="store_true", help="with --branch: create and push it")
     p.add_argument("--branch-name", help="with --branch: use this name instead of the suggested one")
     p.add_argument("--no-push", action="store_true", help="with --branch --create: do not push")
+    p.add_argument("--from", dest="from_branch", action="append", metavar="REPO=BRANCH",
+                   help="with --branch --create: cut this repo's branch from BRANCH (a stacked feature)")
     p.add_argument("--status", nargs="?", const="", metavar="REF", help="write status.md and say where each task stands")
     p.add_argument("--open", action="store_true", help="with --status: start the live dashboard and open it")
     p.add_argument("--set", nargs=2, metavar=("TASK", "STATUS"), help="set a task's status")
