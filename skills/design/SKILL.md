@@ -1,7 +1,7 @@
 ---
 name: design
-description: Turn the approved brief, or an idea and the feature's stories, into a short design a lead can approve. Reads the brief and the grooming answers first, learns the existing system, asks at most 2 short rounds of questions with answers to pick, keeps every real choice in options.md, draws a high-level design and a main flow with the diagram skill, checks every claim against the code, and writes design.md in Markdown with a Summary on top, plus a short review message to send the lead. Use when the user runs design, wants a design, a technical design or a solution for a feature or an idea, wants to change a choice, has feedback from a lead, or wants to record an approval. --auto does it with no design questions.
-argument-hint: "<idea, file or image> [--auto] | \"lead's notes\" | --pick 2=B | --approve \"Name\" | --open"
+description: Turn the approved brief, or an idea and the feature's stories, into a short design a lead can approve. Reads the brief and the grooming answers first, learns the existing system, asks at most 2 short rounds of questions with answers to pick, keeps every real choice in options.md, draws a high-level design and a main flow with the diagram skill, checks every claim against the code, and writes design.md in Markdown with a Summary on top, plus a short review message to send the lead. Use when the user runs design, wants a design, a technical design or a solution for a feature or an idea, wants to change a choice, has feedback from a lead, or wants to record an approval. --auto does it with no design questions. --worker is for a writer subagent of a feature list.
+argument-hint: "<idea, file or image> [--auto] [--worker] | \"lead's notes\" | --pick 2=B | --approve \"Name\" | --open"
 ---
 
 # Design
@@ -22,6 +22,7 @@ diagrams follow the diagram skill (`${CLAUDE_SKILL_DIR}/../diagram/SKILL.md`).
 | --- | --- |
 | an idea, a file, or a pasted image | Steps 1 to 11. |
 | the same, with `--auto` | Steps 1 to 11 with no design questions: see "--auto" below. With no helper settings yet, the recommended ones are saved (step 2). |
+| `--worker` | Only when a writer brief from /chopchop:list says so. Like --auto, and also: no helpers at all (you are a subagent and cannot start one), read the code yourself, skip the mock-lead review, the check skill and the cold read (a separate reviewer does them), and never approve. Unit and integration tests only: journeys: [] and checks: [], so no prove task and nothing to sign. Finish with --build until it is ready, then stop. |
 | nothing | Go on from where the last run stopped (`--prepare` shows it). |
 | text, when the feature already has a design | It is feedback, such as a lead's notes: see "Feedback". Say in your first line how you read it. |
 | `--pick 2=B` | `chopchop_design.py --pick 2=B`, then fix the prose the pick touches and build again. |
@@ -217,6 +218,21 @@ No design questions. Skip steps 5 and 8: take your guesses and your recommended 
 including the mock lead review. The approval block and the review message list
 every assumption for the lead to confirm. `--auto` asks nothing at all: with no helper settings
 yet, step 2 saves the recommended ones.
+
+## --worker
+
+Only when a writer brief from `/chopchop:list` says so. You are a subagent: you cannot start
+helpers, and nobody answers questions. Do everything `--auto` does, and also:
+
+- Helpers are 0. Save no helper settings (skip step 2 fully). Read the code yourself, as
+  step 6 says for a small feature.
+- Skip the architect, the mock-lead review (step 11) and the check skill. A separate
+  reviewer runs them. Write `work/options.json` yourself, for every size, because there is
+  no architect.
+- Never approve, and never write `approved_by`. The list marks the design after its review.
+- Run `--build` until it says ready, then stop and reply in one line.
+- Tests: unit and integration tests only. No journeys, no manual checks: the spec has
+  `journeys: []` and `checks: []`, so tasks cuts no prove task and nobody waits to sign.
 
 ## Feedback
 
