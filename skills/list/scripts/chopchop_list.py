@@ -174,8 +174,20 @@ def list_title(fl, text):
     m = re.search(r"(?m)^# (?:Feature list\s*[\u00b7:|-]\s*)?(.+?)\s*$", text)
     if m:
         return m.group(1)
-    words = str(fl.state.get("message") or "").split()
+    words = clean_message(fl.state.get("message")).split()
     return " ".join(words[:8]) or fl.slug
+
+
+PLACEHOLDER_WORDS = {"tbd": "to be decided", "todo": "to do", "xxx": "", "lorem ipsum": "sample text",
+                     "{{": "{ {", "<fill": "< fill"}
+
+
+def clean_message(message):
+    """The person's message, safe for the brief check: long dashes become commas, placeholder words plain words."""
+    text = str(message or "").strip()
+    text = re.sub(r"\s*[\u2013\u2014]\s*", ", ", text)
+    text = plain.PLACEHOLDER.sub(lambda m: PLACEHOLDER_WORDS.get(m.group(0).lower(), ""), text)
+    return re.sub(r"[ \t]{2,}", " ", text).strip(" ,")
 
 
 # --------------------------------------------------------------------------- --new
@@ -301,7 +313,7 @@ def write_brief_sections(ws, number, fl, it):
     meta, body = parse_front_matter(path.read_text(encoding="utf-8"))
     parts, num = it["parts"], "%03d" % fl.number
     others = [x["title"] for x in fl.state["items"] if x["n"] != it["n"]]
-    message = str(fl.state.get("message") or "").strip()
+    message = clean_message(fl.state.get("message"))
     sections = {
         "Summary": "- %s\n- Part of feature list %s: %s." % (parts["What you get"], num, it["list_title"].rstrip(".")),
         "What we build": "\n\n".join([parts["What you see"], parts["How to use it"]] + list(it.get("more") or [])),

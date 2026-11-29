@@ -268,6 +268,19 @@ class Approve(Base):
         text = run("--save", ws=self.ws, code=2)
         self.assertIn("The list is approved and locked", text)
 
+    def test_a_message_with_a_long_dash_or_placeholder_still_makes_the_children(self):
+        run("--new", "Add a refund reason \u2014 and a refund export for support, TODO decide the TBD limit",
+            "--name", "refund-extras", ws=self.ws)
+        self.write(LIST_MD)
+        run("--save", ws=self.ws)
+        text = run("--approve", "1", "--by", "Asha", ws=self.ws)
+        self.assertIn("Approved: by Asha. The list is locked.", text)
+        self.assertEqual([x["feature"] for x in self.state()["items"]], [2, 3])
+        brief = (self.feature(2).path / "requirements" / "brief.md").read_text(encoding="utf-8")
+        self.assertIn("> Add a refund reason, and a refund export for support, to do decide the to be decided limit", brief)
+        self.assertNotIn("\u2014", brief)
+        self.assertEqual(self.brief(2)["status"], "approved")
+
     def test_second_approve_on_a_locked_list_does_nothing(self):
         self.approved()
         before = (self.folder() / "list.json").read_text(encoding="utf-8")
