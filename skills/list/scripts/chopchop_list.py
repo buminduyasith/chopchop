@@ -6,13 +6,15 @@ Usage
   chopchop_list.py --save [LIST]                       check list.md in plain words and save its items
   chopchop_list.py --approve [LIST] --by "Name"         a person's yes: lock the list, make the features
   chopchop_list.py --next [LIST]                       the one next move
-  chopchop_list.py --reviewed N --by NAME < reply       the reviewer's findings for feature N
+  chopchop_list.py --reviewed N --by NAME < reply       the reviewer's findings for item N
   chopchop_list.py --answer N --text "..."             a person's answer to an [ask] finding
+  chopchop_list.py --accept N --by "Name"              a person's yes to build item N as it is, open findings and all
   chopchop_list.py --drop N                            a person leaves a blocked or failed item out
   chopchop_list.py --skip N                            save a stopped build on its build branch, skip it
   chopchop_list.py --status [LIST]                     where every item stands
 
 LIST is a list number (1 or 001) or its slug. Left out: the open list, else the newest one.
+N is always the ITEM number in the list (the first column of --status), never the feature number.
 Exit 0: go on. 1: blocked, or waits for a person. 2: usage error.
 Needs the tasks, groom, design, spec, auto and code skills next to it. Standard library only. Python 3.8+.
 """
@@ -38,7 +40,7 @@ from chopchoplib import events, features, lists, plain  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
-from listlib import GROOM, UsageError, emit, find_list, line, run_script  # noqa: E402
+from listlib import GROOM, UsageError, can_accept, emit, find_list, line, run_script, sync_hand_builds  # noqa: E402
 
 PARTS = ["What you get", "What you see", "How to use it"]
 ITEM_RE = re.compile(r"(?m)^## Feature (\d+): (.+?)\s*$")
@@ -52,9 +54,10 @@ TECH = [
                              r"repo|repos|migration|regex|SDK|webhook)\b", re.I)),   # whole words only
 ]
 TITLE_MAX = 60
-ACTIONS = ["new", "save", "approve", "next", "reviewed", "answer", "drop", "skip", "status"]
+ACTIONS = ["new", "save", "approve", "next", "reviewed", "answer", "accept", "drop", "skip", "status"]
 # liststeps.py is P4, listreview.py is P11, listskip.py is P10
-LATER = {"next": "liststeps", "drop": "liststeps", "reviewed": "listreview", "answer": "listreview", "skip": "listskip"}
+LATER = {"next": "liststeps", "drop": "liststeps", "reviewed": "listreview", "answer": "listreview",
+         "accept": "listreview", "skip": "listskip"}
 
 
 # --------------------------------------------------------------------------- list.md
@@ -380,6 +383,8 @@ def result_text(result):
 
 def cmd_status(args, ws):
     fl = find_list(ws, args.status)
+    if fl.locked:
+        sync_hand_builds(ws, fl)                                        # a failed item built by hand is done
     st = fl.state
     items = st.get("items") or []
     who = "approved by %s on %s" % (st["approved_by"], st.get("approved_on")) if fl.locked else (
@@ -394,16 +399,25 @@ def cmd_status(args, ws):
     if not items:
         lines.append("  No features saved yet.")
     blocked = [it for it in items if it.get("step") == "blocked"]
-    if blocked:
+    left = [it for it in items if it.get("step") not in lists.ENDED and it.get("step") != "blocked"]
+    accept = [it for it in items if can_accept(it)]
+    if left or not items:
+        nxt = "--next"
+        if blocked:
+            nxt += " (the items that do not need a failed one go on)"
+    elif blocked:
         first = blocked[0]
         gone = next((x for x in items if x["n"] in first["needs"] and x.get("step") in ("failed", "blocked", "dropped")), None)
-        nxt = "--drop %d" % (first.get("feature") or first["n"])
-        if gone and gone.get("feature"):
+        nxt = "--drop %d" % first["n"]
+        if gone and gone.get("step") == "failed" and gone.get("feature"):
+            if can_accept(gone):
+                nxt = '--accept %d --by "<name>" to build %03d as it is, %s' % (gone["n"], gone["feature"], nxt)
             nxt += ", or build %03d by hand with /chopchop:run %d" % (gone["feature"], gone["feature"])
-    elif items and all(it.get("step") in lists.ENDED for it in items):
-        nxt = "nothing. Every feature has its PRs or a reason."
     else:
-        nxt = "--next"
+        nxt = "nothing. Every feature has its PRs or a reason."
+        if accept:
+            nxt += ' %s failed its review: a person may say --accept %d --by "<name>" to build it as it is.' % (
+                " and ".join("%03d" % x["feature"] for x in accept), accept[0]["n"])
     lines.append(line("Next", nxt))
     emit(args, {"list": fl.folder.name, "status": st.get("status"), "approved_by": st.get("approved_by"),
                 "approved_on": st.get("approved_on"), "items": items}, lines)
@@ -434,11 +448,12 @@ def build_parser():
     for action, text in (("save", "check list.md and save its items"), ("approve", "a person's yes, with --by"),
                          ("next", "the one next move"), ("status", "where every item stands")):
         p.add_argument("--" + action, nargs="?", const="", default=None, metavar="LIST", help=text)
-    p.add_argument("--reviewed", metavar="N", help="the reviewer's findings for feature N, on stdin")
-    p.add_argument("--answer", metavar="N", help="a person's answer to an [ask] finding, with --text")
-    p.add_argument("--drop", metavar="N", help="leave a blocked or failed item out")
-    p.add_argument("--skip", metavar="N", help="save a stopped build on its build branch, skip the feature")
-    p.add_argument("--by", help="with --approve: the person. With --reviewed: the reviewer's name")
+    p.add_argument("--reviewed", metavar="N", help="the reviewer's findings for item N, on stdin")
+    p.add_argument("--answer", metavar="N", help="a person's answer to an [ask] finding of item N, with --text")
+    p.add_argument("--accept", metavar="N", help="a person's yes to build item N as it is, with --by")
+    p.add_argument("--drop", metavar="N", help="leave blocked or failed item N out")
+    p.add_argument("--skip", metavar="N", help="save the stopped build of item N on its build branch, skip it")
+    p.add_argument("--by", help="with --approve or --accept: the person. With --reviewed: the reviewer's name")
     p.add_argument("--text", help="with --answer: the answer")
     p.add_argument("--workspace", help="the _chopchop folder (default: found from here)")
     p.add_argument("--json", action="store_true")
@@ -451,7 +466,8 @@ def main(argv=None):
     try:
         chosen = [a for a in ACTIONS if getattr(args, a) is not None]
         if not chosen:
-            raise UsageError("Say what to do: --new, --save, --approve, --next, --reviewed, --answer, --drop, --skip or --status.")
+            raise UsageError("Say what to do: --new, --save, --approve, --next, --reviewed, --answer, --accept, --drop, "
+                             "--skip or --status.")
         if len(chosen) > 1:
             raise UsageError("One command at a time. Got: %s." % ", ".join("--" + a for a in chosen))
         return dispatch(chosen[0], args, ws)

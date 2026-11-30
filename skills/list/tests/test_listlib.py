@@ -1,5 +1,7 @@
 """listlib calls the real spec script with no mocks, so a wrong argument shows up here."""
 
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -12,8 +14,9 @@ PLUGIN = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "scripts"))
 sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
 
+import chopchop_list  # noqa: E402
 import listlib  # noqa: E402
-from chopchoplib import features  # noqa: E402
+from chopchoplib import features, lists  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 
@@ -42,7 +45,7 @@ class RealSpecCall(unittest.TestCase):
     def test_build_errors_come_from_the_real_spec_script(self):
         errors = listlib.build_errors(self.ws, self.feature)
         self.assertTrue(errors)
-        self.assertTrue(all(x.startswith("- [fix] ") for x in errors))
+        self.assertTrue(all(x.startswith("- [high] ") for x in errors))
         self.assertFalse(any("object at" in x or "No feature matches" in x for x in errors))
 
 
@@ -56,6 +59,27 @@ class RealSpecCall(unittest.TestCase):
         self.assertEqual(listlib.last_error("Error: one\n  a list\n"), "Error: one")
         self.assertEqual(listlib.last_error("a\nb\n\n"), "b")
         self.assertEqual(listlib.last_error(""), "no output")
+
+    def test_accept_asks_the_real_spec_script_before_it_marks(self):
+        fl = lists.create(self.ws, "Add refunds for card payments please", "refunds")
+        fl.state.update(status="running", approved_by="Asha", approved_on="2026-11-30", saved=1, first_feature=1,
+                        items=[{"n": 1, "title": "Refunds", "slug": "refunds", "needs": [], "feature": 1, "step": "failed",
+                                "tries": 0, "round": 3, "review_tries": 1, "result": None, "failed_at": "reviewing",
+                                "reason": "1 high finding still open after 2 fix rounds"}])
+        fl.save()
+        design = self.feature.path / "design" / "design.md"
+        if not design.is_file():
+            design.parent.mkdir(parents=True, exist_ok=True)
+            design.write_text(features.render_front_matter({"title": "d", "status": "draft"}) + "# Design\n")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = chopchop_list.main(["--accept", "1", "--by", "Asha", "--workspace", str(self.ws)])
+        self.assertEqual(code, 2, out.getvalue())
+        self.assertIn("Item 1 (feature 001) cannot be built as it is. spec --build is not ready: ", err.getvalue())
+        self.assertIn("has no rule", err.getvalue())                 # the real build error, not a guess
+        self.assertNotIn("reviewed_by", features.read_front_matter(self.feature.path / "spec" / "spec.md"))
+        self.assertEqual(lists.find(self.ws, 1).state["items"][0]["step"], "failed")
+
 
 if __name__ == "__main__":
     unittest.main()

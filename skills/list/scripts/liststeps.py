@@ -9,8 +9,9 @@ Standard library only. Python 3.8+.
 import sys
 from pathlib import Path
 
-from listlib import AUTO, TASKS, UsageError, emit, find_list, item_of, line, read_json, spec_ready
-from chopchoplib import events, features, gitops, helpers, lists, stage
+from listlib import (AUTO, BAD, NOTES, TASKS, UsageError, both, can_accept, emit, end_item, find_list, findings_of,
+                     item_of, line, read_json, review_folder, round_files, runnable, settle, spec_ready, sync_hand_builds)
+from chopchoplib import events, features, gitops, helpers, stage
 from chopchoplib import tasks as tasklib
 from chopchoplib.config import load_config
 
@@ -33,7 +34,8 @@ DEFAULT_MODEL = "sonnet"    # writers, fixers and reviewers, when chopchop.yaml 
 DEFAULT_EFFORT = "high"
 BUILD_DO = ("run /chopchop:auto %d here with --no-pause: no Start? question, no --step or --wave pause "
             "(the list's approval is the go). When it reports a stopped task, do not ask: run --next. It says --skip %d.")
-DRAFT_DO = "show the list and the dashboard link, ask: approve or change it?"
+DRAFT_DO = ("show the list and the dashboard link, ask: approve or change it? Say once: this is the one yes, but a "
+            "reviewer may still stop to ask when a change goes against the goal or changes how existing code works.")
 LENS_LINES = {
     "mock-lead": "mock-lead: the hardest questions a tech lead would ask of the design.",
     "cold-read": "cold-read: read the spec as a builder with nothing else open, and list what is still missing.",
@@ -102,8 +104,36 @@ def sentence(text):
     return str(text).strip().rstrip(".") + "."
 
 
+def root_of(fl, it, seen=None):
+    """The failed or dropped item behind a blocked one, through a chain of blocked items. None: blocked for another reason."""
+    seen = seen or set()
+    if it["n"] in seen or not str(it.get("reason") or "").startswith("needs"):
+        return None
+    seen.add(it["n"])
+    for n in it["needs"]:
+        need = by_n(fl, n)
+        if need["step"] in ("failed", "dropped"):
+            return need
+        if need["step"] == "blocked":
+            found = root_of(fl, need, seen)
+            if found:
+                return found
+    return None
+
+
+def blocked_why(fl, it):
+    reason = str(it.get("reason") or "it cannot go on")
+    if not reason.startswith("needs"):
+        return "%s is blocked: %s" % (num(it), reason)
+    why = "%s %s" % (num(it), reason)
+    gone = next((by_n(fl, n) for n in it["needs"] if by_n(fl, n)["step"] == "failed"), None)
+    if gone and gone.get("reason"):
+        why += ": %s" % str(gone["reason"]).strip().rstrip(".")
+    return why
+
+
 def ask_lines(fl):
-    """The 4 lines List, Step, Ask, Then for an asking or blocked item. The same every time."""
+    """The 4 lines List, Step, Ask, Then for an asking item, or once for all the blocked items. The same every time."""
     st = fl.state
     asking = st.get("asking")
     if asking:
@@ -111,22 +141,22 @@ def ask_lines(fl):
             next((x for x in st["items"] if x["step"] == "asking"), None)
         if it:
             reply = "go on" if asking.get("kind") == "repos" else "<the person's answer>"
+            then = '--answer %d --text "%s", --accept %d --by "<name>" to build it as it is, or --drop %d' % (
+                it["n"], reply, it["n"], it["n"])
+            if asking.get("kind") == "skip":
+                then = "fix it by hand, then --skip %d again" % it["n"]
             return [head(fl), line("Step", "%s · asking" % label(it)), line("Ask", asking.get("why") or "a person decides"),
-                    line("Then", '--answer %d --text "%s", or --drop %d' % (it["feature"], reply, it["feature"]))]
-    it = next((x for x in st["items"] if x["step"] == "blocked"), st["items"][0])
-    gone = next((by_n(fl, n) for n in it["needs"] if by_n(fl, n)["step"] in ("failed", "dropped", "blocked")), None)
-    reason = str(it.get("reason") or "it cannot go on")
-    if gone and reason.startswith("needs"):
-        why = "%s %s" % (num(it), reason)
-        if gone["step"] == "failed" and gone.get("reason"):
-            why += ": %s" % str(gone["reason"]).strip().rstrip(".")
-        then = "--drop %d" % it["feature"]
-        if gone["step"] == "failed" and gone.get("feature"):
-            then += ", or build %s by hand with /chopchop:run %d, then --next" % (num(gone), gone["feature"])
-    else:
-        why = "%s is blocked: %s" % (num(it), reason)
-        then = "--drop %d" % it["feature"]
-    return [head(fl), line("Step", "%s · blocked" % label(it)), line("Ask", sentence(why)), line("Then", then)]
+                    line("Then", then)]
+    blocked = [x for x in st["items"] if x["step"] == "blocked"] or st["items"][:1]
+    it = blocked[0]
+    why = " ".join(sentence(blocked_why(fl, x)) for x in blocked)
+    then = " and ".join("--drop %d" % x["n"] for x in blocked)
+    root = root_of(fl, it)
+    if root and root["step"] == "failed" and root.get("feature"):
+        accept = '--accept %d --by "<name>" to build %s as it is, ' % (root["n"], num(root)) if can_accept(root) else ""
+        then = "%s%s, or build %s by hand with /chopchop:run %d, then --next" % (accept, then, num(root), root["feature"])
+    step = "%s · blocked" % label(it) if len(blocked) == 1 else "%s and %d more · blocked" % (label(it), len(blocked) - 1)
+    return [head(fl), line("Step", step), line("Ask", why), line("Then", then)]
 
 
 # --------------------------------------------------------------------------- briefs and agents
@@ -151,7 +181,29 @@ def common(ws, fl, it, feature):
     return {"folder": feature.name, "list": fl.folder.name, "path": str(feature.path), "title": it["title"],
             "message": str(fl.state.get("message") or "").strip(), "workspace": str(ws),
             "design_skill": SKILLS / "design" / "SKILL.md", "spec_skill": SKILLS / "spec" / "SKILL.md",
-            "number": feature.number, "round_file": feature.path / "work" / "list-review" / ("round-%d.md" % int(it.get("round") or 0))}
+            "number": feature.number, "round_file": review_folder(feature) / ("round-%d.md" % int(it.get("round") or 0))}
+
+
+def fix_file(feature, n):
+    """work/list-review/fix-N.md: the [high] lines, the asks and the answers of round N. A fixer never gets a [low] line."""
+    src = review_folder(feature) / ("round-%d.md" % n)
+    found = findings_of(src.read_text(encoding="utf-8") if src.is_file() else "")
+    rows = ["- [high] %s" % x for x in found["high"]] + ["- [ask] %s" % x for x in found["ask"]] + \
+        ["- [answer] %s" % x for x in found["answer"]]
+    path = review_folder(feature) / ("fix-%d.md" % n)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    return path
+
+
+def round_note(feature, n):
+    """What the reviewer of round n reads first. From round 2 it checks the fixes and new high findings only."""
+    if n <= 1:
+        return "This is round 1: read it all."
+    files = ", ".join("`%s`" % p for _, p in round_files(feature) if _ < n)
+    return ("This is round %d. The earlier rounds are in %s. A writer fixed their [high] lines and followed the "
+            "[answer] lines. Check only that each earlier [high] finding is fixed, and look for NEW [high] findings. "
+            "Do not add new [low] findings: the [low] lines of earlier rounds are kept as notes." % (n, files or "work/list-review/"))
 
 
 def start_writer(ws, fl, it, feature, kind, stack=None, notes=None):
@@ -163,10 +215,15 @@ def start_writer(ws, fl, it, feature, kind, stack=None, notes=None):
     values["try"] = it["tries"]
     if kind == "tasks":
         values.update(tasks_values(ws, feature, stack or {}))
+    if kind == "fix":
+        values["round_file"] = fix_file(feature, max(int(it.get("round") or 0), 1))
     path = write_brief(fl, "%03d-%s-%d.md" % (feature.number, kind, it["tries"]), kind + ".md", values)
     events.log(fl.folder, "list", "%s: %s agent started (try %d)." % (label(it), kind, it["tries"]))
     do = "start a general-purpose agent%s with %s" % (agent_words(ws), path)
     lines = item_lines(fl, it, do)
+    open_notes = review_folder(feature) / NOTES
+    if kind == "tasks" and it["tries"] == 1 and open_notes.is_file():
+        lines[1] += " · review notes still open: %s/work/list-review/%s" % (feature.name, NOTES)
     lines[2:2] = list(notes or [])                             # a Stack line, only when two earlier items changed one repo
     return 0, lines
 
@@ -193,11 +250,12 @@ def start_reviewer(ws, fl, it, feature):
     fl.save()
     lenses = lenses_of(feature)
     values = common(ws, fl, it, feature)
-    values.update(lenses=words_of(lenses), lens_lines="\n".join("- " + LENS_LINES[x] for x in lenses), round=it["round"])
+    values.update(lenses=words_of(lenses), lens_lines="\n".join("- " + LENS_LINES[x] for x in lenses), round=it["round"],
+                  round_note=round_note(feature, it["round"]))
     path = write_brief(fl, "%03d-review-%d.md" % (feature.number, it["review_tries"]), "review.md", values)
     events.log(fl.folder, "list", "%s: reviewer started (round %d, try %d)." % (label(it), it["round"], it["review_tries"]))
     do = "start %s%s with %s, then --reviewed %d --by %s with its reply" % (
-        REVIEWER, agent_words(ws, "reviewer"), path, feature.number, REVIEWER)
+        REVIEWER, agent_words(ws, "reviewer"), path, it["n"], REVIEWER)
     return 0, item_lines(fl, it, do)
 
 
@@ -297,21 +355,37 @@ def tasks_values(ws, feature, stack):
 
 
 def block(fl, it, why):
-    """Step blocked with a reason, list stopped, saved. Returns (1, ask_lines)."""
+    """Step blocked with a reason, saved. The list goes on with the items that do not need it."""
     it.update(step="blocked", reason=why)
-    fl.state["status"] = "stopped"
+    settle(fl)
     fl.save()
     events.log(fl.folder, "list", "%s is blocked: %s." % (label(it), why))
-    return 1, ask_lines(fl)
+
+
+def block_waiting(fl):
+    """Block each queued item that needs a failed, dropped or blocked item. List order, so a chain blocks in one pass."""
+    hit = []
+    for it in fl.state["items"]:
+        if it["step"] != "queued":
+            continue
+        gone = [n for n in it["needs"] if by_n(fl, n)["step"] in BAD]
+        if gone:
+            early = by_n(fl, gone[0])
+            block(fl, it, "needs %s, which %s" % (num(early), "is blocked" if early["step"] == "blocked" else early["step"]))
+            hit.append(it)
+    return hit
 
 
 def fail(fl, it, why):
-    """lists.end(fl, it, 'failed', why). Exit 1 and the question when it blocked a later item, else 0 and --next goes on."""
-    hit = lists.end(fl, it, "failed", why)
+    """The item fails and blocks only the items that need it. Exit 0 while another item can run, else the question."""
+    hit = end_item(fl, it, "failed", why)
     events.log(fl.folder, "list", "%s failed: %s." % (label(it), why))
-    if hit:
+    if not runnable(fl) and any(x["step"] == "blocked" for x in fl.state["items"]):
         return 1, ask_lines(fl)
-    return 0, [head(fl), line("Step", "%s · failed" % label(it)), line("Why", sentence(why)), line("Then", "--next")]
+    text = sentence(why)
+    if hit:
+        text += " Blocked: %s." % ", ".join(num(x) for x in hit)
+    return 0, [head(fl), line("Step", "%s · failed" % label(it)), line("Why", text), line("Then", "--next")]
 
 
 def ask_repos(fl, it, n):
@@ -360,26 +434,27 @@ def next_move(ws, fl):
     if st["status"] == "draft":
         return draft_move(ws, fl)                            # writer for list.md, or ask for the yes
     items = st["items"]
-    if st.get("asking") or any(x["step"] == "blocked" for x in items):
+    sync_hand_builds(ws, fl)                                 # a failed or blocked item built by hand is done
+    if st.get("asking"):
         return 1, ask_lines(fl)                              # the same lines every time
     missing = next((x for x in items if not x.get("feature")), None)
     if missing:                                              # an approve that stopped before every child was made
         return 0, [head(fl), line("Step", "feature %d %s · not made yet" % (missing["n"], missing["title"])),
                    line("Do", 'run --approve %d --by "%s" again to make the features that are not made yet' % (
                        fl.number, st.get("approved_by") or "<the developer>")), line("Then", "--next")]
-    if st["status"] in ("approved", "stopped"):
-        st["status"] = "running"
-    it = next((x for x in items if x["step"] not in lists.ENDED), None)   # list order (R6)
-    if it is None:
+    block_waiting(fl)                                        # only the items that need a failed one wait
+    left = runnable(fl)
+    if not left:
+        if any(x["step"] == "blocked" for x in items):
+            st["status"] = "stopped"
+            return 1, ask_lines(fl)                          # asked once, when nothing else can run
         st["status"] = "done"
-        return 0, [head(fl), line("Next", "nothing. Every feature has its PRs or a reason.")]
+        return 0, [head(fl), line("Next", end_text(fl))]
+    st["status"] = "running"
+    it = left[0]                                             # list order (R6)
     feature = features.resolve(ws, str(it["feature"]))
     step = it["step"]
     if step == "queued":
-        gone = [n for n in it["needs"] if by_n(fl, n)["step"] in ("failed", "dropped", "blocked")]
-        if gone:
-            early = by_n(fl, gone[0])
-            return block(fl, it, "needs %s, which %s" % (num(early), early["step"]))
         it.update(round=0, tries=0, review_tries=0)
         return start_writer(ws, fl, it, feature, "write")    # step writing, tries 1
     if step in ("writing", "fixing"):
@@ -399,17 +474,18 @@ def next_move(ws, fl):
             return fail(fl, it, "the review did not finish")
         return start_reviewer(ws, fl, it, feature)
     if step == "saving":                                     # --skip stopped half way: it runs again
-        return 0, item_lines(fl, it, "--skip %d" % it["feature"])
+        return 0, item_lines(fl, it, "--skip %d" % it["n"])
     if step in ("reviewed", "tasks"):                        # tasks only after a fresh mark
         if not all(stage.reviewed(features.read_front_matter(p), p) for p in marked_docs(feature)):
-            raise UsageError("%03d has no agent review yet." % it["feature"])
+            raise UsageError("%03d has no agent review yet (%s)." % (it["feature"], both(it)))
         if step == "reviewed" or not tasks_cut(feature):
             if step == "tasks" and it["tries"] >= MAX_TRIES:
                 return fail(fl, it, "the tasks were not cut")
             try:
                 stack, notes = stack_from(ws, fl, it)
             except StackError as e:
-                return block(fl, it, str(e))
+                block(fl, it, str(e))
+                return next_move(ws, fl)                     # the other items go on
             if step == "reviewed":
                 it.update(step="tasks", tries=0)
             return start_writer(ws, fl, it, feature, "tasks", stack=stack, notes=notes)   # keeps an existing branch name
@@ -423,12 +499,22 @@ def next_move(ws, fl):
     run = stage.auto_view(raw)
     if run and run["stopped"]:
         it["reason"] = stopped_reason(feature, run["stopped"][0])   # 'T02 stopped: the tests fail', read by --skip
-        return 0, item_lines(fl, it, "--skip %d" % it["feature"])
+        return 0, item_lines(fl, it, "--skip %d" % it["n"])
     if run and run["finished"]:
         it.update(step="done", result=", ".join(str(x) for x in run["prs"].values()) or "pushed", reason=None)
         events.log(fl.folder, "list", "%s is done: %s." % (label(it), it["result"]))
         return next_move(ws, fl)
-    return 0, item_lines(fl, it, BUILD_DO % (it["feature"], it["feature"]))
+    return 0, item_lines(fl, it, BUILD_DO % (it["feature"], it["n"]))
+
+
+def end_text(fl):
+    """The Next line when every item ended. It names the items a person may still accept."""
+    text = "nothing. Every feature has its PRs or a reason."
+    open_ = [x for x in fl.state["items"] if can_accept(x)]
+    if open_:
+        text += " %s failed its review: a person may say --accept %d --by \"<name>\" to build it as it is." % (
+            " and ".join(num(x) for x in open_), open_[0]["n"])
+    return text
 
 
 def cmd_next(args, ws):
@@ -449,17 +535,15 @@ def cmd_drop(args, ws):
         raise UsageError("The list is still a draft. Change list.md instead of dropping a feature.")
     it, _ = item_of(ws, fl, args.drop)
     if it["step"] == "done":
-        raise UsageError("%s is done and its PRs are open. Close them on GitHub." % num(it))
+        raise UsageError("%s is done and its PRs are open. Close them on GitHub." % both(it).capitalize())
     if it["step"] == "dropped":
-        raise UsageError("%s is already dropped." % num(it))
+        raise UsageError("%s is already dropped." % both(it).capitalize())
     if (fl.state.get("asking") or {}).get("item") == it["n"]:
         fl.state["asking"] = None
-    hit = lists.end(fl, it, "dropped", "dropped by a person")
-    waiting = fl.state.get("asking") or any(x["step"] == "blocked" for x in fl.state["items"])
-    fl.state["status"] = "stopped" if waiting else "running"
-    fl.save()
+    hit = end_item(fl, it, "dropped", "dropped by a person")
     events.log(fl.folder, "list", "%s dropped by a person." % label(it))
-    lines = [line("Dropped", label(it))] + [line("Blocked", "%s %s" % (num(x), x["reason"])) for x in hit]
+    lines = [line("Dropped", "item %d, %s" % (it["n"], label(it)))]
+    lines += [line("Blocked", "%s %s" % (num(x), x["reason"])) for x in hit]
     emit(args, {"dropped": it["n"], "blocked": [x["n"] for x in hit], "status": fl.state["status"]},
          lines + [line("Next", "--next")])
     return 0

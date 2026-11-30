@@ -372,7 +372,7 @@ class Status(Base):
         text = run("--status", "1", ws=self.ws)
         self.assertIn("  1  002 Refund reason   failed    T02 stopped: the tests fail", text)
         self.assertIn("  2  003 Refund export   blocked   needs 002, which failed", text)
-        self.assertIn("Next:     --drop 3, or build 002 by hand with /chopchop:run 2", text)
+        self.assertIn("Next:     --drop 2, or build 002 by hand with /chopchop:run 2", text)
 
 
 class Helpers(Base):

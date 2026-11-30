@@ -298,7 +298,7 @@ class Steps(Base):
         self.make_list("building")
         self.auto(2, stopped=("T02", "the tests fail"))
         out = self.nxt()
-        self.assertIn("Do:       --skip 2", out)
+        self.assertIn("Do:       --skip 1", out)
         self.assertEqual(self.item(1)["reason"], "T02 stopped: the tests fail")
         self.assertEqual(self.item(1)["step"], "building")
 
@@ -362,17 +362,17 @@ class Steps(Base):
         first = self.nxt(code=1)
         self.assertEqual(self.nxt(code=1), first)
         self.assertIn("Ask:      004 needs 003, which failed: T02 stopped: the tests fail.", first)
-        self.assertIn("Then:     --drop 4, or build 003 by hand with /chopchop:run 3, then --next", first)
+        self.assertIn("Then:     --drop 3, or build 003 by hand with /chopchop:run 3, then --next", first)
         self.assertEqual(len(first.strip().split("\n")), 4)
 
     def test_dropping_an_item_that_a_later_item_needs_blocks_it(self):
         self.make_list("writing", "writing", "writing", needs={3: [2]})
-        out = run("--drop", "3", ws=self.ws)
-        self.assertIn("Dropped:  003 Refund export", out)
+        out = run("--drop", "2", ws=self.ws)                      # item 2 is feature 003
+        self.assertIn("Dropped:  item 2, 003 Refund export", out)
         self.assertEqual(self.item(2)["step"], "dropped")
         self.assertEqual((self.item(3)["step"], self.item(3)["reason"]), ("blocked", "needs 003, which dropped"))
         self.assertEqual(self.item(1)["step"], "writing")
-        self.assertEqual(self.state()["status"], "stopped")
+        self.assertEqual(self.state()["status"], "running")      # item 1 does not need it, so the list goes on
         self.make_done_pair()
 
     def make_done_pair(self):
@@ -381,8 +381,8 @@ class Steps(Base):
         fl.state["items"][1].update(step="queued", reason=None)
         fl.state["items"][2].update(step="done", result=PR, reason=None)
         fl.save()
-        out = run("--drop", "2", ws=self.ws, code=2)
-        self.assertIn("002 is done and its PRs are open. Close them on GitHub.", out)
+        out = run("--drop", "1", ws=self.ws, code=2)
+        self.assertIn("Item 1 (feature 002) is done and its PRs are open. Close them on GitHub.", out)
         self.assertEqual([x["step"] for x in self.state()["items"]], ["done", "queued", "done"])
 
     def test_next_at_step_tasks_after_a_crash_reuses_the_existing_feature_branch(self):
@@ -452,8 +452,8 @@ class Steps(Base):
         self.make_list("queued")                                  # queued: a writer, exit 0
         out = self.nxt()
         self.assertRegex(out, r"Do:       start a general-purpose agent \(model sonnet, effort high\) with .*002-write-1\.md")
-        self.edit(1, step="saving")                               # saving: --skip
-        self.assertIn("Do:       --skip 2", self.nxt())
+        self.edit(1, step="saving")                               # saving: --skip, with the item number
+        self.assertIn("Do:       --skip 1", self.nxt())
         fl = lists.find(self.ws, 1)                               # asking: the question and the way out, 4 lines
         fl.state["items"][0]["step"] = "asking"
         fl.state.update(status="stopped", asking={"item": 1, "kind": "review", "why": "The export changes the refund report."})
@@ -461,7 +461,8 @@ class Steps(Base):
         asked = self.nxt(code=1)
         self.assertEqual(len(asked.strip().split("\n")), 4)
         self.assertIn("Ask:      The export changes the refund report.", asked)
-        self.assertIn('Then:     --answer 2 --text "<the person\'s answer>", or --drop 2', asked)
+        self.assertIn('Then:     --answer 1 --text "<the person\'s answer>", --accept 1 --by "<name>" to build it as it is, '
+                      'or --drop 1', asked)
         self.assertEqual(self.nxt(code=1), asked)
         self.make_ended()
 
@@ -482,7 +483,7 @@ class Steps(Base):
         self.make_list("done", "failed", "blocked", "queued", needs={3: [2]})
         self.edit(3, reason="needs 003, which failed")
         self.set_status("stopped")
-        run("--drop", "4", ws=self.ws)
+        run("--drop", "3", ws=self.ws)                            # item 3 is feature 004
         self.assertEqual(self.item(3)["step"], "dropped")
         self.assertEqual(self.state()["status"], "running")
         self.assertIn("005 Search the shop · writing (try 1 of 2)", self.nxt())
@@ -527,6 +528,157 @@ class Steps(Base):
         self.config("")                                           # no agents: at all
         self.edit(1, step="queued")
         self.assertIn("(model sonnet, effort high)", self.nxt())
+
+
+
+class KeepGoing(Base):
+    """Decision 3: a failed or dropped item blocks only the items that need it."""
+
+    def test_a_failed_writer_blocks_only_its_dependent_and_the_list_goes_on(self):
+        self.make_list("writing", "queued", "queued", needs={2: [1]})
+        self.edit(1, tries=2)
+        self.ready = False
+        out = self.nxt()                                          # 002 fails, 003 needs it, 004 does not
+        self.assertIn("Why:      the writer could not finish the design and the spec. Blocked: 003.", out)
+        self.assertEqual(self.item(1)["step"], "failed")
+        self.assertEqual(self.state()["status"], "running")
+        out = self.nxt()
+        self.assertIn("004 Order notes · writing (try 1 of 2)", out)
+        self.assertEqual((self.item(2)["step"], self.item(2)["reason"]), ("blocked", "needs 002, which failed"))
+        self.assertEqual(self.state()["status"], "running")
+        status = run("--status", ws=self.ws)
+        self.assertIn("Next:     --next (the items that do not need a failed one go on)", status)
+
+    def test_the_list_asks_once_when_nothing_else_can_run(self):
+        self.make_list("failed", "queued", "queued", "done", needs={2: [1], 3: [2]})
+        self.edit(1, reason="the review did not finish", failed_at="reviewing")
+        out = self.nxt(code=1)                                    # 003 and 004 wait, nothing else is left
+        self.assertEqual((self.item(2)["step"], self.item(2)["reason"]), ("blocked", "needs 002, which failed"))
+        self.assertEqual((self.item(3)["step"], self.item(3)["reason"]), ("blocked", "needs 003, which is blocked"))
+        self.assertEqual(self.state()["status"], "stopped")
+        self.assertIn("Step:     003 Refund export and 1 more · blocked", out)
+        self.assertIn("Ask:      003 needs 002, which failed: the review did not finish. 004 needs 003, which is blocked.", out)
+        self.assertIn('Then:     --accept 1 --by "<name>" to build 002 as it is, --drop 2 and --drop 3, '
+                      "or build 002 by hand with /chopchop:run 2, then --next", out)
+        self.assertEqual(len(out.strip().split("\n")), 4)
+        self.assertEqual(self.nxt(code=1), out)
+        status = run("--status", ws=self.ws)
+        self.assertIn('Next:     --accept 1 --by "<name>" to build 002 as it is, --drop 2, or build 002 by hand', status)
+
+    def test_a_missing_stack_branch_blocks_the_item_and_the_next_one_goes_on(self):
+        self.make_list("done", "reviewed", "queued", needs={2: [1]})
+        self.auto(2)                                              # no build branch to stack on
+        self.docs(3)
+        out = self.nxt()
+        self.assertEqual(self.item(2)["step"], "blocked")
+        self.assertIn("004 Order notes · writing (try 1 of 2)", out)
+
+    def test_every_item_ended_names_the_failed_review_a_person_may_accept(self):
+        self.make_list("done", "failed")
+        self.edit(2, reason="1 high finding still open after 2 fix rounds", failed_at="reviewing")
+        out = self.nxt()
+        self.assertIn('Next:     nothing. Every feature has its PRs or a reason. 003 failed its review: a person may say '
+                      '--accept 2 --by "<name>" to build it as it is.', out)
+        self.assertEqual(self.state()["status"], "done")
+
+
+class ItemNumbers(Base):
+    """Decision 4: N is always the item number. A feature number gets a hint, never a match."""
+
+    def test_drop_takes_the_item_number_not_the_feature_number(self):
+        self.make_list("writing", "writing", "writing")          # items 1, 2, 3 are features 002, 003, 004
+        out = run("--drop", "2", ws=self.ws)
+        self.assertIn("Dropped:  item 2, 003 Refund export", out)
+        self.assertEqual([x["step"] for x in self.state()["items"]], ["writing", "dropped", "writing"])
+        out = run("--drop", "4", ws=self.ws, code=2)
+        self.assertIn("List 001 has no item 4. Feature 004 is item 3: give 3.", out)
+        out = run("--drop", "9", ws=self.ws, code=2)
+        self.assertIn("List 001 has no item 9. Give the item number from --status.", out)
+
+    def test_every_command_line_names_the_item_number(self):
+        self.make_list("writing", "writing")
+        self.edit(2, tries=1)
+        self.edit(1, step="done", result=PR)
+        self.docs(3, mark=False)
+        self.assertIn("then --reviewed 2 --by chopchop:reviewer", self.nxt())
+        self.edit(2, step="building")
+        self.assertIn("run /chopchop:auto 3 here", self.nxt())   # auto takes the feature
+        self.auto(3, stopped=("T02", "the tests fail"))
+        self.assertIn("Do:       --skip 2", self.nxt())          # skip takes the item
+
+
+class HandBuilds(Base):
+    """Decision 5: a failed or blocked item built by hand with /chopchop:run is done."""
+
+    def test_a_failed_item_built_by_hand_is_done_and_frees_its_dependent(self):
+        self.make_list("failed", "blocked", needs={2: [1]})
+        self.edit(1, reason="1 high finding still open after 2 fix rounds", failed_at="reviewing")
+        self.edit(2, reason="needs 002, which failed")
+        self.set_status("stopped")
+        self.auto(2, finished="2026-11-30T10:00:00", prs={"app": PR})
+        status = run("--status", ws=self.ws)
+        self.assertRegex(status, r"1  002 Refund reason\s+done\s+built outside the list")
+        self.assertRegex(status, r"2  003 Refund export\s+queued")
+        self.assertEqual((self.item(1)["step"], self.item(1)["result"]), ("done", "built outside the list"))
+        self.assertEqual(self.state()["status"], "running")
+        self.assertIn("003 Refund export · writing (try 1 of 2)", self.nxt())
+
+    def test_next_syncs_a_blocked_item_built_by_hand(self):
+        self.make_list("failed", "blocked", needs={2: [1]})
+        self.edit(2, reason="needs 002, which failed")
+        self.auto(3, finished="2026-11-30T10:00:00")
+        auto = self.feature(3).path / "work" / "auto.json"
+        raw = json.loads(auto.read_text())
+        raw["repos"]["app"]["pushed"] = "2026-11-30T10:00:00"   # pushed, no PR (auto.pr: push)
+        auto.write_text(json.dumps(raw))
+        out = self.nxt()
+        self.assertEqual((self.item(2)["step"], self.item(2)["result"]), ("done", "built outside the list"))
+        self.assertIn("Every feature has its PRs or a reason", out)
+
+    def test_an_unfinished_unpushed_or_closed_run_is_not_synced(self):
+        self.make_list("failed")
+        self.auto(2, current="T01")                               # still running
+        run("--status", ws=self.ws)
+        self.assertEqual(self.item(1)["step"], "failed")
+        self.auto(2, finished="2026-11-30T10:00:00")              # finished, never pushed
+        run("--status", ws=self.ws)
+        self.assertEqual(self.item(1)["step"], "failed")
+        self.auto(2, finished="2026-11-30T10:00:00", prs={"app": PR})
+        auto = self.feature(2).path / "work" / "auto.json"
+        raw = json.loads(auto.read_text())
+        raw["closed"] = "failed"
+        auto.write_text(json.dumps(raw))
+        run("--status", ws=self.ws)
+        self.assertEqual(self.item(1)["step"], "failed")
+
+
+class Briefs(Base):
+    """Decisions 8 and 11: the writer sizes a small item, and the approval line says once that a reviewer may ask."""
+
+    def test_the_writer_brief_asks_for_a_short_design_and_spec_for_a_small_item(self):
+        self.make_list("queued")
+        self.nxt()
+        text = self.brief("002-write-1.md")
+        for words in ("This is one item of a list", "Do not run groom again", "about half a day",
+                      "A short design: the Summary, the flow, the one decision and why, and the scope",
+                      "only the sections and the packages it needs. One package when it fits"):
+            self.assertIn(words, text)
+
+    def test_the_approval_line_says_a_reviewer_may_still_ask(self):
+        run("--new", "Add a refund reason and a refund export", "--name", "refund-extras", ws=self.ws)
+        (self.ws / "lists" / "001-refund-extras" / "list.md").write_text(
+            "# Feature list \u00b7 Refunds\n\n## Summary\n\nOne feature for support.\nNothing else.\n\n"
+            "## Feature 1: Refund reason\n\n**What you get:** every refund keeps a reason.\n"
+            "**What you see:** a Reason box on the refund form.\n**How to use it:** pick a reason, then ask for the refund.\n"
+            "**Needs:** none.\n")
+        run("--save", ws=self.ws)
+        out = self.nxt(code=1)
+        self.assertIn("a reviewer may still stop to ask when a change goes against the goal or changes how existing "
+                      "code works", out)
+        skill = (PLUGIN / "skills" / "list" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("may still stop to ask when a change goes against the goal", skill)
+        self.assertIn("git config user.name", skill)
+
 
 if __name__ == "__main__":
     unittest.main()

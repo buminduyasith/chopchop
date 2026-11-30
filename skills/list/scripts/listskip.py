@@ -8,8 +8,8 @@ Standard library only. Python 3.8+.
 import sys
 from pathlib import Path
 
-from listlib import AUTO, UsageError, emit, find_list, item_of, line, read_json, run_script
-from chopchoplib import events, gitops, lists
+from listlib import AUTO, UsageError, emit, end_item, find_list, item_of, line, read_json, run_script
+from chopchoplib import events, gitops
 
 if str(AUTO.parent) not in sys.path:
     sys.path.insert(0, str(AUTO.parent))          # auto's own path block then puts the code and tasks scripts on it
@@ -61,11 +61,8 @@ def cmd_skip(args, ws):
         lines.append(line("Closed", "the auto run of %03d as failed" % it["feature"]))
     if (fl.state.get("asking") or {}).get("item") == it["n"]:
         fl.state["asking"] = None                            # a stop of an earlier --skip is answered now
-    blocked = lists.end(fl, it, "failed", why)               # blocks later items that need it
+    blocked = end_item(fl, it, "failed", why)                # blocks only the later items that need it
     events.log(fl.folder, "list", "%03d %s failed: %s." % (it["feature"], it["title"], str(why).strip().rstrip(".")))
-    waiting = fl.state.get("asking") or any(x["step"] == "blocked" for x in fl.state["items"])
-    fl.state["status"] = "stopped" if waiting else "running"
-    fl.save()
     lines += [line("Blocked", "%03d needs %03d" % (x["feature"], it["feature"])) for x in blocked]
     emit(args, fl.state, lines + [line("Next", "--next")])
     return 0
@@ -75,5 +72,5 @@ def stop_and_ask(args, fl, it, why):
     """The step stays saving, so a rerun of --skip carries on. Nothing is reset or deleted."""
     fl.state.update(status="stopped", asking={"item": it["n"], "kind": "skip", "why": why})
     fl.save()
-    emit(args, fl.state, [line("Ask", why), line("Then", "fix it by hand, then --skip %d again" % it["feature"])])
+    emit(args, fl.state, [line("Ask", why), line("Then", "fix it by hand, then --skip %d again" % it["n"])])
     return 1
