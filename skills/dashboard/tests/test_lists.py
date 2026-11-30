@@ -273,9 +273,54 @@ class ListServer(unittest.TestCase):
         self.start()
         body = self.get("/api/list/1")[1]
         self.assertEqual(body["items"][0]["step"], "built")
-        self.assertEqual(body["items"][0]["feature"]["waiting"], "Built")
-        self.assertEqual((body["counts"]["failed"], body["counts"]["done"]), (0, 1))
+        self.assertEqual(body["items"][0]["feature"]["waiting"], "Built and pushed")
+        self.assertEqual((body["counts"]["failed"], body["counts"]["built"], body["counts"]["done"]), (0, 1, 0))
         self.assertEqual(self.get("/api/lists")[1]["lists"][0]["counts"]["failed"], 0)
+
+    # "Done" is only said once a person set it done or the PRs merged. A pushed build with no PR is not done.
+
+    def child_with(self, step, prs=None, spec_done=False, task_pr=None):
+        self.make_list(status="done", items=[item(1, "Refund reason", feature=2, step=step)])
+        folder = self.make_child(built=True)
+        if task_pr:
+            p = folder / "tasks" / "T01-reason.md"
+            p.write_text(p.read_text(encoding="utf-8").replace("pr: null", "pr: %s" % task_pr), encoding="utf-8")
+        if prs:
+            write(folder / "work" / "comments" / "prs.json", json.dumps({"prs": prs}))
+        if spec_done:
+            write(folder / "spec" / "spec.md", render_front_matter({"status": "done", "done_by": "Asha"}) + "\n# Spec\n")
+        self.start()
+        return self.get("/api/feature/2")[1], self.get("/api/list/1")[1], self.get("/api/lists")[1]["lists"][0]
+
+    def test_pushed_build_with_no_pr_is_built_and_pushed_not_done(self):
+        row, body, card = self.child_with("done")
+        self.assertEqual((row["stage"], row["list"]["step"], row["waiting"]), ("prs", "built", "Built and pushed"))
+        self.assertEqual(body["items"][0]["step"], "built")
+        self.assertEqual((body["counts"]["done"], body["counts"]["built"]), (0, 1))
+        self.assertEqual(card["status"], "built")
+
+    def test_a_recorded_pr_says_pr_open(self):
+        row, body, card = self.child_with("done", prs=[{"url": PULL, "state": "open", "repo": "app"}])
+        self.assertEqual((row["list"]["step"], row["waiting"]), ("pr", "PR open"))
+        self.assertEqual((body["items"][0]["step"], body["counts"]["pr"], card["status"]), ("pr", 1, "pr"))
+
+    def test_a_pr_only_on_a_task_says_pr_open(self):
+        row, body, card = self.child_with("done", task_pr=PULL)
+        self.assertEqual(row["waiting"], "PR open")
+
+    def test_merged_prs_and_a_done_step_say_done(self):
+        row, body, card = self.child_with("done", prs=[{"url": PULL, "state": "merged", "repo": "app"}])
+        self.assertEqual((row["list"]["step"], row["waiting"]), ("done", "Done"))
+        self.assertEqual((body["counts"]["done"], card["status"]), (1, "done"))
+
+    def test_a_person_setting_done_says_done(self):
+        row, body, card = self.child_with("built", spec_done=True)
+        self.assertEqual((row["status"]["spec"], row["list"]["step"], row["waiting"]), ("done", "done", "Done"))
+
+    def test_the_steps_do_not_reach_done_before_then(self):
+        row, _, _ = self.child_with("done")
+        self.assertEqual({s["id"]: s["state"] for s in row["steps"]}["prs"], "now")
+        self.assertEqual({s["id"]: s["state"] for s in row["steps"]}["done"], "todo")
 
     def test_failed_item_not_built_stays_failed(self):
         self.make_list(status="stopped", items=[dict(item(1, "Refund reason", feature=2, step="failed"), reason="no good")])
@@ -297,7 +342,11 @@ class ListServer(unittest.TestCase):
             self.assertIn("docMissing(f,", m.group(0), name)
             self.assertNotIn("DOC_MISSING[", m.group(0), name)
         self.assertIn("after the lead approves the design", text)   # a normal feature keeps its words
-        self.assertIn('built: ["done", "Built"]', text)
+        self.assertIn('built: ["todo", "Built and pushed"]', text)
+        self.assertIn('pr: ["run", "PR open"]', text)
+        for name in ("waitInfo", "featureCard", "waitLine"):
+            m = re.search(r"^function %s\(.*?(?=^function )" % name, text, re.M | re.S)
+            self.assertTrue("reallyDone(f)" in m.group(0) or "builtOnly(f)" in m.group(0), name)
         self.assertEqual(text.count("inner" + "HTML"), 3)
 
 

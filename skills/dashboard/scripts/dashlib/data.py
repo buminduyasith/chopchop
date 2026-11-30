@@ -189,17 +189,59 @@ def broken_row(number, folder, why):
 VIA_RE = re.compile(r"^list\s+0*(\d+)$", re.I)
 LIST_WORDS = {"queued": "In the queue", "writing": "Writing the design and spec", "asking": "Waiting for your answer",
               "reviewed": "Reviewed by an agent", "tasks": "Cutting the tasks", "building": "Building it",
-              "saving": "Saving it", "done": "Done", "built": "Built", "dropped": "Left out"}
-LIST_ENDED = ("done", "built", "dropped")
+              "saving": "Saving it", "done": "Done", "built": "Built and pushed", "pr": "PR open", "dropped": "Left out"}
+LIST_ENDED = ("done", "built", "pr", "dropped")
+
+
+def pr_states(f, row):
+    """The state of every PR a feature has (None when only a link is known). Empty when no PR is recorded."""
+    seen, out = set(), []
+    for p in row.get("prs") or []:
+        if isinstance(p, dict) and p.get("state") != "closed":
+            seen.add(p.get("url"))
+            out.append(p.get("state"))
+    auto = row.get("auto") or {}
+    urls = [u for u in (auto.get("prs") or {}).values() if u]
+    try:
+        urls += [t.meta.get("pr") for t in load_tasks(Path(f.path) / tasklib.TASKS_DIR) if t.meta.get("pr")]
+    except Exception:  # noqa: BLE001
+        pass
+    for url in urls:
+        if url not in seen:
+            seen.add(url)
+            out.append(None)
+    return out
+
+
+def finish_of(f, row):
+    """How far a list child really is, once it is built: done (a person set it), merged, pr, built, or None.
+    The list says 'done' when the build is pushed. That is not done: no PR may be open yet."""
+    if row.get("error") or row.get("stage") not in ("prs", "done"):
+        return None
+    if (row.get("status") or {}).get("spec") == "done":
+        return "done"
+    states = pr_states(f, row)
+    if states:
+        return "merged" if all(x == "merged" for x in states) else "pr"
+    return "built"
 
 
 def built_step(step, row):
-    """The step a list item shows. A failed item whose build is pushed is built: the list may not know yet."""
-    if step != "failed" or row.get("stage") not in ("prs", "done"):
-        return step
-    auto = row.get("auto") or {}
-    pushed = bool(auto.get("repos")) and all(r in (auto.get("pushed") or []) for r in auto["repos"])
-    return "built" if row.get("stage") == "done" or pushed or bool(row.get("prs")) else step
+    """The step a list item shows. A failed item whose build is pushed is built: the list may not know yet.
+    A built or done item is 'pr' once a PR is recorded, and 'done' only when a person set it done or its PRs merged."""
+    if step == "failed" and row.get("stage") in ("prs", "done"):
+        auto = row.get("auto") or {}
+        pushed = bool(auto.get("repos")) and all(r in (auto.get("pushed") or []) for r in auto["repos"])
+        if row.get("stage") == "done" or pushed or bool(row.get("prs")):
+            step = "built"
+    fin = row.get("finish")
+    if step in ("done", "built") and fin:
+        if fin == "done":
+            return "done"
+        if fin == "merged":
+            return "done" if step == "done" else "built"
+        return fin
+    return step
 
 
 def list_step_text(step, it):
@@ -228,6 +270,7 @@ def list_origin(f, row):
     if not m:
         return None
     number = int(m.group(1))
+    row["finish"] = finish_of(f, row)
     out = {"number": number, "folder": None, "item": None, "step": None, "reason": None, "text": "Made by list %03d." % number}
     for n, folder in list_stores(Path(f.path).parent):
         if n != number:
@@ -263,6 +306,10 @@ def feature_row(f):
         for s in row.get("steps") or []:
             if s.get("state") == "waiting":
                 s["state"] = "now"
+        if row.get("stage") == "done" and step != "done":    # pushed, not finished: Review is still on, Done is not reached
+            for s in row.get("steps") or []:
+                if s.get("id") in ("prs", "done"):
+                    s["state"] = "now" if s["id"] == "prs" else "todo"
     return row
 
 
@@ -771,8 +818,8 @@ def list_title(fl, text):
 
 def step_counts(items):
     steps = [i.get("step") for i in items]
-    return {"items": len(items), "done": steps.count("done") + steps.count("built"), "failed": steps.count("failed"),
-            "blocked": steps.count("blocked")}
+    return {"items": len(items), "done": steps.count("done"), "built": steps.count("built"), "pr": steps.count("pr"),
+            "failed": steps.count("failed"), "blocked": steps.count("blocked")}
 
 
 def list_row(folder, full=False):
@@ -814,6 +861,8 @@ def list_row(folder, full=False):
     out = {"number": fl.number, "folder": folder.name, "title": list_title(fl, words), "status": st.get("status"),
            "approved_by": text_or_none(st.get("approved_by")), "approved_on": text_or_none(st.get("approved_on")),
            "counts": step_counts(items), "items": items, "updated": updated(folder)}
+    if out["status"] == "done" and (out["counts"]["built"] or out["counts"]["pr"]):
+        out["status"] = "pr" if out["counts"]["pr"] else "built"   # every item ended, but not every PR is merged
     if full:
         out["message"] = st.get("message")
         out["words"] = {"html": md.render(words)["html"], "summary": plain.summary_points(words, 3)} if words else None

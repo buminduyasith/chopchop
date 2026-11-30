@@ -984,7 +984,25 @@ def review_notes(run, name):
     branch = (features.read_front_matter(f.path / "tasks" / "plan.md").get("stacked_on") or {}).get(name)
     if branch:
         url = earlier_pr(run.ws, name, branch)
-        out.append("Merge after %s: this branch starts from %s." % (url or "the PR of " + branch, branch))
+        out.append("Merge after %s: this branch starts from %s, the earlier feature's build branch. The earlier PR must "
+                   "merge first. This PR's diff is only this feature." % (url or "the PR of " + branch, branch))
+    return out
+
+
+NOTES_LIMIT = 15
+
+
+def list_notes(feature):
+    """The review notes a feature list left open (work/list-review/open-notes.md), as bullet lines. At most
+    NOTES_LIMIT, then a line saying how many more are in the file."""
+    path = feature.path / "work" / "list-review" / "open-notes.md"
+    try:
+        found = [x.strip() for x in path.read_text(encoding="utf-8").splitlines() if x.strip().startswith("- [")]
+    except OSError:
+        return []
+    out = found[:NOTES_LIMIT]
+    if len(found) > NOTES_LIMIT:
+        out.append("- and %d more in work/list-review/open-notes.md" % (len(found) - NOTES_LIMIT))
     return out
 
 
@@ -1012,6 +1030,10 @@ def pr_text(run, name, done):
                                                                            len(t["parked"])))
         if t.get("note"):
             lines.append("  %s" % t["note"])
+    from_list = list_notes(feature)
+    if from_list:
+        lines += ["", "## Review notes from the feature list", "",
+                  "The agent review of the feature list left these open. They did not block the build."] + [""] + from_list
     parked = [(tid, p) for tid in done for p in tasks[tid]["parked"]]
     if parked:
         lines += ["", "## Review ideas not done (the spec decides)", "",
