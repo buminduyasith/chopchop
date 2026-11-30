@@ -31,7 +31,7 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "config.py").is_file():
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
 from chopchoplib import guidelines, helpers  # noqa: E402
-from chopchoplib.config import CONFIG_FILE, WORKSPACE_DIR, git_toplevel, parse_yaml  # noqa: E402
+from chopchoplib.config import CONFIG_FILE, WORKSPACE_DIR, find_workspace, git_toplevel, parse_yaml  # noqa: E402
 
 BASE_CANDIDATES = ["dev", "develop", "development", "main", "master"]
 STYLE_NAMES = re.compile(r"(style|convention|coding|guideline|standards?)[\w.-]*\.md$", re.I)
@@ -94,11 +94,10 @@ def repo_facts(path):
 def detect(cwd):
     cwd = Path(cwd).resolve()
     top = git_toplevel(cwd)
-    existing = None
-    for folder in [cwd] + list(cwd.parents):
-        if (folder / WORKSPACE_DIR / CONFIG_FILE).is_file():
-            existing = folder / WORKSPACE_DIR
-            break
+    # same rule as every other skill: CHOPCHOP_HOME, a workspace inside this repo, or a parent
+    # workspace that lists this repo. A parent config that does not list it is not ours.
+    found = find_workspace(start=cwd)
+    existing = found if (found / CONFIG_FILE).is_file() else None
     repos = []
     if top and is_repo(top):
         repos.append(repo_facts(top))
@@ -114,7 +113,7 @@ def detect(cwd):
     base = next((b for b in BASE_CANDIDATES if votes.get(b)), None)
     locations = []
     if top:
-        locations.append({"path": str(Path(top) / WORKSPACE_DIR), "why": "inside this repo (git-ignored)"})
+        locations.append({"path": str(Path(top) / WORKSPACE_DIR), "why": "inside this repo (kept out of git on this machine)"})
         if len(repos) > 1:
             locations.append({"path": str(Path(top).parent / WORKSPACE_DIR),
                               "why": "next to all the repos, so every repo finds it"})
@@ -123,7 +122,10 @@ def detect(cwd):
                           "why": "next to all the repos, so every repo finds it" if repos else "in this folder"})
     config = None
     if existing:
-        config = parse_yaml((existing / CONFIG_FILE).read_text(encoding="utf-8")) or {}
+        try:
+            config = parse_yaml((existing / CONFIG_FILE).read_text(encoding="utf-8")) or {}
+        except Exception:  # a broken config: init offers to write a new one
+            config = None
     return {"cwd": str(cwd), "git_top": str(top) if top else None, "existing_workspace": str(existing) if existing else None,
             "existing_config": config, "workspace_options": locations, "suggested_base": base,
             "suggested_team": Path(top or cwd).name, "repos": repos}
@@ -304,16 +306,30 @@ def find_style(ws, repo_path, style):
 
 
 def ignore_workspace(ws):
+    """Keep _chopchop/ out of git without a commit: add it to .git/info/exclude (local only).
+
+    Returns the file it changed, or None when nothing was needed (not inside a repo, or the
+    line is already in .gitignore or in the exclude file)."""
     top = git_toplevel(Path(ws).parent)
     if not top or Path(ws).parent.resolve() != Path(top).resolve():
         return None
+    pattern = re.compile(r"(?m)^/?_chopchop/?\s*$")
     gi = Path(top) / ".gitignore"
-    current = gi.read_text(encoding="utf-8") if gi.exists() else ""
-    if re.search(r"(?m)^/?_chopchop/?\s*$", current):
+    if gi.is_file() and pattern.search(gi.read_text(encoding="utf-8")):
         return None
-    with gi.open("a", encoding="utf-8") as fh:
-        fh.write(("" if current.endswith("\n") or not current else "\n") + "\n# chopchop workspace (kept out of the code)\n_chopchop/\n")
-    return str(gi)
+    git_dir = git(top, "rev-parse", "--git-path", "info/exclude")
+    if not git_dir:
+        return None
+    exclude = Path(git_dir)
+    if not exclude.is_absolute():
+        exclude = Path(top) / exclude
+    current = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+    if pattern.search(current):
+        return None
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    with exclude.open("a", encoding="utf-8") as fh:
+        fh.write(("" if current.endswith("\n") or not current else "\n") + "# chopchop workspace (local, never committed)\n_chopchop/\n")
+    return str(exclude)
 
 
 def write(answers):
@@ -336,7 +352,7 @@ def write(answers):
     parse_yaml(text)  # must read back
     cfg.write_text(text, encoding="utf-8")
     created = guidelines.ensure(ws)
-    return {"config": str(cfg), "backup": str(backup) if backup else None, "gitignore": ignore_workspace(ws),
+    return {"config": str(cfg), "backup": str(backup) if backup else None, "git_exclude": ignore_workspace(ws),
             "guidelines": str(guidelines.path(ws, parse_yaml(text))), "guidelines_created": created, "text": text}
 
 
@@ -378,8 +394,8 @@ def main(argv=None):
                 print("Wrote:     %s" % result["config"])
                 if result["backup"]:
                     print("Backup:    %s" % result["backup"])
-                if result["gitignore"]:
-                    print("Updated:   %s (added _chopchop/)" % result["gitignore"])
+                if result["git_exclude"]:
+                    print("Updated:   %s (added _chopchop/, local only, nothing to commit)" % result["git_exclude"])
                 print("Rules:     %s (%s)" % (result["guidelines"], "new, placeholders only: the team adds rules for "
                                               "every repo" if result["guidelines_created"] else "kept as it was"))
                 print()
