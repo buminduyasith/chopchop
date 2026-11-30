@@ -73,7 +73,9 @@ stop to ask when a change goes against the goal or changes how existing code wor
 - When the user answers an Ask: line, run `--answer N --text "<their words>"`. To leave a feature out, run `--drop N`, only when they say so.
 - When the user says to build a failed or asking item as it is, run `--accept N --by "<their name>"`. Only on their words: never accept for them.
 - A failed item blocks only the items that need it. The others go on: keep running `--next`. The script asks once about the blocked ones, when nothing else can run.
-- Start each agent with the model and effort its Do line names, and leave out what it does not name.
+- Start each agent with the model and effort its Do line names, and leave out what it does not name. The build
+  Do line names them for auto's builders and code reviewers too: chopchop.yaml `agents:` when set, else `sonnet`
+  and effort `high`, the same rule as the list's own agents.
 - Run /chopchop:auto with --no-pause. The list's approval is the go: no Start? question, no --step or --wave pause.
   When auto reports a stopped task or uncommitted files, do not ask the user: run --next.
 - Never push in `--skip`, never force-push, never merge a PR.

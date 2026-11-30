@@ -30,10 +30,11 @@ MAX_TRIES = 2         # writer tries per step, reviewer tries per round: one ret
 MAX_FIX_ROUNDS = 2    # checked in listreview.cmd_reviewed
 MAX_REPOS = 3
 REVIEWER = "chopchop:reviewer"
-DEFAULT_MODEL = "sonnet"    # writers, fixers and reviewers, when chopchop.yaml names no model for them
+DEFAULT_MODEL = "sonnet"    # writers, fixers, reviewers, builders and code reviewers, when chopchop.yaml names none
 DEFAULT_EFFORT = "high"
 BUILD_DO = ("run /chopchop:auto %d here with --no-pause: no Start? question, no --step or --wave pause "
-            "(the list's approval is the go). When it reports a stopped task, do not ask: run --next. It says --skip %d.")
+            "(the list's approval is the go). Start each builder and code reviewer with model %s, effort %s, unless auto names its own model. "
+            "When it reports a stopped task, do not ask: run --next. It says --skip %d.")
 DRAFT_DO = ("show the list and the dashboard link, ask: approve or change it? Say once: this is the one yes, but a "
             "reviewer may still stop to ask when a change goes against the goal or changes how existing code works.")
 LENS_LINES = {
@@ -56,10 +57,15 @@ def agent_words(ws, role=None):
     """' (model sonnet, effort high)' from chopchop.yaml agents:, the way design and spec --prepare read it.
     The writer uses the default model and effort; the reviewer uses calls.reviewer. A model or effort the config
     does not give (missing or inherit) is sonnet and high: cheaper than the chat's own model."""
+    return " (model %s, effort %s)" % agent_call(ws, role)
+
+
+def agent_call(ws, role=None):
+    """(model, effort) for one agent: chopchop.yaml agents: when set, else sonnet and high."""
     s = helpers.settings(load_config(ws))
     call = helpers.for_role(s, role) if role else {"model": None if s["model"] == "inherit" else s["model"],
                                                    "effort": None if s["effort"] == "inherit" else s["effort"]}
-    return " (model %s, effort %s)" % (call.get("model") or DEFAULT_MODEL, call.get("effort") or DEFAULT_EFFORT)
+    return call.get("model") or DEFAULT_MODEL, call.get("effort") or DEFAULT_EFFORT
 
 
 def by_n(fl, n):
@@ -504,7 +510,7 @@ def next_move(ws, fl):
         it.update(step="done", result=", ".join(str(x) for x in run["prs"].values()) or "pushed", reason=None)
         events.log(fl.folder, "list", "%s is done: %s." % (label(it), it["result"]))
         return next_move(ws, fl)
-    return 0, item_lines(fl, it, BUILD_DO % (it["feature"], it["n"]))
+    return 0, item_lines(fl, it, BUILD_DO % ((it["feature"],) + agent_call(ws) + (it["n"],)))
 
 
 def end_text(fl):

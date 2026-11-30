@@ -495,6 +495,17 @@ class Steps(Base):
                       "When it reports a stopped task, do not ask: run --next"):
             self.assertIn(words, out)
 
+    def test_building_line_names_the_model_and_effort_of_builders_and_code_reviewers(self):
+        self.make_list("building")
+        self.assertIn("Start each builder and code reviewer with model sonnet, effort high, unless auto names its own "
+                      "model.", self.nxt())                       # no agents: in chopchop.yaml
+        self.config("agents:\n  model: opus\n  effort: medium\n")
+        self.assertIn("Start each builder and code reviewer with model opus, effort medium,", self.nxt())
+        self.config("agents:\n  model: inherit\n  effort: xhigh\n")
+        self.assertIn("Start each builder and code reviewer with model sonnet, effort xhigh,", self.nxt())
+        skill = (PLUGIN / "skills" / "list" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("builders and code reviewers too: chopchop.yaml `agents:` when set, else `sonnet`", skill)
+
     def test_dirty_repo_asks_before_the_build(self):
         self.make_list("tasks")
         self.edit(1, tries=1)
