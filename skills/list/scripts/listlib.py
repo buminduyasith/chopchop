@@ -100,9 +100,15 @@ def run_script(script, *args, ws, ok=(0,)):
     return stdout
 
 
+def feature_ref(feature):
+    """What another script takes as a feature: its number (002) for a Feature, else the value as text."""
+    number = getattr(feature, "number", None)
+    return "%03d" % number if isinstance(number, int) else str(feature)
+
+
 def spec_ready(ws, feature):
     """run_script(SPEC, N, '--build', ok=(0, 1)); True on exit 0."""
-    code, _, _ = call(SPEC, str(feature), "--build", ws=ws)
+    code, _, _ = call(SPEC, feature_ref(feature), "--build", ws=ws)
     if code not in (0, 1):
         raise UsageError("chopchop_spec --build failed with exit %d." % code)
     return code == 0
@@ -110,7 +116,7 @@ def spec_ready(ws, feature):
 
 def build_errors(ws, feature):
     """The Error: lines of spec --build, written as '- [fix] ...' lines for the fixer."""
-    out = run_script(SPEC, str(feature), "--build", ws=ws, ok=(0, 1))
+    out = run_script(SPEC, feature_ref(feature), "--build", ws=ws, ok=(0, 1))
     return ["- [fix] %s" % m.group(1).strip() for m in re.finditer(r"(?m)^Error:\s+(.+)$", out)]
 
 
