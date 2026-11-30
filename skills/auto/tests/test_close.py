@@ -105,6 +105,35 @@ class PrTextTest(Base):
         put_meta(spec, reviewed_by="  ", reviewed_hash="x")
         self.assertNotIn(AGENT, self.text())
 
+    def put_notes(self, count):
+        folder = self.feature.path / "work" / "list-review"
+        folder.mkdir(parents=True, exist_ok=True)
+        lines = ["# Open notes of the agent review", "", "## Low: did not block the build", ""]
+        (folder / "open-notes.md").write_text("\n".join(lines + ["- [low] note %d" % i for i in range(1, count + 1)]) + "\n")
+
+    def test_pr_text_lists_the_low_notes_from_the_feature_list(self):
+        self.assertNotIn("Review notes from the feature list", self.text())
+        self.put_notes(3)
+        body = self.text()
+        self.assertIn("## Review notes from the feature list", body)
+        self.assertIn("- [low] note 1\n- [low] note 2\n- [low] note 3", body)
+        self.assertNotIn("more in work/list-review", body)
+
+    def test_pr_text_cuts_the_list_notes_at_15(self):
+        self.put_notes(20)
+        body = self.text()
+        self.assertIn("- [low] note 15", body)
+        self.assertNotIn("note 16", body)
+        self.assertIn("- and 5 more in work/list-review/open-notes.md", body)
+
+    def test_pr_text_puts_list_notes_before_the_leftover_items(self):
+        self.put_notes(1)
+        run_ = chopchop_auto.open_run(self.ws, type("A", (), {"feature": "1"})())
+        run_.state["tasks"]["T01"].update(state="committed", commit="abc1234", note="", left=["leftover thing"])
+        run_.state["tasks"]["T02"].update(state="committed", commit="abc1234", note="")
+        body = chopchop_auto.pr_text(run_, "app", ["T01", "T02"])[1]
+        self.assertLess(body.index("Review notes from the feature list"), body.index("Left for a person"))
+
     def test_pr_text_names_the_pr_to_merge_first(self):
         design = self.root / "design2.md"
         design.write_text("# Design\n")
@@ -118,7 +147,8 @@ class PrTextTest(Base):
         meta["stacked_on"] = {"app": "feature/001/build"}
         plan.write_text(features.render_front_matter(meta) + "# Plan\n")
         body = self.text()
-        self.assertIn("- Merge after https://github.com/o/r/pull/7: this branch starts from feature/001/build.", body)
+        self.assertIn("- Merge after https://github.com/o/r/pull/7: this branch starts from feature/001/build, the earlier "
+                      "feature's build branch. The earlier PR must merge first. This PR's diff is only this feature.", body)
         meta["stacked_on"] = {"app": "feature/009/build"}
         plan.write_text(features.render_front_matter(meta) + "# Plan\n")
         self.assertIn("Merge after the PR of feature/009/build:", self.text())
