@@ -320,7 +320,6 @@ class BranchTest(Base):
         self.assertEqual(self.remote_branches(), ["dev", "feature/001-refunds"])
         self.assertEqual(git(self.repo, "rev-parse", "origin/feature/001-refunds"), sha)
 
-
     def test_branch_from_a_repo_that_already_has_the_branch_is_not_stacked(self):
         self.build_branch(push=True)
         self.cli("--branch", "1", "--create")  # cut from dev
@@ -328,6 +327,7 @@ class BranchTest(Base):
         self.assertIn("exists", out)
         plan = features.read_front_matter(self.tdir / "plan.md")
         self.assertNotIn("stacked_on", plan)
+
 
 class StatusTest(Base):
     def setUp(self):
