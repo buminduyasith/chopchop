@@ -186,14 +186,83 @@ def broken_row(number, folder, why):
             "auto": None, "comments": {}, "prs": [], "updated": None, "error": why}
 
 
+VIA_RE = re.compile(r"^list\s+0*(\d+)$", re.I)
+LIST_WORDS = {"queued": "In the queue", "writing": "Writing the design and spec", "asking": "Waiting for your answer",
+              "reviewed": "Reviewed by an agent", "tasks": "Cutting the tasks", "building": "Building it",
+              "saving": "Saving it", "done": "Done", "built": "Built", "dropped": "Left out"}
+LIST_ENDED = ("done", "built", "dropped")
+
+
+def built_step(step, row):
+    """The step a list item shows. A failed item whose build is pushed is built: the list may not know yet."""
+    if step != "failed" or row.get("stage") not in ("prs", "done"):
+        return step
+    auto = row.get("auto") or {}
+    pushed = bool(auto.get("repos")) and all(r in (auto.get("pushed") or []) for r in auto["repos"])
+    return "built" if row.get("stage") == "done" or pushed or bool(row.get("prs")) else step
+
+
+def list_step_text(step, it):
+    """The list's own words for one item's step: 'Writing the design and spec', 'In review, round 2'."""
+    reason = str(it.get("reason") or "").strip().rstrip(".")
+    try:
+        rnd = max(int(it.get("round") or 0), 1)
+    except (TypeError, ValueError):
+        rnd = 1
+    if step == "reviewing":
+        return "In review, round %d" % rnd
+    if step == "fixing":
+        return "Fixing the review notes, round %d" % rnd
+    if step in ("failed", "blocked"):
+        return ("Failed" if step == "failed" else "Blocked") + (": " + reason if reason else "")
+    return LIST_WORDS.get(step) or str(step or "")
+
+
+def list_origin(f, row):
+    """Where a feature made by a list stands: {number, folder, item, step, reason, text}. None for a feature with no
+    `via: "list NNN"` in its brief. Such a feature has no lead and no design or spec gate for a person."""
+    try:
+        m = VIA_RE.match(str(front_matter(stage.paths(f)["brief"]).get("via") or "").strip())
+    except Exception:  # noqa: BLE001
+        m = None
+    if not m:
+        return None
+    number = int(m.group(1))
+    out = {"number": number, "folder": None, "item": None, "step": None, "reason": None, "text": "Made by list %03d." % number}
+    for n, folder in list_stores(Path(f.path).parent):
+        if n != number:
+            continue
+        out["folder"] = folder.name
+        try:
+            state = lists.FeatureList(folder).state
+        except lists.ListError:
+            break
+        for it in dicts((state or {}).get("items")) if isinstance(state, dict) else []:
+            if it.get("feature") == f.number:
+                step = built_step(it.get("step"), row)
+                out.update(item=it.get("n"), step=step, reason=it.get("reason"), text=list_step_text(step, it))
+        break
+    return out
+
+
 def feature_row(f):
-    """stage.read() for one feature, plus key and updated."""
+    """stage.read() for one feature, plus key and updated. A feature made by a list gets the list's own step."""
     try:
         row = stage.read(f)
         row["key"] = text_or_none(f.epic)
     except Exception as e:  # noqa: BLE001  one broken feature must not hide the others
         row = broken_row(f.number, f.name, "%s: %s" % (type(e).__name__, e))
     row["updated"] = updated(f.path)
+    origin = None if row.get("error") else list_origin(f, row)
+    row["list"] = origin
+    if origin:
+        step = origin["step"]
+        row["waiting_on"] = None if step in LIST_ENDED else ("you" if step in ("asking", "failed", "blocked") else "chopchop")
+        row["waiting_who"] = stage.WHO.get(row["waiting_on"]) if row["waiting_on"] else None
+        row["waiting"], row["next"] = origin["text"], None
+        for s in row.get("steps") or []:
+            if s.get("state") == "waiting":
+                s["state"] = "now"
     return row
 
 
@@ -702,7 +771,7 @@ def list_title(fl, text):
 
 def step_counts(items):
     steps = [i.get("step") for i in items]
-    return {"items": len(items), "done": steps.count("done"), "failed": steps.count("failed"),
+    return {"items": len(items), "done": steps.count("done") + steps.count("built"), "failed": steps.count("failed"),
             "blocked": steps.count("blocked")}
 
 
@@ -734,6 +803,7 @@ def list_row(folder, full=False):
                 row["feature"] = {"number": f.number, "folder": f.name, "label": fr["label"], "waiting": fr["waiting"],
                                   "design_reviewed": fr["status"].get("design_reviewed"),
                                   "spec_reviewed": fr["status"].get("spec_reviewed")}
+                row["step"] = built_step(it.get("step"), fr)
                 if full:
                     auto = read_json(stage.paths(f)["auto"])
                     row["links"] = pr_links(fr["prs"], run_view(auto), task_list(f, auto))

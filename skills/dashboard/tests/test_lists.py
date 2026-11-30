@@ -1,6 +1,7 @@
 """The dashboard and feature lists: /api/lists, /api/list/<n>, the agent-reviewed gate and the watcher."""
 
 import json
+import re
 import socket
 import sys
 import tempfile
@@ -20,6 +21,7 @@ from chopchoplib import reviewed  # noqa: E402
 from chopchoplib.features import render_front_matter  # noqa: E402
 from dashlib import data, watch  # noqa: E402
 
+PAGE = HERE.parent / "assets" / "dashboard.html"
 PULL = "https://github.com/o/r/pull/7"
 
 
@@ -210,6 +212,93 @@ class ListServer(unittest.TestCase):
         self.assertEqual([r["number"] for r in self.get("/api/lists")[1]["lists"]], [1])
         self.assertEqual(self.get("/api/list/2"), (404, {"error": "No feature list 2."}))
         self.assertEqual([n for n, _ in data.list_stores(self.ws)], [1])
+
+    # A feature made by a list has no lead: the page shows the list's own step.
+
+    def make_child(self, number=2, via="list 001", design=True, built=False):
+        folder = self.make_feature(number)
+        brief = {"status": "approved", "approved_by": "list 001"}
+        if via:
+            brief["via"] = via
+        write(folder / "requirements" / "brief.md", render_front_matter(brief) + "\n# Brief\n")
+        if design:
+            write(folder / "design" / "design.md",
+                  render_front_matter({"status": "approved", "approved_by": "x"} if built else {"status": "draft"}) + "\n# Design\n\nWords.\n")
+        if built:    # every task committed and the repo pushed: the stage is the PR step
+            write(folder / "spec" / "spec.md", render_front_matter({"status": "approved", "approved_by": "x"}) + "\n# Spec\n")
+            write(folder / "spec" / "spec.json", json.dumps({"status": "approved"}))
+            write(folder / "tasks" / "T01-reason.md", render_front_matter(
+                {"id": "T01", "title": "Reason", "repo": "app", "wave": 1, "size": "S", "status": "in-progress",
+                 "depends_on": [], "touches": [], "pr": None}) + "\n# T01\n")
+            write(folder / "work" / "auto.json", json.dumps({"tasks": {"T01": {"state": "committed", "repo": "app"}},
+                                                              "repos": {"app": {"pushed": True}}}))
+        return folder
+
+    def test_list_child_never_waits_on_a_lead(self):
+        self.make_list(status="running", items=[dict(item(1, "Refund reason", feature=2, step="reviewing"), round=2)])
+        self.make_child()
+        self.start()
+        feat = self.get("/api/list/1")[1]["items"][0]["feature"]
+        self.assertEqual(feat["waiting"], "In review, round 2")
+        row = self.get("/api/feature/2")[1]
+        self.assertEqual((row["waiting"], row["waiting_on"], row["next"]), ("In review, round 2", "chopchop", None))
+        self.assertEqual(row["list"]["number"], 1)
+        self.assertNotIn("lead", json.dumps({k: row[k] for k in ("waiting", "waiting_who", "waiting_on", "next")}).lower())
+        self.assertNotIn("waiting", [s["state"] for s in row["steps"]])
+
+    def test_list_child_steps_use_the_lists_words(self):
+        want = {"writing": "Writing the design and spec", "reviewed": "Reviewed by an agent", "dropped": "Left out",
+                "failed": "Failed: two reviews did not agree", "done": "Done"}
+        for step, text in want.items():
+            self.make_list(status="running", items=[dict(item(1, "Refund reason", feature=2, step=step),
+                                                         reason="two reviews did not agree." if step == "failed" else None)])
+            self.make_child()
+            self.start()
+            self.assertEqual(self.get("/api/feature/2")[1]["waiting"], text, step)
+            self.server.stopping.set()
+            self.server.shutdown()
+            self.server.close()
+            self.server = None
+
+    def test_a_normal_feature_keeps_its_lead(self):
+        self.make_child(via=None)
+        self.start()
+        row = self.get("/api/feature/2")[1]
+        self.assertEqual((row["waiting_on"], row["list"]), ("lead", None))
+        self.assertIn("The lead reads the design", row["waiting"])
+
+    def test_failed_item_with_a_pushed_build_is_built(self):
+        self.make_list(status="stopped", items=[item(1, "Refund reason", feature=2, step="failed")])
+        self.make_child(built=True)
+        self.start()
+        body = self.get("/api/list/1")[1]
+        self.assertEqual(body["items"][0]["step"], "built")
+        self.assertEqual(body["items"][0]["feature"]["waiting"], "Built")
+        self.assertEqual((body["counts"]["failed"], body["counts"]["done"]), (0, 1))
+        self.assertEqual(self.get("/api/lists")[1]["lists"][0]["counts"]["failed"], 0)
+
+    def test_failed_item_not_built_stays_failed(self):
+        self.make_list(status="stopped", items=[dict(item(1, "Refund reason", feature=2, step="failed"), reason="no good")])
+        self.make_child()
+        self.start()
+        body = self.get("/api/list/1")[1]
+        self.assertEqual((body["items"][0]["step"], body["counts"]["failed"]), ("failed", 1))
+        self.assertEqual(body["items"][0]["feature"]["waiting"], "Failed: no good")
+
+    def test_page_says_no_lead_and_links_back_for_a_list_child(self):
+        text = PAGE.read_text(encoding="utf-8")
+        for name in ("statusSentence", "actionSteps", "gateView"):
+            m = re.search(r"^function %s\(.*?(?=^function )" % name, text, re.M | re.S)
+            self.assertIn("f.list", m.group(0), name)
+        self.assertIn('"#/l/" + f.list.number', text)
+        self.assertIn("The list's writer writes it", text)
+        for name in ("docTab", "compare"):
+            m = re.search(r"^function %s\(.*?(?=^function )" % name, text, re.M | re.S)
+            self.assertIn("docMissing(f,", m.group(0), name)
+            self.assertNotIn("DOC_MISSING[", m.group(0), name)
+        self.assertIn("after the lead approves the design", text)   # a normal feature keeps its words
+        self.assertIn('built: ["done", "Built"]', text)
+        self.assertEqual(text.count("inner" + "HTML"), 3)
 
 
 if __name__ == "__main__":

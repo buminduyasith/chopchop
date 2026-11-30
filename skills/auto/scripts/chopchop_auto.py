@@ -413,7 +413,7 @@ def cmd_start(args, ws):
                   for n, r in plan["repos"].items()},
         "queue": plan["queue"], "current": None,
         "tasks": {tid: {"title": plan["titles"][tid], "repo": plan["task_repo"][tid], "wave": plan["waves"][tid],
-                        "state": "queued", "round": 0, "asked": [], "asked_total": 0, "parked": [], "left": [],
+                        "state": "queued", "round": 0, "asked": [], "asked_total": 0, "asked_all": [], "parked": [], "left": [],
                         "fixed": 0} for tid in plan["queue"]},
         "left_out": plan["left_out"],
     }
@@ -639,7 +639,16 @@ def ask_fix(run, tid, t, fixes, name, note=None):
     write_fix(fix_file, tid, t["round"], fixes, t["parked"], run.verify_cmd(tid), note)
     t.update(state="fixing", since=now(), fix=str(fix_file), asked=[review.one_line(f) for f in fixes])
     t["asked_total"] += len(fixes)
+    t.setdefault("asked_all", []).extend(t["asked"])
     return fix_file
+
+
+def fixed_count(t):
+    """Fix items the builder was asked for in any round, less the ones the last review found again.
+    A fix round followed by a passing review counts, and so does a fix in the last allowed round."""
+    if "asked_all" not in t:  # a run saved before this key: the old count
+        return max(0, t["asked_total"] - len(t["left"]))
+    return len([x for x in set(t["asked_all"]) if x not in t["left"]])
 
 
 def cmd_sort(args, ws):
@@ -740,7 +749,7 @@ def cmd_commit(args, ws):
         return 1
     sha = git(path, "rev-parse", "--short", "HEAD")[1]
     t.update(state="committed", commit=sha, subject=subject, note=str(report.get("notes") or "").strip(),
-             tests=report.get("tests") or [], ended=now(), fixed=max(0, t["asked_total"] - len(t["left"])))
+             tests=report.get("tests") or [], ended=now(), fixed=fixed_count(t))
     run.state["current"] = None
     if (r.get("paused") or {}).get("task") == tid:
         r["paused"] = None  # the task this repo waited for is in: the repo goes on, and --finish pushes it

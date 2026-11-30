@@ -290,6 +290,47 @@ class LoopTest(Base):
         self.assertIn("Next:     a person decides on T01.", self.auto("--status"))
 
 
+class FixedCountTest(Base):
+    """The Review line counts the fixes made in every round, not only the ones the last review did not find again."""
+
+    MONEY = "src/contract/Money.java"
+
+    def fix_round(self, tid, name, text):
+        self.build(tid, "app", {self.MONEY: text})
+        self.auto("--review", tid)
+        return self.review(tid, [{"file": self.MONEY, "line": 1, "kind": "bug", "severity": "high", "group": "fix", "what": name}])
+
+    def test_a_fix_in_the_last_allowed_round_still_counts(self):
+        self.auto("--start")
+        self.assertIn("Task:     T01", self.auto("--next"))
+        self.assertIn("Sorted:   1 fix", self.fix_round("T01", "Cents can be negative", "class Money { long a; }\n"))
+        # round 2 is the last: the builder fixed the first finding, the reviewer finds another one. No round is left.
+        out = self.fix_round("T01", "Missing final", "class Money { long b; }\n")
+        self.assertIn("Left:     1 fix items, no rounds left", out)
+        self.assertIn("Review:   1 fixed, 0 parked, 1 left", self.auto("--commit", "T01"))
+        self.assertEqual(self.state()["tasks"]["T01"]["fixed"], 1)
+
+    def test_a_fix_round_then_a_passing_review_counts(self):
+        self.auto("--start")
+        self.auto("--next")
+        self.fix_round("T01", "Cents can be negative", "class Money { long a; }\n")
+        self.build("T01", "app", {self.MONEY: "final class Money { long a; }\n"})
+        self.auto("--review", "T01")
+        self.review("T01", [])
+        self.assertIn("Review:   1 fixed, 0 parked, 0 left", self.auto("--commit", "T01"))
+
+    def test_the_same_finding_again_is_not_fixed(self):
+        self.auto("--start")
+        self.auto("--next")
+        self.fix_round("T01", "Cents can be negative", "class Money { long a; }\n")
+        self.fix_round("T01", "Cents can be negative", "class Money { long b; }\n")
+        self.assertIn("Review:   0 fixed, 0 parked, 1 left", self.auto("--commit", "T01"))
+
+    def test_a_run_saved_before_the_count_keeps_the_old_sum(self):
+        self.assertEqual(chopchop_auto.fixed_count({"asked_total": 3, "left": ["x"]}), 2)
+        self.assertEqual(chopchop_auto.fixed_count({"asked_total": 1, "asked_all": ["a"], "left": ["b"]}), 1)
+
+
 class RetryTest(Base):
     def test_a_stopped_task_starts_again_and_its_repo_goes_on(self):
         self.auto("--start", "--repo", "app")  # T01, T02, T04

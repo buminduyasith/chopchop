@@ -133,7 +133,8 @@ Keep it short:
 
 - Never ask for, show or store tokens or passwords.
 - Do not change code repos. Style files you write go in `_chopchop/styles/`. The only change in
-  a repo is the `_chopchop/` line in `.gitignore` when the folder sits inside that repo.
-  Mention it.
+  a repo is the `_chopchop/` line in `.git/info/exclude` (local to this machine, never
+  committed, so the tree stays clean) when the folder sits inside that repo. Mention it. If
+  `.gitignore` already has the line, nothing is added.
 - Running init again changes only what the user answers. It keeps extra settings and saves
   `chopchop.yaml.bak`.

@@ -803,6 +803,10 @@ const DOC_MISSING = {
   design: "The design is not written yet. It comes after the brief is approved.",
   spec: "The spec is not written yet. It comes after the lead approves the design."
 };
+// What an empty document tab says. A feature made by a list has no lead: the list's writer writes the design and the spec.
+const LIST_MISSING = { design: "The design is not written yet. The list's writer writes it.",
+                       spec: "The spec is not written yet. The list's writer writes it, after the design." };
+function docMissing(f, id) { return f.list && LIST_MISSING[id] ? LIST_MISSING[id] : DOC_MISSING[id]; }
 const COLS = [["todo", "Todo"], ["building", "Building"], ["committed", "Committed"], ["review", "In review"], ["done", "Done"]];
 const VERDICT = { real: "Real problem", "false-positive": "Reviewer is mistaken", negotiable: "Fair, but not for this PR",
                   question: "Question", praise: "Praise", outdated: "Outdated" };
@@ -1482,6 +1486,7 @@ function gateView(f, g) {
   if (g.state === "changed") return { mark: "wait", text: "Changed after approval. It needs a new yes from " + g.who + "." };
   if (step.state === "skipped") return { mark: "skip", text: "Skipped. This feature started without one." };
   if (g.state === "missing") return { mark: null, text: "Not written yet" };
+  if (f.list && g.id !== "brief") return { mark: "todo", text: "No person approves this one. The list's agent review checks it." };
   if (step.state === "waiting") return { mark: "wait", text: "Waiting for " + g.who + " to approve it" };
   if (step.state === "done") return { mark: "todo", text: "No approval on record" };
   return { mark: "todo", text: "Not approved yet. " + (g.who === "you" ? "You approve it." : "The lead approves it.") };
@@ -1563,6 +1568,7 @@ function pendingPrs(f) {
   return Object.keys(repos).filter(function (k) { return repos[k].pushed && !repos[k].pr; }).map(function (k) { return [k, repos[k]]; });
 }
 function statusSentence(f) {
+  if (f.list) return f.waiting || "";   // a list's feature: the list's own step, no lead and no gate
   const tb = tasksBuilt(f), cc = (f.counts && f.counts.comments) || {};
   const stopped = Array.isArray(f.tasks) ? f.tasks.filter(function (t) { return t.auto && t.auto.state === "stopped"; })
                 : ((f.auto && f.auto.stopped) || []).map(function (id) { return { id: id }; });
@@ -1592,7 +1598,9 @@ function titleBlock(f) {
     el("nav", { class: "crumb", "aria-label": "Where you are" }, el("a", { href: "#/" }, "Features"), el("span", { "aria-hidden": "true" }, "/"),
        el("span", null, "Feature " + pad3(f.number) + (f.key ? " · " + f.key : ""))),
     el("h1", null, f.title || f.folder),
-    el("p", { class: "status" }, statusSentence(f)));
+    el("p", { class: "status" }, statusSentence(f)),
+    f.list ? el("p", { class: "meta" }, "Made by ", el("a", { href: "#/l/" + f.list.number }, "feature list " + pad3(f.list.number)),
+                f.list.item ? " (item " + f.list.item + ")" : "") : null);
 }
 const SUBLABEL = { you: "Waiting on you", lead: "Waiting on the lead", ba: "Waiting on the BA", reviewers: "With the reviewers", chopchop: "In progress" };
 function progressCard(f) {
@@ -1641,6 +1649,7 @@ function actionSteps(f) {
   const stopped = (f.tasks || []).filter(function (t) { return t.auto && t.auto.state === "stopped"; });
   const out = { title: "", lead: "", steps: [] };
   const who = f.waiting_on;
+  if (f.list) return null;     // the list decides each step: no lead, no gate, no run command
   if (f.stage === "prs" && who === "you" && pendingPrs(f).length) {
     return null;     // the Pull requests section right under the progress shows each PR with a link to open or create it  } else if (f.stage === "prs" && who === "you") {
     out.title = "Decide on the review comments";
@@ -1955,7 +1964,7 @@ function docTab(root, f, r) {
     return;
   }
   const d = S.docs[docKey(f.number, path)];
-  const missing = DOC_MISSING[Object.keys(DOC_PATH).find(function (k) { return DOC_PATH[k] === path; })];
+  const missing = docMissing(f, Object.keys(DOC_PATH).find(function (k) { return DOC_PATH[k] === path; }));
   const pathChip = el("span", { class: "path" }, path);
   const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
   root.append(docPane(docKey(f.number, path), d, { missing: missing, extra: extra }));
@@ -1974,7 +1983,7 @@ function compare(root, f) {
                       gate.state === "approved" ? "approved" : (gv.mark === "stop" ? "changes needed" : "not approved yet")) : null,
                    el("a", { class: "btn quiet", href: fhash(f.number) + "/doc/" + id }, "Open alone")));
     pane.append(el("div", { class: "scroll", data: { keep: "cmp-" + id }, tabindex: "0", role: "region", "aria-label": (id === "design" ? "Design" : "Spec") + " text" },
-                   docPane(key, d, { missing: DOC_MISSING[id], inner: true, bare: true })));
+                   docPane(key, d, { missing: docMissing(f, id), inner: true, bare: true })));
     grid.append(pane);
   }
   root.append(grid);
@@ -2693,7 +2702,7 @@ function viewPr(root, r) {
 const LIST_STEP = { queued: ["todo", "In the queue"], writing: ["run", "An agent writes the design and spec"], reviewing: ["run", "An agent reviews the design and spec"],
                     fixing: ["run", "An agent fixes the review notes"], asking: ["wait", "Waiting for your answer"], reviewed: ["run", "Design and spec reviewed"],
                     tasks: ["run", "chopchop cuts the tasks"], building: ["run", "chopchop is building it"], saving: ["run", "chopchop is saving it"],
-                    done: ["done", "Done"], failed: ["stop", "Failed"], blocked: ["stop", "Blocked"], dropped: ["skip", "Left out"] };
+                    done: ["done", "Done"], built: ["done", "Built"], failed: ["stop", "Failed"], blocked: ["stop", "Blocked"], dropped: ["skip", "Left out"] };
 function stepText(it) { const s = LIST_STEP[it.step]; return s ? s[1] : String(it.step || ""); }
 function viewList(root, r) {
   const d = S.list[r.n];
@@ -2718,7 +2727,8 @@ function viewList(root, r) {
     if (it.needs && it.needs.length) row.append(el("p", { class: "meta" }, "Needs item " + it.needs.join(", ")));
     if (f && f.missing) row.append(el("p", { class: "meta" }, "Feature " + pad3(f.number) + " cannot be found."));
     else if (f) {
-      row.append(el("p", null, el("a", { href: fhash(f.number) }, pad3(f.number) + " " + (f.label || "")), " · ", f.waiting || ""));
+      // A feature made by a list has no lead: the list's step above is its status, so it is not said twice.
+      row.append(el("p", null, el("a", { href: fhash(f.number) }, pad3(f.number) + " " + (f.label || "")), f.list ? null : " · ", f.list ? null : (f.waiting || "")));
     }
     if (it.links && it.links.length) row.append(el("div", { class: "tags" }, it.links.map(function (x) { return prTags(x, true); })));
     rows.append(row);
