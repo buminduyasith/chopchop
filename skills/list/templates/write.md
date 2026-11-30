@@ -18,8 +18,8 @@ This is one item of a list, and its brief is already approved. Do not run groom 
 
 Size the item before you write. For a small item (about half a day of work):
 
-- A short design: the Summary, the flow, the one decision and why, and the scope (in and out). No other sections.
-- A short spec: only the sections and the packages it needs. One package when it fits.
+- A short design, under about 80 lines: the Summary, the flow, the one decision and why, and the scope (in and out). No other sections.
+- A short spec, under about 200 lines: one work package when it fits, and only the sections it needs.
 - Keep both short. A longer document is not a better one: the reviewer reads every line.
 - The `--build` check still wins: when it asks for a section, add it in a few lines.
 

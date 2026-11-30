@@ -660,8 +660,8 @@ class Briefs(Base):
         self.nxt()
         text = self.brief("002-write-1.md")
         for words in ("This is one item of a list", "Do not run groom again", "about half a day",
-                      "A short design: the Summary, the flow, the one decision and why, and the scope",
-                      "only the sections and the packages it needs. One package when it fits"):
+                      "A short design, under about 80 lines: the Summary, the flow, the one decision and why, and the scope",
+                      "A short spec, under about 200 lines: one work package when it fits, and only the sections it needs"):
             self.assertIn(words, text)
 
     def test_the_approval_line_says_a_reviewer_may_still_ask(self):
