@@ -1190,10 +1190,16 @@ function render(opts) {
   colourCode(view).then(markAfterRender);   // colouring swaps the code's text nodes, so mark again after it
 }
 function redraw() { render({ force: true }); }
+function whereText(w) {
+  // "project · team", but the team only when it is not the same name as the project (init often sets it to the folder name)
+  if (!w) return "";
+  const project = String(w.project || ""), team = String(w.team || "");
+  return team && team.toLowerCase() !== project.toLowerCase() ? project + " · " + team : project;
+}
 function chrome() {
   const r = S.route, home = S.home;
   const where = document.getElementById("where");
-  where.textContent = home && home.workspace ? home.workspace.project + (home.workspace.team ? " · " + home.workspace.team : "") : "";
+  where.textContent = whereText(home && home.workspace);
   where.title = home && home.workspace ? home.workspace.path : "";
   document.getElementById("nav-system").hidden = !(home && home.system) && r.view !== "system";
   const cur = function (id, on) { const n = document.getElementById(id); if (on) n.setAttribute("aria-current", "page"); else n.removeAttribute("aria-current"); };

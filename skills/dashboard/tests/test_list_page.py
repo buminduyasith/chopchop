@@ -1,6 +1,9 @@
 """The page side of feature lists: the functions are there, and list text never goes in as HTML."""
 
+import json
 import re
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -72,3 +75,13 @@ class ListPage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Header(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs node to run the page function")
+    def test_header_shows_the_team_only_when_it_differs_from_the_project(self):
+        code = body(page(), "whereText") + "\nconsole.log(JSON.stringify([" \
+            'whereText({project: "pip-walk", team: "pip-walk"}), whereText({project: "pip-walk", team: "Pip-Walk"}), ' \
+            'whereText({project: "shop", team: "payments"}), whereText({project: "shop", team: null}), whereText(null)]));'
+        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), ["pip-walk", "pip-walk", "shop · payments", "shop", ""])
