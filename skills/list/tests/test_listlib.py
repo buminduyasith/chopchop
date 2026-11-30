@@ -46,5 +46,16 @@ class RealSpecCall(unittest.TestCase):
         self.assertFalse(any("object at" in x or "No feature matches" in x for x in errors))
 
 
+    def test_a_spec_error_carries_the_stderr_line(self):
+        for call in (listlib.spec_ready, listlib.build_errors):
+            with self.assertRaises(listlib.UsageError) as got:
+                call(self.ws, 999)                                # no such feature: the real script exits 2
+            self.assertIn("chopchop_spec --build failed with exit 2: Error: No feature matches '999'", str(got.exception))
+
+    def test_last_error_takes_the_error_line_else_the_last_line(self):
+        self.assertEqual(listlib.last_error("Error: one\n  a list\n"), "Error: one")
+        self.assertEqual(listlib.last_error("a\nb\n\n"), "b")
+        self.assertEqual(listlib.last_error(""), "no output")
+
 if __name__ == "__main__":
     unittest.main()

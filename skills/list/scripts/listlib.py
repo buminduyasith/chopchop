@@ -106,17 +106,29 @@ def feature_ref(feature):
     return "%03d" % number if isinstance(number, int) else str(feature)
 
 
-def spec_ready(ws, feature):
-    """run_script(SPEC, N, '--build', ok=(0, 1)); True on exit 0."""
-    code, _, _ = call(SPEC, feature_ref(feature), "--build", ws=ws)
+def last_error(text):
+    """The last 'Error:' line of a script's output, else its last line. What a person needs to see why."""
+    rows = [x.strip() for x in str(text or "").splitlines() if x.strip()]
+    errors = [x for x in rows if x.startswith("Error:")]
+    return (errors or rows or ["no output"])[-1]
+
+
+def spec_build(ws, feature):
+    """(exit code, stdout) of spec --build N. Exit 0 or 1 is an answer; anything else raises with the stderr line."""
+    code, out, err = call(SPEC, feature_ref(feature), "--build", ws=ws)
     if code not in (0, 1):
-        raise UsageError("chopchop_spec --build failed with exit %d." % code)
-    return code == 0
+        raise UsageError("chopchop_spec --build failed with exit %d: %s" % (code, last_error(err or out)))
+    return code, out
+
+
+def spec_ready(ws, feature):
+    """spec --build N exits 0."""
+    return spec_build(ws, feature)[0] == 0
 
 
 def build_errors(ws, feature):
     """The Error: lines of spec --build, written as '- [fix] ...' lines for the fixer."""
-    out = run_script(SPEC, feature_ref(feature), "--build", ws=ws, ok=(0, 1))
+    _, out = spec_build(ws, feature)
     return ["- [fix] %s" % m.group(1).strip() for m in re.finditer(r"(?m)^Error:\s+(.+)$", out)]
 
 
