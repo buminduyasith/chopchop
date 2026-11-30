@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from chopchoplib import board, cite, events, features, gitops, plain, specdata, stage, tasks  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, git_toplevel, load_config  # noqa: E402
+from chopchoplib.config import ConfigError, exclude_workspace, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -636,17 +636,10 @@ def cmd_config(args, ws):
 
 
 def ignore_workspace(ws):
-    top = git_toplevel(Path(ws).parent)
-    if not top or Path(ws).name != "_chopchop" or Path(ws).parent.resolve() != top.resolve():
-        return []
-    gi = top / ".gitignore"
-    current = gi.read_text(encoding="utf-8") if gi.exists() else ""
-    if re.search(r"(?m)^/?_chopchop/?\s*$", current):
-        return ["Ignored:  _chopchop/ is already in .gitignore"]
-    with gi.open("a", encoding="utf-8") as fh:
-        fh.write(("" if current.endswith("\n") or not current else "\n") +
-                 "\n# chopchop workspace (kept out of the code)\n_chopchop/\n")
-    return ["Updated:  %s (added _chopchop/)" % gi]
+    changed, already = exclude_workspace(ws)
+    if changed:
+        return ["Updated:  %s (added _chopchop/, local only, nothing to commit)" % changed]
+    return ["Ignored:  _chopchop/ is already ignored"] if already else []
 
 
 # --------------------------------------------------------------------------- main

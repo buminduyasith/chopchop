@@ -31,7 +31,7 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "config.py").is_file():
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
 from chopchoplib import guidelines, helpers  # noqa: E402
-from chopchoplib.config import CONFIG_FILE, WORKSPACE_DIR, find_workspace, git_toplevel, parse_yaml  # noqa: E402
+from chopchoplib.config import CONFIG_FILE, WORKSPACE_DIR, exclude_workspace, find_workspace, git_toplevel, parse_yaml  # noqa: E402
 
 BASE_CANDIDATES = ["dev", "develop", "development", "main", "master"]
 STYLE_NAMES = re.compile(r"(style|convention|coding|guideline|standards?)[\w.-]*\.md$", re.I)
@@ -306,30 +306,8 @@ def find_style(ws, repo_path, style):
 
 
 def ignore_workspace(ws):
-    """Keep _chopchop/ out of git without a commit: add it to .git/info/exclude (local only).
-
-    Returns the file it changed, or None when nothing was needed (not inside a repo, or the
-    line is already in .gitignore or in the exclude file)."""
-    top = git_toplevel(Path(ws).parent)
-    if not top or Path(ws).parent.resolve() != Path(top).resolve():
-        return None
-    pattern = re.compile(r"(?m)^/?_chopchop/?\s*$")
-    gi = Path(top) / ".gitignore"
-    if gi.is_file() and pattern.search(gi.read_text(encoding="utf-8")):
-        return None
-    git_dir = git(top, "rev-parse", "--git-path", "info/exclude")
-    if not git_dir:
-        return None
-    exclude = Path(git_dir)
-    if not exclude.is_absolute():
-        exclude = Path(top) / exclude
-    current = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
-    if pattern.search(current):
-        return None
-    exclude.parent.mkdir(parents=True, exist_ok=True)
-    with exclude.open("a", encoding="utf-8") as fh:
-        fh.write(("" if current.endswith("\n") or not current else "\n") + "# chopchop workspace (local, never committed)\n_chopchop/\n")
-    return str(exclude)
+    """Add _chopchop/ to .git/info/exclude. Returns the file it changed, or None."""
+    return exclude_workspace(ws)[0]
 
 
 def write(answers):

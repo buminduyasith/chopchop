@@ -84,6 +84,39 @@ def git_toplevel(path):
     return Path(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
 
 
+def exclude_workspace(ws):
+    """Keep _chopchop/ out of git without a commit: add it to .git/info/exclude (local only).
+
+    Returns (file_changed, already_ignored). Nothing is done when the workspace is not directly
+    inside a git repo. The line is not added when .gitignore or the exclude file already has it."""
+    ws = Path(ws)
+    top = git_toplevel(ws.parent)
+    if not top or ws.name != WORKSPACE_DIR or ws.parent.resolve() != top.resolve():
+        return None, False
+    pattern = re.compile(r"(?m)^/?_chopchop/?\s*$")
+    gi = top / ".gitignore"
+    if gi.is_file() and pattern.search(gi.read_text(encoding="utf-8")):
+        return None, True
+    try:
+        out = subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=str(top),
+                             capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None, False
+    if out.returncode != 0 or not out.stdout.strip():
+        return None, False
+    exclude = Path(out.stdout.strip())
+    if not exclude.is_absolute():
+        exclude = top / exclude
+    current = exclude.read_text(encoding="utf-8") if exclude.is_file() else ""
+    if pattern.search(current):
+        return None, True
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    with exclude.open("a", encoding="utf-8") as fh:
+        fh.write(("" if current.endswith("\n") or not current else "\n")
+                 + "# chopchop workspace (local, never committed)\n_chopchop/\n")
+    return str(exclude), False
+
+
 def load_config(workspace):
     path = Path(workspace) / CONFIG_FILE
     if not path.is_file():
