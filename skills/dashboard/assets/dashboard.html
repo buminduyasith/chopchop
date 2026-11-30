@@ -803,6 +803,10 @@ const DOC_MISSING = {
   design: "The design is not written yet. It comes after the brief is approved.",
   spec: "The spec is not written yet. It comes after the lead approves the design."
 };
+// What an empty document tab says. A feature made by a list has no lead: the list's writer writes the design and the spec.
+const LIST_MISSING = { design: "The design is not written yet. The list's writer writes it.",
+                       spec: "The spec is not written yet. The list's writer writes it, after the design." };
+function docMissing(f, id) { return f.list && LIST_MISSING[id] ? LIST_MISSING[id] : DOC_MISSING[id]; }
 const COLS = [["todo", "Todo"], ["building", "Building"], ["committed", "Committed"], ["review", "In review"], ["done", "Done"]];
 const VERDICT = { real: "Real problem", "false-positive": "Reviewer is mistaken", negotiable: "Fair, but not for this PR",
                   question: "Question", praise: "Praise", outdated: "Outdated" };
@@ -1960,7 +1964,7 @@ function docTab(root, f, r) {
     return;
   }
   const d = S.docs[docKey(f.number, path)];
-  const missing = DOC_MISSING[Object.keys(DOC_PATH).find(function (k) { return DOC_PATH[k] === path; })];
+  const missing = docMissing(f, Object.keys(DOC_PATH).find(function (k) { return DOC_PATH[k] === path; }));
   const pathChip = el("span", { class: "path" }, path);
   const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
   root.append(docPane(docKey(f.number, path), d, { missing: missing, extra: extra }));
@@ -1979,7 +1983,7 @@ function compare(root, f) {
                       gate.state === "approved" ? "approved" : (gv.mark === "stop" ? "changes needed" : "not approved yet")) : null,
                    el("a", { class: "btn quiet", href: fhash(f.number) + "/doc/" + id }, "Open alone")));
     pane.append(el("div", { class: "scroll", data: { keep: "cmp-" + id }, tabindex: "0", role: "region", "aria-label": (id === "design" ? "Design" : "Spec") + " text" },
-                   docPane(key, d, { missing: DOC_MISSING[id], inner: true, bare: true })));
+                   docPane(key, d, { missing: docMissing(f, id), inner: true, bare: true })));
     grid.append(pane);
   }
   root.append(grid);

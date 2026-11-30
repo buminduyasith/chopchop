@@ -291,6 +291,12 @@ class ListServer(unittest.TestCase):
             m = re.search(r"^function %s\(.*?(?=^function )" % name, text, re.M | re.S)
             self.assertIn("f.list", m.group(0), name)
         self.assertIn('"#/l/" + f.list.number', text)
+        self.assertIn("The list's writer writes it", text)
+        for name in ("docTab", "compare"):
+            m = re.search(r"^function %s\(.*?(?=^function )" % name, text, re.M | re.S)
+            self.assertIn("docMissing(f,", m.group(0), name)
+            self.assertNotIn("DOC_MISSING[", m.group(0), name)
+        self.assertIn("after the lead approves the design", text)   # a normal feature keeps its words
         self.assertIn('built: ["done", "Built"]', text)
         self.assertEqual(text.count("inner" + "HTML"), 3)
 
