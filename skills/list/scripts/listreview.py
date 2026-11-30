@@ -6,14 +6,15 @@ severity: [high] would make the build wrong or fail, [low] is everything else, [
 reads as [high]. Then it moves the item: asking (an [ask] line), fixing ([high] lines), failed (still [high] lines
 after 2 fix rounds, or a reply with no finding lines twice), or reviewed (no [high] and no [ask], and spec --build
 ready, with both files marked). Open [low] lines go to open-notes.md and never block. The mark is reviewed_by and
-reviewed_on, never approved_by. Standard library only. Python 3.8+.
+reviewed_on, never approved_by. design.md is marked first and spec --build runs again, so the spec's design_status
+is the new one, then spec.md is marked. Standard library only. Python 3.8+.
 """
 
 import sys
 
 from listlib import (NOTES, UsageError, both, build_errors, done, end_item, failed_in_build, find_list, findings_of,
                      item_of, line, open_findings, plural, save_round, settle, spec_ready, unblock, write_notes)
-from chopchoplib import events, reviewed
+from chopchoplib import events, features, reviewed
 
 MAX_TRIES = 2         # reviewer tries per round: one retry with a fresh agent
 MAX_FIX_ROUNDS = 2    # [high] lines in round 3 fail the item
@@ -81,8 +82,7 @@ def cmd_reviewed(args, ws):
         save_round(feature, n, "\n".join(errors), append=True)
         it.update(step="fixing", tries=0)
         return done(fl, [line("Review", "passed, but spec --build is not ready. A writer fixes it.")], 1)
-    for doc in (feature.path / "design" / "design.md", feature.path / "spec" / "spec.md"):
-        reviewed.mark(doc, by)                                # both files, each safe to mark again
+    mark_both(ws, feature, by)
     it["step"] = "reviewed"
     lows_open = open_findings(feature)["low"]
     notes = write_notes(feature, {"low": lows_open},
@@ -91,6 +91,21 @@ def cmd_reviewed(args, ws):
         return done(fl, [line("Review", "%s passed with %s open in %s. Design and spec marked reviewed by %s." % (
             name(it), plural(len(lows_open), "low note"), notes_name(feature), by))], 0)
     return done(fl, [line("Review", "%s passed. Design and spec marked reviewed by %s." % (name(it), by))], 0)
+
+
+def mark_both(ws, feature, by):
+    """Mark design.md, then copy its new status into the spec's design_status and run spec --build again, then mark
+    spec.md. So the spec never says design_status: draft after a pass, and the spec mark is on the words --build wrote.
+    Each mark is safe to write again."""
+    design, spec = feature.path / "design" / "design.md", feature.path / "spec" / "spec.md"
+    reviewed.mark(design, by)
+    status = features.read_front_matter(design).get("status")
+    meta, body = features.parse_front_matter(spec.read_text(encoding="utf-8"))
+    if status and meta.get("design_status") != status:
+        meta["design_status"] = status
+        spec.write_text(features.render_front_matter(meta) + body.lstrip("\n"), encoding="utf-8")
+    spec_ready(ws, feature)                                   # spec --build again: it keeps the new design_status
+    reviewed.mark(spec, by)
 
 
 def fail(fl, it, feature, why):
@@ -157,8 +172,7 @@ def cmd_accept(args, ws):
     if asking and ask.get("kind") == "repos":
         found["ask"] = [ask.get("why") or "it touches more than 3 repos"]
     mark = "accepted by %s" % by
-    for doc in docs:
-        reviewed.mark(doc, mark)
+    mark_both(ws, feature, mark)
     notes = write_notes(feature, found, "%s accepted the design and the spec as they are, with these findings open." % by)
     if asking:
         fl.state["asking"] = None
