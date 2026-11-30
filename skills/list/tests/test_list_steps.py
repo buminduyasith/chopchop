@@ -451,7 +451,7 @@ class Steps(Base):
     def test_next_lines_and_exit_codes_follow_the_table(self):
         self.make_list("queued")                                  # queued: a writer, exit 0
         out = self.nxt()
-        self.assertRegex(out, r"Do:       start a general-purpose agent with .*002-write-1\.md")
+        self.assertRegex(out, r"Do:       start a general-purpose agent \(model sonnet, effort high\) with .*002-write-1\.md")
         self.edit(1, step="saving")                               # saving: --skip
         self.assertIn("Do:       --skip 2", self.nxt())
         fl = lists.find(self.ws, 1)                               # asking: the question and the way out, 4 lines
@@ -514,12 +514,19 @@ class Steps(Base):
         self.assertIn("start a general-purpose agent (model sonnet, effort high) with ", self.nxt())
         self.docs(2, mark=False)
         self.assertIn("start chopchop:reviewer (model opus, effort high) with ", self.nxt())
-        self.config("agents:\n  model: inherit\n  effort: inherit\n")
+        self.config("agents:\n  model: inherit\n  effort: inherit\n")   # inherit: the cheaper default, named
         self.edit(1, step="queued")
-        out = self.nxt()
-        self.assertIn("start a general-purpose agent with ", out)
-        self.assertNotIn("(model", out)
-
+        self.assertIn("start a general-purpose agent (model sonnet, effort high) with ", self.nxt())
+        self.docs(2, mark=False)
+        self.assertIn("start chopchop:reviewer (model sonnet, effort high) with ", self.nxt())
+        self.config("agents:\n  effort: max\n  roles:\n    reviewer:\n      model: inherit\n")   # a set effort still wins
+        self.edit(1, step="queued")
+        self.assertIn("start a general-purpose agent (model sonnet, effort max) with ", self.nxt())
+        self.docs(2, mark=False)
+        self.assertIn("start chopchop:reviewer (model sonnet, effort max) with ", self.nxt())
+        self.config("")                                           # no agents: at all
+        self.edit(1, step="queued")
+        self.assertIn("(model sonnet, effort high)", self.nxt())
 
 if __name__ == "__main__":
     unittest.main()

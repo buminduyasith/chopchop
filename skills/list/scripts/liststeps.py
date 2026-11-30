@@ -29,6 +29,8 @@ MAX_TRIES = 2         # writer tries per step, reviewer tries per round: one ret
 MAX_FIX_ROUNDS = 2    # checked in listreview.cmd_reviewed
 MAX_REPOS = 3
 REVIEWER = "chopchop:reviewer"
+DEFAULT_MODEL = "sonnet"    # writers, fixers and reviewers, when chopchop.yaml names no model for them
+DEFAULT_EFFORT = "high"
 BUILD_DO = ("run /chopchop:auto %d here with --no-pause: no Start? question, no --step or --wave pause "
             "(the list's approval is the go). When it reports a stopped task, do not ask: run --next. It says --skip %d.")
 DRAFT_DO = "show the list and the dashboard link, ask: approve or change it?"
@@ -50,12 +52,12 @@ class StackError(Exception):
 
 def agent_words(ws, role=None):
     """' (model sonnet, effort high)' from chopchop.yaml agents:, the way design and spec --prepare read it.
-    The writer uses the default model and effort; the reviewer uses calls.reviewer. inherit or null is left out."""
+    The writer uses the default model and effort; the reviewer uses calls.reviewer. A model or effort the config
+    does not give (missing or inherit) is sonnet and high: cheaper than the chat's own model."""
     s = helpers.settings(load_config(ws))
     call = helpers.for_role(s, role) if role else {"model": None if s["model"] == "inherit" else s["model"],
                                                    "effort": None if s["effort"] == "inherit" else s["effort"]}
-    parts = ["%s %s" % (k, call[k]) for k in ("model", "effort") if call.get(k)]
-    return " (%s)" % ", ".join(parts) if parts else ""
+    return " (model %s, effort %s)" % (call.get("model") or DEFAULT_MODEL, call.get("effort") or DEFAULT_EFFORT)
 
 
 def by_n(fl, n):
