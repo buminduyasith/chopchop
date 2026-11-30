@@ -112,6 +112,7 @@ class Review(ReviewBase):
             self.assertTrue(meta["reviewed_on"])
             self.assertNotIn("approved_by", meta)
         self.assertEqual(self.meta(2, "design.md")["status"], "agent-reviewed")
+        self.assertEqual(self.meta(2, "spec.md")["design_status"], "agent-reviewed")   # not the stale draft
         self.assertEqual(self.item(1)["step"], "reviewed")
         found = [e for e in events.read(self.feature(2)) if e["kind"] == "review"]
         self.assertEqual(len(found), 1)
@@ -309,6 +310,22 @@ class Severity(ReviewBase):
         self.assertIn("round-1.md", second)
         self.assertIn("Check only that each earlier [high] finding is fixed, and look for NEW [high] findings.", second)
         self.assertIn("Do not add new [low] findings", second)
+
+    def test_the_brief_says_a_change_to_existing_user_content_is_always_an_ask(self):
+        self.make_list("writing")
+        self.edit(1, tries=1)
+        self.docs(2, mark=False)
+        self.nxt()
+        text = self.brief("002-review-1.md")
+        for words in ("Content removal is always an ask.",
+                      "removes, renames or changes existing user-facing content or behaviour (text the user sees, a "
+                      "screen, a setting, saved data), write `- [ask]`, never `[low]`, unless the list item itself asks "
+                      "for that change in plain words.",
+                      "For example: the spec swaps the greeting list"):
+            self.assertIn(words, text)
+        agent = (steps.PLUGIN / "agents" / "reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("removes,\nrenames or changes existing user-facing content or behaviour", agent)
+        self.assertIn("is always `- [ask]`, never `[low]`, unless the list item itself asks for\nthat change", agent)
 
     def test_fail_reason_counts_the_open_findings_and_the_real_fix_rounds(self):
         self.make_list("reviewing")
