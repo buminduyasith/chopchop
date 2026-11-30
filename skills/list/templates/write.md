@@ -8,9 +8,22 @@ You are a writer for one feature of feature list {{list}}. You are a subagent: n
 
 1. Read `requirements/brief.md` in {{path}}. It is approved. It wins on what to build.
 2. Go on from the files that are there. If `design/design.md`, `spec/spec.md` or `spec/spec.json` already exist, read them and finish them: do not start again. A writer before you may have stopped half way.
-3. Read `{{design_skill}}` and follow it for feature {{number}} with `--worker`. Then read `{{spec_skill}}` and follow it for feature {{number}} with `--worker`.
+3. Size it first (see Size below). Then read `{{design_skill}}` and follow it for feature {{number}} with `--worker`. Then read `{{spec_skill}}` and follow it for feature {{number}} with `--worker`.
 4. Run `--build` of the spec until it says ready. If it is not ready, fix what it says and run --build again.
 5. Reply in one line: ready, or what is still wrong.
+
+## Size
+
+This is one item of a list, and its brief is already approved. Do not run groom again, and do not write or approve the brief.
+
+Size the item before you write. For a small item (about half a day of work):
+
+- A short design: the Summary, the flow, the one decision and why, and the scope (in and out). No other sections.
+- A short spec: only the sections and the packages it needs. One package when it fits.
+- Keep both short. A longer document is not a better one: the reviewer reads every line.
+- The `--build` check still wins: when it asks for a section, add it in a few lines.
+
+A medium or large item gets the full design and spec, as the skills say. Put the size in the design's front matter (`size: small`, `medium` or `large`).
 
 ## Rules
 
