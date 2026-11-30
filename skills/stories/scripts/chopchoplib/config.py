@@ -21,19 +21,58 @@ class ConfigError(Exception):
 # --------------------------------------------------------------------------- workspace
 
 
-def find_workspace(explicit=None):
-    """Return the _chopchop folder path. It may not exist yet."""
+def find_workspace(explicit=None, start=None):
+    """Return the _chopchop folder path. It may not exist yet.
+
+    Order: explicit path, CHOPCHOP_HOME, then a walk up from `start` (default: the current folder).
+    A workspace inside the git root is always used. One ABOVE the git root (a folder that holds
+    several repos) is used only when this repo is listed under `repos:` in its chopchop.yaml.
+    Otherwise it is ignored and the answer is <git root>/_chopchop, so the skills say "Run init first".
+    """
     if explicit:
         return Path(explicit).expanduser().resolve()
     env = os.environ.get("CHOPCHOP_HOME")
     if env:
         return Path(env).expanduser().resolve()
-    here = Path.cwd().resolve()
-    for folder in [here] + list(here.parents):
-        if (folder / WORKSPACE_DIR / CONFIG_FILE).is_file():
-            return folder / WORKSPACE_DIR
+    here = Path(start).resolve() if start else Path.cwd().resolve()
     top = git_toplevel(here)
+    top = top.resolve() if top else None
+    for folder in [here] + list(here.parents):
+        ws = folder / WORKSPACE_DIR
+        if not (ws / CONFIG_FILE).is_file():
+            continue
+        above = top is not None and folder in top.parents
+        if not above or repo_is_listed(ws, top):
+            return ws
     return (top or here) / WORKSPACE_DIR
+
+
+def repo_is_listed(ws, repo):
+    """True when chopchop.yaml in `ws` lists `repo` under repos:. A broken config counts as no."""
+    try:
+        data = parse_yaml((Path(ws) / CONFIG_FILE).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return False
+        data = expand_env(data, [])
+        repos = data.get("repos")
+        if isinstance(repos, dict):
+            entries = list(repos.values())
+        elif isinstance(repos, list):
+            entries = repos
+        else:
+            return False
+        want = Path(repo).resolve()
+        base = Path(ws).parent
+        for entry in entries:
+            path = entry.get("path") if isinstance(entry, dict) else entry
+            path = Path(str(path or ".")).expanduser()
+            if not path.is_absolute():
+                path = base / path
+            if path.resolve() == want:
+                return True
+    except Exception:  # a broken parent config must never stop the skills
+        return False
+    return False
 
 
 def git_toplevel(path):
