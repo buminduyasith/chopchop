@@ -47,10 +47,29 @@ def const(text, name):
     return m.group(0)
 
 
+# A tiny stand-in for the browser's DOM, enough for el() and friends. txt(node) gives the text a person reads.
+FAKE_DOM = r"""
+function mk(t) {
+  const n = { nodeType: 1, tag: t, childNodes: [], attrs: {}, dataset: {}, className: "", style: {},
+              classList: { add: function (c) { n.className += " " + c; } },
+              appendChild: function (k) { this.childNodes.push(k); return k; },
+              append: function () { for (const k of arguments) { if (k == null) continue; this.appendChild(k.nodeType ? k : document.createTextNode(k)); } },
+              setAttribute: function (k, v) { this.attrs[k] = v; }, addEventListener: function (ev, fn) { (this.on = this.on || {})[ev] = fn; } };
+  return n;
+}
+const document = { createElement: mk, createElementNS: function (ns, t) { return mk(t); },
+                   createTextNode: function (s) { return { nodeType: 3, text: String(s), childNodes: [] }; } };
+function txt(n) { return n.nodeType === 3 ? n.text : n.childNodes.map(txt).join(" ").replace(/\s+/g, " ").trim(); }
+function find(n, pred) { if (pred(n)) return n; for (const k of n.childNodes || []) { const hit = find(k, pred); if (hit) return hit; } return null; }
+"""
+DOM_FUNCS = ["add", "el", "safeHref", "svg", "ico", "tag", "plural", "cardHead", "numBox", "emptyCard", "mark"]
+DOM_CONSTS = ["NS", "ICON24", "MARKS"]
+
+
 def run_page(names, consts, code):
     """Run some page functions in node and return what the code prints as JSON."""
     text = page()
-    src = "\n".join(const(text, c) for c in consts) + "\n" + "\n".join(body(text, n) for n in names) + "\n" + code
+    src = FAKE_DOM + "\n".join(const(text, c) for c in consts) + "\n" + "\n".join(body(text, n) for n in names) + "\n" + code
     out = subprocess.run([NODE, "-e", src], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
@@ -205,6 +224,64 @@ class LinePage(unittest.TestCase):
         self.assertIn("factoryMark(f)", body(text, "titleBlock"))
         self.assertIn("lineOf(f)", body(text, "progressCard"))
         self.assertIn("--n:", body(text, "progressCard"))
+
+
+# --------------------------------------------------------------------------- 2. documents and the scope
+
+
+class Documents(Base):
+    def test_v2_documents_in_line_order(self):
+        f = data.feature(self.ws, 2)
+        self.assertEqual([d["key"] for d in f["docs"]], ["requirement", "scope", "design", "spec", "proof", "land"])
+        self.assertEqual([d["station"] for d in f["docs"]], ["intake", "triage", "design", "spec", "build", "land"])
+        self.assertEqual(f["docs"][1]["label"], "Scope")
+        self.assertEqual(f["paths"]["design"], "design.md")
+
+    def test_v2_documents_open_by_their_path(self):
+        out = data.doc(self.ws, 2, "scope.md")
+        self.assertEqual(out["title"], "Refund reason scope")
+        out = data.doc(self.ws, 2, "work/land.json")
+        self.assertEqual(out["kind"], "json")
+
+    def test_scope_verdicts_and_questions(self):
+        sc = data.feature(self.ws, 2)["scope"]
+        self.assertEqual(sc["counts"], {"fits": 1, "gap": 1, "extra": 1, "clash": 0, "unclear": 1})
+        self.assertEqual((sc["size"], sc["ready"], sc["open_questions"]), ("small", False, 1))
+        self.assertEqual([q["id"] for q in sc["questions"]], ["Q1", "Q2"])     # the open one first
+        extra = next(s for s in sc["stories"] if s["verdict"] == "extra")
+        self.assertEqual(extra["reason"], "The export job already has the column.")
+        self.assertTrue(next(s for s in sc["stories"] if s["id"] == "GAP-1")["added"])
+
+    def test_old_grooming_shape_and_broken_file_give_no_scope(self):
+        fl = layout.feature(self.ws / fx.V1)
+        fx.write(fl.triage_json, {"open_dev": 1})
+        self.assertIsNone(factory.scope_view(fl))
+        fl2 = layout.feature(self.ws / "features" / fx.V2)
+        fl2.triage_json.write_text('{"stories": [', encoding="utf-8")
+        self.assertIsNone(factory.scope_view(fl2))
+
+
+@unittest.skipUnless(NODE, "needs node to run the page functions")
+class ScopePage(unittest.TestCase):
+    def test_scope_view_shows_each_verdict_and_open_questions_first(self):
+        sc = factory.scope_view(layout.feature(self._fixture()))
+        got = run_page(DOM_FUNCS + ["scopeView"], DOM_CONSTS + ["STORY_VERDICT", "QUESTION_STATE"],
+                       "const out = txt(scopeView({scope: %s}));"
+                       "console.log(JSON.stringify(out));" % json.dumps(sc))
+        for word in ("Fits", "Added", "Cut", "Unclear", "Who may read the refund reason?", "Blocks the scope",
+                     "Answer: 200", "Not ready yet"):
+            self.assertIn(word, got)
+        self.assertLess(got.index("Who may read"), got.index("Max length?"))
+
+    def test_scope_view_without_triage_says_what_will_show(self):
+        got = run_page(DOM_FUNCS + ["scopeView"], DOM_CONSTS + ["STORY_VERDICT", "QUESTION_STATE"],
+                       "console.log(JSON.stringify(txt(scopeView({scope: null}))));")
+        self.assertIn("Triage has not run yet", got)
+
+    def _fixture(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        return fx.build(self.tmp.name) / "features" / fx.V2
 
 
 if __name__ == "__main__":

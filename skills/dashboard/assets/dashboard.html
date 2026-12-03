@@ -857,6 +857,7 @@ function docId(f, path) {   // the tab key of a document path: "brief" for the s
   return ["brief", "design", "spec"].find(function (k) { return dp(f, k) === path; });
 }
 function lineOf(f) { return f.line && f.line.stations && f.line.stations.length ? f.line.stations : (f.steps || []); }
+function stationName(id) { const s = STATIONS.find(function (x) { return x[0] === id; }); return s ? s[1] : String(id || ""); }
 function stationOf(f) { return f.stage === "done" ? "done" : ((f.line && f.line.at) || f.stage || ""); }
 const COLS = [["todo", "Todo"], ["building", "Building"], ["committed", "Committed"], ["review", "In review"], ["done", "Done"]];
 const VERDICT = { real: "Real problem", "false-positive": "Reviewer is mistaken", negotiable: "Fair, but not for this PR",
@@ -2000,7 +2001,7 @@ function overview(root, f) {
   for (const d of f.docs || []) {
     files.append(el("div", { class: "crow" },
       el("a", { class: "k", href: fhash(n) + "/doc/" + (d.key in DOC_PATH && dp(f, d.key) === d.path ? d.key : d.path.split("/").map(encodeURIComponent).join("/")) }, d.label),
-      el("span", { class: "r" }, d.updated ? when(d.updated) : "")));
+      el("span", { class: "r" }, d.station && f.factory ? stationName(d.station) + (d.updated ? " · " : "") : "", d.updated ? when(d.updated) : "")));
   }
   if (!(f.docs || []).length) files.append(el("p", { class: "muted" }, "No documents yet."));
   cards.append(files);
@@ -2077,9 +2078,66 @@ function docTab(root, f, r) {
   }
   const d = S.docs[docKey(f.number, path)];
   const missing = docMissing(f, docId(f, path));
+  if (docId(f, path) === "brief" && (f.scope || f.factory)) root.append(scopeView(f));
   const pathChip = el("span", { class: "path" }, path);
   const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
   root.append(docPane(docKey(f.number, path), d, { missing: missing, extra: extra }));
+}
+// ---- the factory views. Every text from a file goes in through el(), never as HTML.
+
+const STORY_VERDICT = { fits: ["Fits", "t-done", "The system can do it."], gap: ["Added", "t-run", "Work the story needs that nobody wrote down."],
+                        extra: ["Cut", "", "Not needed, or it exists already."], clash: ["Clash", "t-stop", "It goes against how the system works today."],
+                        unclear: ["Unclear", "t-wait", "The code cannot answer it."] };
+const QUESTION_STATE = { open: ["Open", "t-wait"], to_ba: ["With the BA", "t-wait"], assumed: ["Assumed", ""], answered: ["Answered", "t-done"] };
+function emptyCard(iconName, title, text) {
+  return el("section", { class: "card" }, cardHead(iconName, title), el("p", { class: "muted" }, text));
+}
+function numBox(value, label) {
+  return el("div", { class: "num" }, el("b", null, value == null ? "-" : String(value)), el("span", null, label));
+}
+function scopeView(f) {
+  const sc = f.scope;
+  const box = el("div", { class: "fact" });
+  if (!sc) {
+    box.append(emptyCard("list", "Stories", "Triage has not run yet. The verdict of each story and the open questions show here once it has."));
+    return box;
+  }
+  const c = sc.counts || {};
+  const head = el("section", { class: "card" }, cardHead("list", "Stories", sc.size ? el("span", { class: "tag more" }, "Size: " + sc.size) : null));
+  head.append(el("p", { class: "lede" }, sc.ready ? "Ready: no clash and no unclear story is open."
+    : "Not ready yet: " + plural((c.clash || 0) + (c.unclear || 0), "story", "stories") + " still need an answer."));
+  head.append(el("div", { class: "nums" }, numBox(c.fits || 0, "fit"), numBox(c.gap || 0, "added"), numBox(c.extra || 0, "cut"),
+                 numBox(c.clash || 0, "clash"), numBox(c.unclear || 0, "unclear")));
+  const list = el("ul", { class: "rows" });
+  for (const s of sc.stories || []) {
+    const v = STORY_VERDICT[s.verdict] || [s.verdict || "No verdict", "", ""];
+    const li = el("li", null, el("div", { class: "rowhead" }, el("span", { class: "id" }, s.id || ""), tag(v[0], v[1]),
+                  s.added ? el("span", { class: "meta" }, "added by triage") : null, el("span", { class: "r" }, (s.repos || []).join(", "))),
+                  el("p", null, s.plain || v[2]));
+    if (s.reason) li.append(el("p", { class: "meta" }, "Why: " + s.reason));
+    if ((s.evidence || []).length) li.append(el("ul", { class: "facts mono" }, s.evidence.map(function (e) { return el("li", null, e); })));
+    list.append(li);
+  }
+  head.append(list);
+  box.append(head);
+  const qs = sc.questions || [];
+  const qcard = el("section", { class: "card" }, cardHead("chat", "Questions", el("span", { class: "meta more" }, sc.open_questions ? sc.open_questions + " open" : "none open")));
+  if (!qs.length) qcard.append(el("p", { class: "muted" }, "Triage asked no questions."));
+  const ql = el("ul", { class: "rows" });
+  for (const q of qs) {
+    const st = QUESTION_STATE[q.state] || [q.state || "", ""];
+    const li = el("li", null, el("div", { class: "rowhead" }, el("span", { class: "id" }, q.id || ""), tag(st[0], st[1]),
+                  q.blocking ? tag("Blocks the scope", "t-stop") : null,
+                  el("span", { class: "r" }, (q.ask === "ba" ? "For the BA" : "For you") + (q.story ? " · " + q.story : ""))),
+                  el("p", null, el("strong", null, q.text || "")));
+    if (q.why) li.append(el("p", { class: "meta" }, q.why));
+    if ((q.options || []).length && !q.answer) li.append(el("p", { class: "meta" }, "Answers to pick: " + q.options.join(" · ")));
+    if (q.answer) li.append(el("p", { class: "say" }, "Answer: " + q.answer + (q.by ? " (" + q.by + ")" : "")));
+    ql.append(li);
+  }
+  if (qs.length) qcard.append(ql);
+  box.append(qcard);
+  return box;
 }
 function compare(root, f) {
   const grid = el("div", { class: "compare" });
