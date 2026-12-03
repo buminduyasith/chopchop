@@ -547,7 +547,7 @@ def waiting(ws, rows, cfg=None, lands=None):
             nxt = r.get("next") or {}
             out.append(dict(base, kind="gate", who=who, at=at, text=r.get("waiting") or "",
                             link="doc/" + ({"triage": "brief", "design": "design", "spec": "spec"}[at]),
-                            do=gate_do(at, who), say=nxt.get("say") or cmd))
+                            do=gate_do(at, who, r.get("stage"), r.get("layout") == 2), say=nxt.get("say") or cmd))
         elif who in ("you", "lead", "ba") and not to_you and not stopped:
             out.append(dict(base, kind="turn", who=who, at=at, text=r.get("waiting") or "", link="",
                             do="Open the feature to see the steps.", say=(r.get("next") or {}).get("say") or cmd))
@@ -564,14 +564,15 @@ def waiting(ws, rows, cfg=None, lands=None):
     return out
 
 
-def gate_do(at, who):
-    doc = {"triage": "scope", "design": "design", "spec": "spec"}[at]
+def gate_do(at, who, stage=None, v2=True):
+    """What a person does at a gate, in one sentence."""
+    doc = {"triage": "scope" if v2 else "brief", "design": "design", "spec": "spec"}[at]
     if who == "lead":
         return "Send the %s to your lead. Then tell chopchop who approved it, or paste the notes." % doc
     if who == "ba":
         return "Send the open questions to the BA. Paste the answers in Claude Code."
-    if at == "triage" and doc == "scope":
-        return "Answer the open questions, or read the scope and say approve."
+    if stage in ("groom", "triage") and at == "triage":
+        return "Answer the open questions. Each has answers to pick and an \"ask the BA\" choice."
     return "Read the %s. Say approve, or say what to change." % doc
 
 

@@ -560,5 +560,82 @@ class LessonsPage(unittest.TestCase):
         self.assertIn("Taken", msg["ok"])
 
 
+# --------------------------------------------------------------------------- 6. the waiting list
+
+
+class Waiting(Base):
+    def test_one_list_across_features(self):
+        waits = data.home(self.ws)["waiting"]
+        kinds = [(w["kind"], w.get("number")) for w in waits]
+        self.assertEqual(kinds, [("gate", 1), ("comment", 2), ("lesson", 2)])
+        gate, comment, les = waits
+        self.assertEqual((gate["who"], gate["at"], gate["link"]), ("you", "triage", "doc/brief"))
+        self.assertEqual(gate["say"], "approve the brief")
+        self.assertIn("Read the brief", gate["do"])
+        self.assertEqual(comment["say"], "/chopchop:factory 2")
+        self.assertEqual(comment["reply"], "Not in this PR. The scope says support only.")
+        self.assertEqual((les["id"], les["link"]), (fx.LESSON, "lessons"))
+        self.assertEqual(data.home(self.ws)["lessons"], {"mode": "ask", "open": 1})
+
+    def test_gates_tasks_and_turns_from_rows(self):
+        rows = [
+            {"number": 4, "folder": "004-a", "title": "A", "stage": "design", "waiting_on": "lead", "layout": 2,
+             "waiting": "The lead reads the design.", "next": {"say": "approve the design"}, "line": {"factory": True, "at": "design"}},
+            {"number": 5, "folder": "005-b", "title": "B", "stage": "build", "waiting_on": "you", "layout": 2,
+             "waiting": "T02 stopped.", "auto": {"stopped": ["T02"]}, "line": {"factory": True, "at": "build"}},
+            {"number": 6, "folder": "006-c", "title": "C", "stage": "prs", "waiting_on": "you", "layout": 1,
+             "waiting": "2 review comment(s) need your call.", "line": {"factory": False, "at": "land"}},
+            {"number": 7, "folder": "007-d", "title": "D", "stage": "done", "waiting_on": None, "line": {}},
+            {"number": 8, "folder": "008-e", "error": "broken"},
+            {"number": 9, "folder": "009-f", "title": "F", "stage": "triage", "waiting_on": "ba", "layout": 2,
+             "waiting": "1 question waits for the BA.", "line": {"factory": True, "at": "triage"}},
+        ]
+        waits = factory.waiting(self.ws, rows, factory.load_cfg(self.ws), lands={4: None, 5: None, 6: None, 9: None})
+        got = [(w["kind"], w["number"], w["who"]) for w in waits if w["kind"] != "lesson"]
+        self.assertEqual(got, [("gate", 4, "lead"), ("gate", 9, "ba"), ("task", 5, "you"), ("turn", 6, "you")])
+        lead = waits[0]
+        self.assertIn("Send the design to your lead", lead["do"])
+        self.assertEqual(waits[2]["say"], "/chopchop:factory 5")
+        self.assertEqual(waits[3]["say"], "/chopchop:run 6")
+
+    def test_home_stays_fast_with_many_features(self):
+        import time
+        for n in range(10, 70):
+            folder = self.ws / "features" / ("%03d-PAY-%d-thing" % (n, n))
+            fx.write(folder / "requirement.md", "---\nepic: PAY-%d\ntitle: Thing\n---\n\n# Thing\n" % n)
+            fx.write(folder / "work" / "land.json", fx.LAND)
+            fx.write(folder / "work" / "numbers.json", fx.NUMBERS)
+        began = time.time()
+        home = data.home(self.ws)
+        took = time.time() - began
+        self.assertEqual(len(home["features"]), 63)
+        self.assertEqual(sum(1 for w in home["waiting"] if w["kind"] == "comment"), 61)
+        self.assertLess(took, 8.0)
+
+
+@unittest.skipUnless(NODE, "needs node to run the page functions")
+class WaitingPage(unittest.TestCase):
+    def test_waiting_list_says_what_to_do(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        waits = data.home(fx.build(tmp.name))["waiting"]
+        got = run_page(DOM_FUNCS + ["ext", "icon", "commandBar", "copyButton", "waitHref", "waitList"],
+                       DOM_CONSTS + ["ICONS", "WAIT_KIND", "WHO"],
+                       "function fhash(n) { return '#/f/' + n; } function pad3(n) { return String(n).padStart(3, '0'); }"
+                       "const b = waitList(%s); const e = waitList([]);"
+                       "const hrefs = []; (function walk(n) { if (n.attrs && n.attrs.href) hrefs.push(n.attrs.href); (n.childNodes || []).forEach(walk); })(b);"
+                       "console.log(JSON.stringify([txt(b), txt(e), hrefs]));" % json.dumps(waits))
+        text, empty, hrefs = got
+        for word in ("Waiting for a person: 3", "Approval", "Review comment", "Lesson", "approve the brief",
+                     "/chopchop:factory 2", "Suggested reply: Not in this PR."):
+            self.assertIn(word, text)
+        self.assertIn("Nothing waits for a person", empty)
+        self.assertEqual(hrefs, ["#/f/1/doc/brief", "#/f/2/review", "#/lessons"])
+
+    def test_home_shows_the_waiting_list(self):
+        self.assertIn("waitList(d.waiting", body(page(), "viewHome"))
+        self.assertIn('id="nav-lessons"', page())
+
+
 if __name__ == "__main__":
     unittest.main()

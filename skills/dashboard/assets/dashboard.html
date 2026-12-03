@@ -1210,7 +1210,7 @@ function featSig(r) {
 }
 function signature(r) {
   let part;
-  if (r.view === "home") part = [S.home && [S.home.features, S.home.prs, S.home.workspace, S.home.system], S.homeErr, S.filters, S.lists];
+  if (r.view === "home") part = [S.home && [S.home.features, S.home.prs, S.home.workspace, S.home.system, S.home.waiting, S.home.lessons], S.homeErr, S.filters, S.lists];
   else if (r.view === "feature") part = featSig(r);
   else if (r.view === "pr") part = [S.pr[r.slug], S.prErr[r.slug], S.reviewFilter["pr:" + r.slug]];
   else if (r.view === "list") part = [S.list[r.n], S.listErr[r.n]];
@@ -1466,6 +1466,36 @@ function homeList() {
   if (count) count.textContent = active ? shown.length + " of " + all.length + " shown" : "";
   return box;
 }
+// ---- one waiting list across features: everything that needs a person, with what to say or do
+const WAIT_KIND = { gate: ["Approval", "t-wait"], comment: ["Review comment", "t-wait"], task: ["Stopped task", "t-stop"],
+                    turn: ["Your turn", "t-wait"], lesson: ["Lesson", "t-run"] };
+function waitHref(x) {
+  if (x.kind === "lesson" || !x.number) return "#/lessons";
+  return fhash(x.number) + (x.link ? "/" + x.link : "");
+}
+function waitList(items) {
+  const card = el("section", { class: "card waitlist", "aria-label": "Waiting for a person" },
+                  cardHead("hand", items.length ? "Waiting for a person: " + items.length : "Waiting for a person"));
+  if (!items.length) {
+    card.append(el("p", { class: "muted" }, "Nothing waits for a person. chopchop carries on by itself."));
+    return card;
+  }
+  const list = el("ul", { class: "rows" });
+  for (const x of items) {
+    const k = WAIT_KIND[x.kind] || [x.kind, ""];
+    const li = el("li", null,
+      el("div", { class: "rowhead" }, tag(k[0], k[1]), x.number ? el("span", { class: "chipid" }, pad3(x.number)) : null,
+         el("a", { href: waitHref(x) }, x.title || x.folder || "Lessons"),
+         el("span", { class: "r" }, x.who && x.who !== "you" ? "For " + (WHO[x.who] || x.who) : "For you")),
+      el("p", null, x.text || ""));
+    if (x.reply) li.append(el("p", { class: "say" }, "Suggested reply: " + x.reply));
+    if (x["do"]) li.append(el("p", { class: "meta" }, x["do"]));
+    if (x.say) li.append(commandBar(x.say));
+    list.append(li);
+  }
+  card.append(list);
+  return el("div", { class: "fact" }, card);
+}
 function viewHome(root) {
   const d = S.home;
   if (!d) {
@@ -1480,6 +1510,7 @@ function viewHome(root) {
   if (S.homeErr) root.append(problem(S.homeErr));
   const ws = d.workspace || {};
   if (ws.config_problem) root.append(el("div", { class: "problem" }, "chopchop.yaml could not be read: " + ws.config_problem));
+  if (all.length) root.append(waitList(d.waiting || []));
   if (all.length || (d.prs || []).length) {
     const refill = function () {
       history.replaceState(history.state, "", homeHash());
