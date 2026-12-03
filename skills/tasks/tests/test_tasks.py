@@ -287,6 +287,47 @@ class BranchTest(Base):
         cfg.write_text(cfg.read_text().replace("base_branch: dev", "base_branch:"))
         self.assertIn("Base branch is not set", self.cli("--branch", "1", code=2))
 
+    def build_branch(self, push):
+        """feature/001/build one commit ahead of dev. Returns its commit."""
+        git(self.repo, "checkout", "-q", "-b", "feature/001/build")
+        git(self.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "built")
+        sha = git(self.repo, "rev-parse", "HEAD")
+        if push:
+            git(self.repo, "push", "-q", "origin", "feature/001/build")
+        git(self.repo, "checkout", "-q", "dev")
+        return sha
+
+    def test_branch_from_cuts_from_the_earlier_build_branch(self):
+        sha = self.build_branch(push=True)
+        out = self.cli("--branch", "1", "--create", "--from", "app=feature/001/build")
+        self.assertIn("created from origin/feature/001/build and pushed to origin", out)
+        self.assertEqual(self.remote_branches(), ["dev", "feature/001-refunds", "feature/001/build"])
+        self.assertEqual(git(self.repo, "rev-parse", "origin/feature/001-refunds"), sha)
+        plan = features.read_front_matter(self.tdir / "plan.md")
+        self.assertEqual(plan["base_branch"], "dev")
+        self.assertEqual(plan["stacked_on"], {"app": "feature/001/build"})
+
+    def test_branch_from_needs_a_known_repo(self):
+        self.build_branch(push=True)
+        out = self.cli("--branch", "1", "--create", "--from", "shop=x", code=2)
+        self.assertIn("--from names shop, which is not one of this feature's repos: app", out)
+        self.assertEqual(self.remote_branches(), ["dev", "feature/001/build"])
+
+    def test_branch_from_a_local_only_build_branch(self):
+        sha = self.build_branch(push=False)
+        out = self.cli("--branch", "1", "--create", "--from", "app=feature/001/build")
+        self.assertIn("created from feature/001/build and pushed to origin", out)
+        self.assertEqual(self.remote_branches(), ["dev", "feature/001-refunds"])
+        self.assertEqual(git(self.repo, "rev-parse", "origin/feature/001-refunds"), sha)
+
+    def test_branch_from_a_repo_that_already_has_the_branch_is_not_stacked(self):
+        self.build_branch(push=True)
+        self.cli("--branch", "1", "--create")  # cut from dev
+        out = self.cli("--branch", "1", "--create", "--from", "app=feature/001/build")
+        self.assertIn("exists", out)
+        plan = features.read_front_matter(self.tdir / "plan.md")
+        self.assertNotIn("stacked_on", plan)
+
 
 class StatusTest(Base):
     def setUp(self):

@@ -1,7 +1,7 @@
 ---
 name: spec
-description: Turn an approved design into the full plan to build, test and finish a feature, written for people and for agents. Reads the code in each repo, then writes spec.md (21 sections in 4 parts, simple English, no length cap) and spec.json (rules with examples, every file, code to copy, existing methods to reuse, sketches of new code in the repo's own style, contracts, unit tests by name, end-to-end journeys, manual checks, and work packages that become tasks). Checks it against the code, and tracks each proof to done. Use when the user runs spec, wants a spec, a technical spec, an implementation plan or a build plan for a feature, wants to see what is built and proved, signs a manual check, or sets a feature to done. --auto asks nothing.
-argument-hint: "[feature] [--auto] | --approve \"Name\" | --status | --sign M1 --by NAME | --done --by NAME | --open"
+description: Turn an approved design into the full plan to build, test and finish a feature, written for people and for agents. Reads the code in each repo, then writes spec.md (21 sections in 4 parts, simple English, no length cap) and spec.json (rules with examples, every file, code to copy, existing methods to reuse, sketches of new code in the repo's own style, contracts, unit tests by name, end-to-end journeys, manual checks, and work packages that become tasks). Checks it against the code, and tracks each proof to done. Use when the user runs spec, wants a spec, a technical spec, an implementation plan or a build plan for a feature, wants to see what is built and proved, signs a manual check, or sets a feature to done. --auto asks nothing. --worker is for a writer subagent of a feature list.
+argument-hint: "[feature] [--auto] [--worker] | --approve \"Name\" | --status | --sign M1 --by NAME | --done --by NAME | --open"
 ---
 
 # Spec
@@ -22,6 +22,7 @@ fits the repo) and `references/writing.md` (words people can read).
 | --- | --- |
 | nothing, or a feature | The whole run, steps 1 to 9. |
 | `--auto` | The same, with no questions. Every guess goes in `assumptions`. |
+| `--worker` | Only when a writer brief from /chopchop:list says so. Like --auto, and also: no helpers at all (you are a subagent and cannot start one), read the code yourself, skip the mock-lead review, the check skill and the cold read (a separate reviewer does them), and never approve. Unit and integration tests only: journeys: [] and checks: [], so no prove task and nothing to sign. Finish with --build until it is ready, then stop. |
 | `"notes"` on an existing spec | Change the spec from the notes, build, and say what changed. |
 | `--approve "Asha"` | Only when the user says that person read the spec and said yes. See "Approve". |
 | `--status` | `--status <ref>`: what is planned, built, proved, and who approved the spec. |
@@ -153,6 +154,19 @@ Keep it short:
    `spec/spec.md`.
 4. Next: a person reads the spec and approves it (`/chopchop:spec --approve "Name"`). Then
    `/chopchop:tasks <ref>` cuts one task per package, and one prove task per journey.
+
+## --worker
+
+Only when a writer brief from `/chopchop:list` says so. You are a subagent: you cannot start
+helpers, and nobody answers questions. Do everything `--auto` does, and also:
+
+- Helpers are 0. Read the code yourself, and save no helper settings.
+- Skip the cold read (step 7). A separate reviewer runs it, with the lenses the list picks.
+- Never approve, never sign and never set done. The list marks the spec after its review.
+- Tests: unit and integration tests only. No journeys, no manual checks: write
+  `journeys: []` and `checks: []` in spec.json, so tasks cuts no prove task and nobody waits
+  to sign.
+- Run `--build` until it says ready, then stop and reply in one line.
 
 ## Approve
 

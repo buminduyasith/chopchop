@@ -14,7 +14,7 @@ FILE = "events.jsonl"
 KEEP = 2000  # lines kept when the file is trimmed
 
 KINDS = ["groom", "question", "answer", "brief", "design", "spec", "tasks", "approve", "run", "build",
-         "review", "fix", "commit", "stop", "push", "pr", "comment", "triage", "reply", "merge", "done", "note"]
+         "review", "fix", "commit", "stop", "push", "pr", "comment", "triage", "reply", "merge", "done", "note", "list"]
 
 
 def _folder(feature):

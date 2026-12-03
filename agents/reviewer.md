@@ -50,6 +50,14 @@ cover it.
 
 A short list in the format of the lens. No preamble, no summary of the design.
 
+When the brief gives its own reply format, use that one instead. A feature list review wants
+one line per finding with a severity: `- [high]` when the build would be wrong or fail without
+the fix, `- [low]` for everything else, `- [ask]` for a person. A design or spec that removes,
+renames or changes existing user-facing content or behaviour (text the user sees, a screen, a
+setting, saved data) is always `- [ask]`, never `[low]`, unless the list item itself asks for
+that change in plain words. In a later round, check the earlier high findings and look for new
+high ones only.
+
 ## Rules
 
 - Read only. No edits, no builds, no pushes.

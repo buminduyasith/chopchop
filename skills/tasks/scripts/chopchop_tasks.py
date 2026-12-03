@@ -30,8 +30,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from chopchoplib import board, cite, events, features, gitops, plain, specdata, tasks  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, git_toplevel, load_config  # noqa: E402
+from chopchoplib import board, cite, events, features, gitops, plain, specdata, stage, tasks  # noqa: E402
+from chopchoplib.config import ConfigError, exclude_workspace, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -364,7 +364,9 @@ def cmd_from_spec(args, ws):
         raise UsageError("The spec is not ready: run /chopchop:spec --build %s until it says ready." % feature.number)
     smeta = features.read_front_matter(feature.path / specdata.SPEC_DIR / specdata.SPEC_MD)
     notes = []
-    if not smeta.get("approved_by"):
+    if not smeta.get("approved_by") and stage.reviewed(smeta, feature.path / specdata.SPEC_DIR / specdata.SPEC_MD):
+        notes.append("the spec was reviewed by an agent (%s), not approved by a person." % smeta["reviewed_by"])
+    elif not smeta.get("approved_by"):
         notes.append("the spec is not approved yet. A person says yes with /chopchop:spec --approve \"Name\".")
     elif smeta.get("changed_since_approval"):
         notes.append("the spec changed after %s approved it. A person approves it again with "
@@ -469,18 +471,24 @@ def cmd_branch(args, ws):
     problem = gitops.safe_name(name, base)
     if problem:
         raise UsageError(problem)
+    starts = {}
+    for item in args.from_branch or []:
+        repo, _, branch = item.partition("=")
+        if repo not in used or not branch:
+            raise UsageError("--from names %s, which is not one of this feature's repos: %s" % (repo, ", ".join(used)))
+        starts[repo] = branch
 
     results = []
     for r in used:
         path = repo_dir(ws, repos[r])
         if args.create:
-            res = gitops.create_branch(path, name, base, push=not args.no_push)
+            res = gitops.create_branch(path, name, base, push=not args.no_push, start=starts.get(r))
         else:
             exists = gitops.is_repo(path) and (gitops.local_branch_exists(path, name) or
                                                (gitops.has_remote(path) and gitops.remote_branch_exists(path, name)))
             res = {"status": "exists" if exists else "planned",
                    "message": "already there" if exists else
-                   ("will be created from origin/%s and pushed" % base if gitops.is_repo(path)
+                   ("will be created from origin/%s and pushed" % starts.get(r, base) if gitops.is_repo(path)
                     else "%s is not a git repo" % path)}
         res.update({"repo": r, "path": str(path)})
         results.append(res)
@@ -489,6 +497,9 @@ def cmd_branch(args, ws):
     if args.create and any(r["status"] in ("created", "exists") for r in results):
         plan_meta["base_branch"] = base
         plan_meta["feature_branch"] = name
+        cut = {r["repo"]: starts[r["repo"]] for r in results if r["status"] == "created" and r["repo"] in starts}
+        if cut:  # only a branch that was really cut from the start branch is stacked on it
+            plan_meta["stacked_on"] = dict(plan_meta.get("stacked_on") or {}, **cut)  # base_branch stays base
         plan_meta["branch_repos"] = sorted(set(plan_meta.get("branch_repos") or []) |
                                            {r["repo"] for r in results if r["status"] in ("created", "exists")})
         plan_path = tasks_dir(feature) / tasks.PLAN_FILE
@@ -625,17 +636,10 @@ def cmd_config(args, ws):
 
 
 def ignore_workspace(ws):
-    top = git_toplevel(Path(ws).parent)
-    if not top or Path(ws).name != "_chopchop" or Path(ws).parent.resolve() != top.resolve():
-        return []
-    gi = top / ".gitignore"
-    current = gi.read_text(encoding="utf-8") if gi.exists() else ""
-    if re.search(r"(?m)^/?_chopchop/?\s*$", current):
-        return ["Ignored:  _chopchop/ is already in .gitignore"]
-    with gi.open("a", encoding="utf-8") as fh:
-        fh.write(("" if current.endswith("\n") or not current else "\n") +
-                 "\n# chopchop workspace (kept out of the code)\n_chopchop/\n")
-    return ["Updated:  %s (added _chopchop/)" % gi]
+    changed, already = exclude_workspace(ws)
+    if changed:
+        return ["Updated:  %s (added _chopchop/, local only, nothing to commit)" % changed]
+    return ["Ignored:  _chopchop/ is already ignored"] if already else []
 
 
 # --------------------------------------------------------------------------- main
@@ -655,6 +659,8 @@ def build_parser():
     p.add_argument("--create", action="store_true", help="with --branch: create and push it")
     p.add_argument("--branch-name", help="with --branch: use this name instead of the suggested one")
     p.add_argument("--no-push", action="store_true", help="with --branch --create: do not push")
+    p.add_argument("--from", dest="from_branch", action="append", metavar="REPO=BRANCH",
+                   help="with --branch --create: cut this repo's branch from BRANCH (a stacked feature)")
     p.add_argument("--status", nargs="?", const="", metavar="REF", help="write status.md and say where each task stands")
     p.add_argument("--open", action="store_true", help="with --status: start the live dashboard and open it")
     p.add_argument("--set", nargs=2, metavar=("TASK", "STATUS"), help="set a task's status")

@@ -1,0 +1,61 @@
+"""The agent-reviewed mark on design.md and spec.md: which agent reviewed it, when, and the words it saw.
+
+It is never an approval. approved_by stays a person's name; stage.reviewed() reads this mark.
+spec.md keeps the status that spec --build writes, so only design.md gets status agent-reviewed.
+An edit to the words (or to spec.json) after the mark makes it stale: the gate waits again.
+"""
+
+import hashlib
+import json
+import re
+from datetime import date
+from pathlib import Path
+
+from . import designdoc, specdata
+from .features import parse_front_matter, render_front_matter
+
+DESIGN_STATUS = "agent-reviewed"
+
+
+def words_hash(path):
+    """A hash of what a reviewer read: the words without generated blocks, plus spec.json next to spec.md."""
+    path = Path(path)
+    _, body = parse_front_matter(path.read_text(encoding="utf-8"))
+    strip = designdoc.without_blocks if path.parent.name == "design" else specdata.without_blocks
+    words = re.sub(r"\s+", " ", strip(body)).strip()
+    facts = path.parent / specdata.SPEC_JSON
+    if path.parent.name == specdata.SPEC_DIR and facts.is_file():
+        raw = facts.read_text(encoding="utf-8")
+        try:
+            raw = json.dumps(json.loads(raw), sort_keys=True)
+        except ValueError:
+            pass  # a broken spec.json still changes the hash when it changes
+        words += "\n" + raw
+    return hashlib.sha256(words.encode("utf-8")).hexdigest()[:16]
+
+
+def fresh(meta, path):
+    """True when the words are the ones the reviewer saw. A missing file is not fresh."""
+    if not meta.get("reviewed_hash"):
+        return False
+    try:
+        return meta["reviewed_hash"] == words_hash(path)
+    except OSError:
+        return False
+
+
+def mark(path, by, today=None):
+    """Write reviewed_by, reviewed_on and reviewed_hash. False when the same agent marked these same words.
+    approved_by and a person's approved status are never touched."""
+    by = (by or "").strip()
+    if not by:
+        raise ValueError("Say which agent reviewed it: --by NAME.")
+    path = Path(path)
+    meta, body = parse_front_matter(path.read_text(encoding="utf-8"))
+    if meta.get("reviewed_by") == by and fresh(meta, path):
+        return False  # the same mark changes nothing
+    meta.update(reviewed_by=by, reviewed_on=(today or date.today()).isoformat(), reviewed_hash=words_hash(path))
+    if path.parent.name == "design" and str(meta.get("status") or "draft") in ("draft", DESIGN_STATUS):
+        meta["status"] = DESIGN_STATUS
+    path.write_text(render_front_matter(meta) + body.lstrip("\n"), encoding="utf-8")
+    return True
