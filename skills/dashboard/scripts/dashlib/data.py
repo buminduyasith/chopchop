@@ -300,12 +300,22 @@ def feature_row(f, cfg=None):
                     s["state"] = "now" if s["id"] == "prs" else "todo"
     fl = f.layout
     row["layout"] = fl.version
+    if isinstance(row.get("tasks"), dict):
+        row["tasks"]["built"] = built_count(f, row)
     try:
         row["line"] = factory.line(row, fl, cfg, factory.triage_size(fl) if fl.is_v2 else None, factory.proof_view(fl))
     except Exception:  # noqa: BLE001  the line is extra: a bug in it must not hide the feature
         row["line"] = {"stations": [], "at": None, "factory": fl.is_v2, "waiting_on": None, "waiting_who": None}
     row["factory"] = row["line"]["factory"]
     return row
+
+
+def built_count(f, row):
+    """How many tasks are built: in review or done, or committed by the auto run. A committed task that is
+    also in review counts once (the counts of stage.read() overlap there)."""
+    committed = {tid for tid, st in ((row.get("auto") or {}).get("task_state") or {}).items() if st == "committed"}
+    return sum(1 for t in load_tasks(f.layout.tasks_dir)
+               if str(t.meta.get("status") or "") in ("in-review", "done") or t.id in committed)
 
 
 def home(ws):
@@ -541,7 +551,9 @@ def run_view(auto):
         if not isinstance(r, dict):
             continue
         paused = r.get("paused") if isinstance(r.get("paused"), dict) else None
-        repos[str(name)] = {"build_branch": text_or_none(r.get("build_branch")), "pushed": text_or_none(r.get("pushed")),
+        pushed = r.get("pushed")   # a time, or True; False and None mean not pushed (str(False) is truthy on the page)
+        repos[str(name)] = {"build_branch": text_or_none(r.get("build_branch")),
+                            "pushed": text_or_none(pushed) if pushed not in (None, False, "", 0) else None,
                             "pr": safe_url(r.get("pr")),
                             "paused": {"task": text_or_none(paused.get("task")), "why": text_or_none(paused.get("why"))}
                             if paused else None}

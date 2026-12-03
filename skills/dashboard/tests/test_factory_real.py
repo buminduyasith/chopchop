@@ -132,6 +132,10 @@ class Stations(Workspace):
         self.assertTrue(all(w["say"] == "/chopchop:factory 7" for w in lessons))
         self.assertEqual(self.home["lessons"], {"mode": "ask", "open": 2})
 
+    def test_built_tasks_are_counted_once(self):
+        built = {n: (r["tasks"]["built"], r["tasks"]["total"]) for n, r in self.rows.items() if r["tasks"]["total"]}
+        self.assertEqual(built, {4: (1, 2), 5: (2, 2), 6: (2, 2), 7: (2, 2)})
+
     def test_the_waiting_list_order_and_no_long_dash(self):
         kinds = [w["kind"] for w in self.home["waiting"]]
         self.assertEqual(kinds, ["gate", "gate", "gate", "comment", "task", "merge", "lesson", "lesson"])
@@ -163,6 +167,12 @@ class Pages(Workspace):
         stopped = [t for t in f["tasks"] if (t["auto"] or {}).get("state") == "stopped"]
         self.assertEqual([t["id"] for t in stopped], ["T02"])
         self.assertIn("failed 3 times", stopped[0]["auto"]["why"])
+
+    def test_a_repo_not_pushed_is_not_pushed(self):
+        run = data.feature(self.ws, 4)["run"]
+        self.assertEqual({k: r["pushed"] for k, r in run["repos"].items()}, {"payments-api": None, "payments-web": None})
+        run = data.feature(self.ws, 6)["run"]
+        self.assertTrue(all(r["pushed"] and r["pr"] for r in run["repos"].values()))
 
     def test_land_page_has_prs_checks_and_comments(self):
         land = data.feature(self.ws, 5)["land"]

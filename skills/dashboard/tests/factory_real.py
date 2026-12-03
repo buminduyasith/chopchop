@@ -60,6 +60,7 @@ REPO_FILES = {
     "payments-web": {"README.md": "# payments-web\n",
                      "src/orders/OrderPage.tsx": "export function OrderPage() {\n" + "  // line\n" * 30 + "}\n"},
 }
+REPOS = ("payments-api", "payments-web")
 EV_API = "payments-api/src/refund/RefundService.java:12"
 EV_WEB = "payments-web/src/orders/OrderPage.tsx:8"
 
@@ -279,7 +280,8 @@ class Builder:
                      {"id": tid, "title": "Part %s" % tid, "repo": repo, "status": status, "wave": 1},
                      "# %s\n\n## Summary\n\n- One part.\n\n## Goal\n\nBuild one part.\n" % tid)
 
-    def auto(self, f, task_states, stopped_why=None):
+    def auto(self, f, task_states, stopped_why=None, prs=False):
+        """work/auto.json of the build loop. prs: the branches are pushed and one PR per repo is open."""
         tasks = {tid: {"state": st, "repo": "payments-api" if tid == "T01" else "payments-web", "round": 2}
                  for tid, st in task_states.items()}
         for tid, t in tasks.items():
@@ -287,7 +289,8 @@ class Builder:
                 t["why"] = stopped_why
         write(f.layout.auto, {"version": 1, "started": "2026-12-03T09:00:00", "current": None, "queue": [],
                               "finished": None, "tasks": tasks,
-                              "repos": {"payments-api": {"pushed": False}, "payments-web": {"pushed": False}},
+                              "repos": {repo: ({"pushed": "2026-12-03T11:20:00", "pr": self.pr_url(f, repo, i)} if prs
+                                               else {"pushed": False}) for i, repo in enumerate(REPOS, 1)},
                               "options": {"pr": "draft"}})
 
     def review_report(self, f, tid="T01", broken=True):
@@ -319,6 +322,9 @@ class Builder:
 
     # ---------------------------------------------------------------- land
 
+    def pr_url(self, f, repo, order):
+        return "https://github.com/acme/%s/pull/%d" % (repo, 200 + f.number * 10 + order)
+
     def land(self, f, kind):
         """land.json through the land library: PRs, checks and threads as gh gives them, the triager's
         verdicts as the land script stores them, then decide() picks the state and the next move."""
@@ -328,10 +334,9 @@ class Builder:
         land["me"] = "chopchop-bot"
         land["watch"] = {"on": True, "since": "2026-12-03T11:30:00", "last": "2026-12-03T12:00:00"}
         prs = []
-        for order, repo in enumerate(("payments-api", "payments-web"), 1):
+        for order, repo in enumerate(REPOS, 1):
             num = 200 + f.number * 10 + order
-            p = landstate.new_pr("%s#%d" % (repo, num), repo, "https://github.com/acme/%s/pull/%d" % (repo, num), num,
-                                 branch, "dev", order)
+            p = landstate.new_pr("%s#%d" % (repo, num), repo, self.pr_url(f, repo, order), num, branch, "dev", order)
             prs.append(p)
             land["prs"].append(p)
         if kind == "trouble":
@@ -427,14 +432,15 @@ class Builder:
         for n in range(5, 8):
             status = "done" if n == 7 else "in-review"     # land sets the tasks of a merged PR to done
             self.tasks(done[n], {"T01": status, "T02": status})
-            self.auto(done[n], {"T01": "committed", "T02": "committed"})
+            self.auto(done[n], {"T01": "committed", "T02": "committed"}, prs=True)
             self.review_report(done[n])
             self.proof(done[n])
         self.land(done[5], "trouble")
         self.land(done[6], "ready")
         self.land(done[7], "merged")
         self.lesson_ids = self.lessons(done[7])
-        write(layout.workspace(self.ws).lessons_log, "# Lessons log\n\n")
+        for n in (6, 7):   # after the merge the factory writes the feature's numbers (lessons --numbers)
+            lessons.write_numbers(self.ws, done[n])
         return self.ws
 
 

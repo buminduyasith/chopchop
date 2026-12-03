@@ -878,7 +878,7 @@ const PR_REVIEW = { approved: ["Approved", "t-done"], "changes-requested": ["Cha
 
 const S = {
   route: { view: "home" }, home: null, homeErr: null, feature: {}, featErr: {}, docs: {}, docNodes: {}, pr: {}, prErr: {}, lists: null, listsErr: null, list: {}, listErr: {},
-  system: null, lessons: null, lessonsErr: null, lessonMsg: {}, lessonBusy: {}, lessonWhy: {}, filters: { q: "", step: "", who: "" }, taskFilter: {}, reviewFilter: {}, changesUI: {}, cmOpen: {}, source: {},
+  system: null, lessons: null, lessonsErr: null, lessonLast: null, lessonMsg: {}, lessonBusy: {}, lessonWhy: {}, filters: { q: "", step: "", who: "" }, taskFilter: {}, reviewFilter: {}, changesUI: {}, cmOpen: {}, source: {},
   positions: {}, entry: null, entries: 0, lastHash: null, lastSig: null, seq: 0, mermaid: null, mmd: 0, dropped: false,
   notes: {}, notesBusy: {}, pick: null
 };
@@ -1009,10 +1009,19 @@ function docPath(r, f) {
   }
   return /\.(md|json)$/i.test(key) ? key : null;
 }
+function docExists(f, p) { return !!(f && Array.isArray(f.docs) && f.docs.some(function (d) { return d.path === p; })); }
+function wantDoc(r, f, p, key) {
+  // Fetch a document of the line only once the feature says it exists, so a v2 feature never asks for a v1 path
+  // and a document not written yet is "not written yet", not a failed request. A path typed in the URL is tried as it is.
+  if (!p || !f) return false;
+  if (!DOC_KEYS[key] || docExists(f, p)) return true;
+  S.docs[docKey(r.n, p)] = { missing: true };
+  return false;
+}
 function docsFor(r, f) {
   if (r.view !== "feature") return [];
-  if (r.tab === "doc") { const p = docPath(r, f); return p ? [p] : []; }
-  if (r.tab === "compare") return [dp(f, "design"), dp(f, "spec")];
+  if (r.tab === "doc") { const p = docPath(r, f); return wantDoc(r, f, p, r.doc) ? [p] : []; }
+  if (r.tab === "compare") return ["design", "spec"].filter(function (k) { return wantDoc(r, f, dp(f, k), k); }).map(function (k) { return dp(f, k); });
   if (r.tab === "tasks" && r.task && f && Array.isArray(f.tasks)) {
     const t = f.tasks.find(function (x) { return x.id === r.task; });
     return t ? [t.path] : [];
@@ -1215,7 +1224,7 @@ function signature(r) {
   else if (r.view === "pr") part = [S.pr[r.slug], S.prErr[r.slug], S.reviewFilter["pr:" + r.slug]];
   else if (r.view === "list") part = [S.list[r.n], S.listErr[r.n]];
   else if (r.view === "system") part = [S.system, S.source];
-  else if (r.view === "lessons") part = [S.lessons, S.lessonsErr, S.lessonMsg, S.lessonBusy];
+  else if (r.view === "lessons") part = [S.lessons, S.lessonsErr, S.lessonMsg, S.lessonBusy, S.lessonLast];
   return JSON.stringify([r.view, part]);
 }
 function render(opts) {
@@ -1675,13 +1684,19 @@ function ico(name, cls) { return svg("0 0 24 24", "i24" + (cls ? " " + cls : "")
 function tasksBuilt(f) {
   if (f.tasks && !Array.isArray(f.tasks)) {
     const c = f.tasks;
-    return { built: (c.committed || 0) + (c["in-review"] || 0) + (c.done || 0), total: c.total || 0, done: c.done || 0 };
+    const built = typeof c.built === "number" ? c.built : Math.min(c.total || 0, (c.committed || 0) + (c["in-review"] || 0) + (c.done || 0));
+    return { built: built, total: c.total || 0, done: c.done || 0 };
   }
   const t = f.tasks || [];
   const built = t.filter(function (x) { return ["committed", "review", "done"].indexOf(x.column) >= 0; }).length;
   return { built: built, total: t.length, done: t.filter(function (x) { return x.column === "done"; }).length };
 }
 function pendingPrs(f) {
+  // Pushed repos with no PR yet. The land station keeps the PRs it found in land.json: those repos have one.
+  const landed = ((f.land && f.land.prs) || []).map(function (p) { return p.repo; });
+  return pendingRaw(f).filter(function (x) { return landed.indexOf(x[0]) < 0; });
+}
+function pendingRaw(f) {
   if (!f.run && f.auto) {
     const prs = f.auto.prs || {};
     return (f.auto.pushed || []).filter(function (k) { return !prs[k]; }).map(function (k) { return [k, {}]; });
@@ -1703,7 +1718,7 @@ function statusSentence(f) {
     // the factory stations (v2)
     case "intake": return "chopchop is copying the requirement in.";
     case "triage":
-      if (f.waiting_on === "you") return "Triage has questions for you, or the scope waits for your yes.";
+      if (f.waiting_on === "you") return f.gate ? "The scope is ready. It's waiting for your yes." : "Triage has questions for you.";
       if (f.waiting_on === "ba") return "Waiting for the BA to answer the open questions.";
       return "chopchop is checking every story against the code.";
     case "proof": return "Every task is built. chopchop is proving it: tests, rules, and the spec item by item.";
@@ -1808,7 +1823,7 @@ function actionSteps(f) {
   if (f.stage === "triage" && who === "you") {
     const sc = f.scope || {};
     out.title = sc.open_questions ? "Answer the open questions" : "Read the scope and say yes";
-    out.lead = sc.open_questions ? plural(sc.open_questions, "question") + " wait for you. Each has answers to pick and an \"ask the BA\" choice."
+    out.lead = sc.open_questions ? plural(sc.open_questions, "question") + (sc.open_questions === 1 ? " waits" : " wait") + " for you. Each has answers to pick and an \"ask the BA\" choice."
                                  : "This is what we will build, in plain words. Nothing is designed until you agree.";
     out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/brief", sc.open_questions ? "Open the verdicts and questions" : "Open the scope"]]);
     out.steps.push([sc.open_questions ? "Answer them" : "Say yes, or what to change", "chopchop carries on from there.", sc.open_questions ? run2 + n : run2 + "approve"]);
@@ -2022,7 +2037,7 @@ function overview(root, f) {
 
   const sum = el("section", { class: "card" }, cardHead("doc", "In short"));
   if (f.summary && f.summary.length) sum.append(el("ul", { class: "lead" }, f.summary.map(function (x) { return el("li", null, x); })));
-  else sum.append(el("p", { class: "muted" }, "A short summary shows here once the brief, the design or the spec has one."));
+  else sum.append(el("p", { class: "muted" }, "A short summary shows here once the " + (f.layout === 2 ? "scope" : "brief") + ", the design or the spec has one."));
   cards.append(sum);
 
   const tasks = f.tasks || [];
@@ -2150,7 +2165,7 @@ function docTab(root, f, r) {
   const missing = docMissing(f, docId(f, path));
   if (docId(f, path) === "brief" && (f.scope || f.factory)) root.append(scopeView(f));
   const pathChip = el("span", { class: "path" }, path);
-  const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
+  const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] && !(d && d.missing) ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
   root.append(docPane(docKey(f.number, path), d, { missing: missing, extra: extra }));
 }
 // ---- the factory views. Every text from a file goes in through el(), never as HTML.
@@ -2332,8 +2347,8 @@ function notesUrl(n, path) { return "/api/notes/" + n + "?path=" + encodeURIComp
 function notesPath(r) {
   // The open document, when it is a .md file on the doc tab. Compare, tasks and the source view take no notes.
   if (!r || r.view !== "feature" || r.tab !== "doc") return null;
-  const p = docPath(r, S.feature[r.n]);
-  return p && /\.md$/i.test(p) ? p : null;
+  const f = S.feature[r.n], p = docPath(r, f);
+  return p && /\.md$/i.test(p) && f && (!DOC_KEYS[r.doc] || docExists(f, p)) ? p : null;
 }
 async function loadNotes(n, path) {
   const key = docKey(n, path), saves = noteSaves[key] || 0;
@@ -3164,6 +3179,7 @@ async function decideLesson(id, action) {
   try {
     const out = await apiPost("/api/lessons/" + encodeURIComponent(id), { action: action, why: why });
     S.lessonMsg[id] = { ok: action === "take" ? "Taken. " + (out.said || "") : "Dropped. " + (out.said || "") };
+    S.lessonLast = (action === "take" ? "You said yes to " : "You said no to ") + id + ". It is in the log below.";
     delete S.lessonWhy[id];
   } catch (e) {
     S.lessonMsg[id] = { error: e.message };
@@ -3240,6 +3256,7 @@ function viewLessons(root) {
   root.append(el("div", { class: "pagehead" }, el("h1", null, "Lessons"), el("span", { class: "sub" }, d ? LESSON_MODE[d.mode] || "" : "")));
   if (!d) { root.append(S.lessonsErr ? problem(S.lessonsErr) : loading()); return "Lessons"; }
   if (S.lessonsErr) root.append(problem(S.lessonsErr));
+  if (S.lessonLast) root.append(el("p", { class: "meta", role: "status" }, mark("done"), " ", S.lessonLast));
   const box = el("div", { class: "fact" });
   const props = d.proposals || [];
   const pc = el("section", { class: "card" }, cardHead("hand", props.length ? plural(props.length, "lesson") + " to decide" : "Lessons to decide"));
