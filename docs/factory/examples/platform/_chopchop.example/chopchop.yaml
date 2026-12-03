@@ -1,5 +1,5 @@
-# chopchop.yaml: an example of the planned shape.
-# Plan only. chopchop 0.11 does not read this file yet.
+# chopchop.yaml: an example with every part filled in.
+# A test loads this file with the real code (skills/dashboard/tests/test_examples.py).
 #
 # Only `project` and `repos` are needed. Everything else has a default.
 # Paths are relative to this file. Inside a repo entry they are relative to that repo.
