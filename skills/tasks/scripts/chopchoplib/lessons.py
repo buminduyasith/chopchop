@@ -303,13 +303,15 @@ def _parse_yaml(text):
 def retro_pack(ws, feature, cfg=None):
     """Write the retro pack of one feature. Returns {"pack", "proposals", "candidates"}.
 
-    The pack lists every candidate and proposed lesson of the feature, with its source, the repos,
-    the rules already learned, and the rules for a good proposal. One retro agent reads it."""
+    The pack lists every candidate of the feature with its source, the repos, the rules already
+    learned, the proposals that already wait (to drop duplicates), and the rules for a good
+    proposal. One retro agent reads it. Proposed lessons are not decided again."""
     d = _feature_dir(ws, feature)
     if d is None:
         raise LessonError("No feature %s." % feature)
     w = _ws(ws)
-    items = read_inbox(ws, feature=d.name, state=("candidate", "proposed"))
+    items = read_inbox(ws, feature=d.name, state="candidate")
+    waiting = read_inbox(ws, state="proposed")
     out = retro_dir(ws, d)
     out.mkdir(parents=True, exist_ok=True)
     repos = {}
@@ -330,6 +332,8 @@ def retro_pack(ws, feature, cfg=None):
     known = learned_rules(ws)
     lines += ["- %s (%s, `%s`): %s" % (r["id"], r.get("repo") or "all repos", r.get("for"), r.get("rule")) for r in known] \
         or ["- none"]
+    lines += ["", "## Proposals that already wait for a yes", ""]
+    lines += ["- %s: %s" % (i["id"], _one_line(i.get("proposal") or {})) for i in waiting] or ["- none"]
     lines += ["", "## Candidates (%d)" % len(items), ""]
     for i in items:
         src, prop = i.get("source") or {}, i.get("proposal") or {}
@@ -342,7 +346,8 @@ def retro_pack(ws, feature, cfg=None):
                   "- draft rule or text: %s" % _quote(prop.get("rule") or prop.get("text")), ""]
     lines += ["## What to write", "",
               "`%s`:" % PROPOSALS, "", "```json", json.dumps(PROPOSALS_EXAMPLE, indent=2), "```", "",
-              "- Every candidate id appears once: in one proposal's `candidates`, or in `dropped` with a why.",
+              "- Every candidate id appears once: in one proposal's `candidates`, or in `dropped` with a why",
+              "  (a duplicate of a learned rule or of a waiting proposal is dropped, naming it).",
               "- One proposal is one small, exact lesson. A rule is one sentence about the files in `for`.",
               "- `lands_in`: `%s` (needs `for` and `rule`), `%s` or `notes/<repo>.md` (needs `text`)," % (RULES, LEARNED),
               "  `config` or `team_docs` (needs `text`: chopchop only shows it, it never edits them).",
@@ -410,7 +415,7 @@ def check_retro(ws, feature, data):
     if not isinstance(data, dict) or not isinstance(data.get("proposals"), list):
         return ["The file must be a map with a `proposals` list (and a `dropped` list)."]
     name = _feature_name(ws, feature)
-    open_ids = {i["id"] for i in read_inbox(ws, feature=name, state=("candidate", "proposed"))}
+    open_ids = {i["id"] for i in read_inbox(ws, feature=name, state="candidate")}
     errs, seen = [], {}
     for n, p in enumerate(data["proposals"], 1):
         if not isinstance(p, dict):
@@ -553,8 +558,12 @@ def _yaml_str(text):
     return json.dumps(str(text), ensure_ascii=False)
 
 
-def _next_rule_id(rules):
-    nums = [int(r["local_id"][1:]) for r in rules if re.match(r"^R\d+$", r["local_id"])]
+def _next_rule_id(ws, rules):
+    """One more than any id in the file or ever written by a lesson, so a removed rule's id
+    (and the findings that name it) is never given to a new rule."""
+    ids = [r["local_id"] for r in rules]
+    ids += [str((i.get("written") or {}).get("rule_id") or "").replace("learned:", "") for i in read_inbox(ws, state="taken")]
+    nums = [int(x[1:]) for x in ids if re.match(r"^R\d+$", x)]
     return "R%d" % ((max(nums) if nums else 0) + 1)
 
 
@@ -562,7 +571,7 @@ def _add_rule(ws, prop, origin):
     """Append one rule to rules/learned.yaml. Each new rule gets a fixed id, so removing an
     older rule never moves the ids of the others. Returns the id (R<n>)."""
     path = _ws(ws).rules_learned
-    rid = _next_rule_id(learned_rules(ws))
+    rid = _next_rule_id(ws, learned_rules(ws))
     lines = ["  - id: %s" % rid]
     if prop.get("repo"):
         lines.append("    repo: %s" % _yaml_str(prop["repo"]))
