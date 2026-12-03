@@ -41,7 +41,8 @@ sys.path.insert(0, str(CODE_SCRIPTS))
 import chopchop_code  # noqa: E402  (puts the tasks scripts on the path)
 import chopchop_tasks  # noqa: E402
 from codelib import profile  # noqa: E402
-from chopchoplib import designdoc, events, features, gitops, plain, review, stage  # noqa: E402
+from chopchoplib import designdoc, events, features, gitops, plain, review, stage, worktrees  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import layout  # noqa: E402
 from chopchoplib import rules as ruleslib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
@@ -235,16 +236,25 @@ def order(all_tasks):
 
 
 def make_plan(ws, cfg, feature, args):
+    """What a run would do. Two git models (chopchoplib.worktrees.model):
+
+    worktree (new features): tasks are committed on the feature branch, in the feature's worktree
+    of each repo. The user's checkout is never touched. One PR per repo into land.pr_into.
+    build (older features): a build branch per repo, cut from the feature branch, checked out in the
+    user's checkout. One PR per repo into the feature branch."""
     all_tasks = tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)
     if not all_tasks:
         raise UsageError("%s has no tasks yet. Cut them with /chopchop:tasks first." % feature.name)
+    conf = configlib.load(ws)
     by_id = {t.id: t for t in all_tasks}
     plan_meta, _ = chopchop_tasks.read_plan(feature, cfg)
     fb = plan_meta.get("feature_branch")
-    patterns = cfg.get("branches") if isinstance(cfg.get("branches"), dict) else None
-    build = tasklib.build_branch_name(feature, patterns)
+    patterns = conf.branches()
+    repo_paths = {n: r.path for n, r in conf.repos().items()}
+    model = worktrees.model(feature, repo_paths=repo_paths, build_branch=tasklib.build_branch_name(feature, patterns))
+    in_tree = model == worktrees.WORKTREE
+    build = fb if in_tree else tasklib.build_branch_name(feature, patterns)
     only = ids(args.only)
-    repo_paths, _ = chopchop_tasks.repos_of(cfg, ws)
     who = {}
     queue, left_out, warnings, blockers = [], [], [], []
     for t in order(all_tasks):
@@ -252,8 +262,7 @@ def make_plan(ws, cfg, feature, args):
         if (only and t.id not in only) or (args.repo and name != args.repo):
             continue
         if name not in who:
-            path = chopchop_tasks.repo_dir(ws, repo_paths[name]) if name in repo_paths else None
-            who[name] = chopchop_code.me(path)
+            who[name] = chopchop_code.me(repo_paths.get(name))
         why = None
         if t.get("owner") and t.get("owner") != who[name]:
             why = "owned by %s" % t.get("owner")
@@ -275,10 +284,11 @@ def make_plan(ws, cfg, feature, args):
         blockers.append("No task can run: every open task is left out, done or in review.")
     if not fb:
         blockers.append("The feature branch is not created yet. Run /chopchop:tasks --branch, then --create.")
-    base = plan_meta.get("base_branch") or cfg.get("base_branch")
-    problem = gitops.safe_name(build, base or "")
-    if problem:
-        blockers.append("Build branch: %s Set branches.build in chopchop.yaml." % problem)
+    base = plan_meta.get("base_branch") or conf.base_branch()
+    if not in_tree:
+        problem = gitops.safe_name(build, base or "")
+        if problem:
+            blockers.append("Build branch: %s Set branches.build in chopchop.yaml." % problem)
 
     repos = {}
     for tid in queue:
@@ -290,21 +300,32 @@ def make_plan(ws, cfg, feature, args):
         except UsageError as e:
             blockers.append(str(e))
             continue
-        info = {"path": str(path), "build_branch": build, "feature_branch": fb, "online": False, "exists": False}
+        path = repo_paths.get(name, path)
+        where = worktrees.path(ws, feature, name) if in_tree else path
+        info = {"path": str(where), "build_branch": build, "feature_branch": fb, "online": False, "exists": False}
+        if in_tree:
+            info.update(worktree=True, repo_path=str(path))
         repos[name] = info
         if not gitops.is_repo(path):
             blockers.append("%s is not a git repo (%s). Fix its path in chopchop.yaml." % (name, path))
             continue
         info["online"] = gitops.has_remote(path)
-        info["exists"] = gitops.local_branch_exists(path, build) or (info["online"] and gitops.remote_branch_exists(path, build))
-        dirty = own_pending(path, ws)
-        if dirty:
-            blockers.append("%s has uncommitted or new files: %s. Commit, stash or remove them first."
-                            % (name, ", ".join(x["path"] for x in dirty[:5])))
+        if in_tree:
+            info["exists"] = worktrees.find(ws, feature, name, path) is not None
+            dirty = own_pending(where, ws) if info["exists"] and gitops.is_repo(where) else []
+            if dirty:
+                blockers.append("The %s worktree (%s) has uncommitted or new files: %s. A person must look first."
+                                % (name, where, ", ".join(x["path"] for x in dirty[:5])))
+        else:
+            info["exists"] = gitops.local_branch_exists(path, build) or (info["online"] and gitops.remote_branch_exists(path, build))
+            dirty = own_pending(path, ws)
+            if dirty:
+                blockers.append("%s has uncommitted or new files: %s. Commit, stash or remove them first."
+                                % (name, ", ".join(x["path"] for x in dirty[:5])))
         if fb and not (gitops.local_branch_exists(path, fb) or (info["online"] and gitops.remote_branch_exists(path, fb))):
             blockers.append("The feature branch %s is not in %s. Run /chopchop:tasks --branch --create." % (fb, name))
         if not info["online"]:
-            warnings.append("%s has no origin remote, so its build branch will not be pushed." % name)
+            warnings.append("%s has no origin remote, so its %s branch will not be pushed." % (name, "feature" if in_tree else "build"))
         meta, _ = profile.load(ws, name)
         if meta is None or not meta.get("test"):
             blockers.append("chopchop does not know how to test %s. Run /chopchop:code --profile %s first." % (name, name))
@@ -314,12 +335,16 @@ def make_plan(ws, cfg, feature, args):
         if missing:
             blockers.append("Style file %s (repos.%s.style) is not there. Fix the path." % (", ".join(missing), name))
     s = settings(cfg)
+    land = conf.land()
+    if in_tree and s["pr"] != "push":
+        s["pr"] = land["open_as"]
     pause = (None if args.no_pause else "step" if args.step else
              "wave" if (args.wave or s["pause"] == "wave") else None)
     return {"feature": feature.name, "queue": queue, "left_out": left_out, "repos": repos, "titles":
             {tid: by_id[tid].get("title") for tid in queue}, "task_repo": {tid: by_id[tid].get("repo") for tid in queue},
             "waves": {tid: by_id[tid].get("wave") for tid in queue},
             "feature_branch": fb, "base_branch": base, "build_branch": build, "settings": s, "pause": pause,
+            "git_model": model, "pr_into": (land["pr_into"] or base) if in_tree else fb,
             "blockers": blockers, "warnings": warnings}
 
 
@@ -328,15 +353,25 @@ def plan_lines(ws, plan):
     lines = ["Feature:  %s" % plan["feature"],
              "Order:    %s" % (" -> ".join("%s (%s)" % (t, plan["task_repo"][t]) for t in plan["queue"]) or "nothing")]
     lines += ["Left out: %s %s" % (x["task"], x["why"]) for x in plan["left_out"]]
+    in_tree = plan.get("git_model") == worktrees.WORKTREE  # stream B: the worktree model has its own lines
     for name, r in plan["repos"].items():
+        if in_tree:
+            lines.append("Repo:     %s · %s on %s in %s · %s" % (
+                name, "worktree there" if r["exists"] else "new worktree", r["build_branch"], r["path"],
+                "pushed at the end" if r["online"] else "not pushed (no remote)"))
+            continue
         lines.append("Repo:     %s · %s %s from %s · %s" % (
             name, "resume" if r["exists"] else "new", r["build_branch"], r["feature_branch"],
             "pushed at the end" if r["online"] else "not pushed (no remote)"))
     pr = {"draft": "one draft PR per repo", "ready": "one PR per repo", "push": "you open one PR per repo"}[s["pr"]]
     lines.append("Review:   up to %d rounds per task%s" % (s["rounds"], ", reviewer model %s" % s["reviewer_model"]
                                                             if s["reviewer_model"] else ""))
-    lines.append("PRs:      %s, into %s. Never into %s." % (pr, plan["feature_branch"] or "the feature branch",
-                                                         plan["base_branch"] or "the base branch"))
+    if in_tree:
+        lines.append("PRs:      %s, from %s into %s. Your own checkouts are not touched." % (
+            pr, plan["feature_branch"] or "the feature branch", plan.get("pr_into") or "the base branch"))
+    else:
+        lines.append("PRs:      %s, into %s. Never into %s." % (pr, plan["feature_branch"] or "the feature branch",
+                                                             plan["base_branch"] or "the base branch"))
     if plan.get("pause"):
         lines.append("Pause:    after each %s, the run waits for a go" % ("task" if plan["pause"] == "step" else "wave"))
     lines += ["Blocked:  %s" % b for b in plan["blockers"]]
@@ -386,6 +421,22 @@ def open_build_branch(path, build, fb, online):
     return action
 
 
+def open_worktree(ws, feature, name, r, base):
+    """Make or resume the feature's worktree of one repo, and bring in what others pushed to the
+    feature branch. The user's checkout is never touched."""
+    res = worktrees.make(ws, feature, name, Path(r["repo_path"]), r["build_branch"], base)
+    if res["status"] == "failed":
+        raise UsageError("Worktree for %s: %s" % (name, res["message"]))
+    action = "made" if res["status"] == "created" else "resumed"
+    try:
+        synced = worktrees.sync(Path(r["path"]), r["build_branch"])
+    except gitops.GitError as e:
+        raise UsageError(str(e))
+    if synced.startswith("merged"):
+        action += ", %s" % synced
+    return action
+
+
 def cmd_start(args, ws):
     cfg = load_config(ws)
     feature = features.resolve(ws, args.start or args.feature or "")
@@ -400,7 +451,12 @@ def cmd_start(args, ws):
         emit(args, plan, plan_lines(ws, plan) + ["Next:     fix what is blocked, then --start again"])
         return 1
     lines = []
+    in_tree = plan["git_model"] == worktrees.WORKTREE
     for name, r in plan["repos"].items():
+        if in_tree:
+            action = open_worktree(ws, feature, name, r, plan["base_branch"])
+            lines.append("Worktree: %s %s in %s (%s)" % (action, r["build_branch"], name, r["path"]))
+            continue
         r["was_on"] = chopchop_code.current_branch(Path(r["path"]))
         action = open_build_branch(Path(r["path"]), r["build_branch"], r["feature_branch"], r["online"])
         lines.append("Branch:   %s %s in %s" % (action, r["build_branch"], name))
@@ -408,11 +464,13 @@ def cmd_start(args, ws):
     run.state = {
         "version": 1, "feature": feature.name, "started": now(), "by": chopchop_code.me(None), "finished": None,
         "feature_branch": plan["feature_branch"], "base_branch": plan["base_branch"],
+        "git_model": plan["git_model"], "pr_into": plan["pr_into"],
         "options": {"rounds": s["rounds"], "pr": s["pr"], "reviewer_model": s["reviewer_model"],
                     "step": plan["pause"] == "step", "wave": plan["pause"] == "wave",
                     "max": args.max, "only": ids(args.only), "repo": args.repo},
-        "repos": {n: {"path": r["path"], "build_branch": r["build_branch"], "online": r["online"],
-                      "paused": None, "pushed": None, "pr": None, "was_on": r.get("was_on")}
+        "repos": {n: dict({"path": r["path"], "build_branch": r["build_branch"], "online": r["online"],
+                           "paused": None, "pushed": None, "pr": None, "was_on": r.get("was_on")},
+                          **({"worktree": True, "repo_path": r["repo_path"]} if in_tree else {}))
                   for n, r in plan["repos"].items()},
         "queue": plan["queue"], "current": None,
         "tasks": {tid: {"title": plan["titles"][tid], "repo": plan["task_repo"][tid], "wave": plan["waves"][tid],
@@ -836,6 +894,8 @@ def cmd_commit(args, ws):
         return 1
     report = read_report(run, tid)
     subject = (args.message or report.get("commit") or "%s %s" % (tid, t["title"])).strip().splitlines()[0]
+    if not args.message:  # a subject a person typed stays as it is
+        subject = fit_style(path, tid, subject)
     subject = task_subject(tid, subject)
     git = chopchop_code.git
     git(path, "add", "-A", "--", *[f["path"] for f in files], check=True)
@@ -893,6 +953,13 @@ def wave_ended(run, tid):
         return None  # nothing left to wait for: the run goes straight to --finish
     return {"wave": of.get(tid), "built": [x for x in same if st["tasks"][x]["state"] == "committed"],
             "not_built": [x for x in same if st["tasks"][x]["state"] in ("stopped", "skipped")]}
+
+
+def fit_style(path, tid, subject):
+    """Match the repo's own commit style (gitops.commit_style): conventional commits or not."""
+    rest = subject[len(tid):].strip() if subject.startswith(tid + " ") else subject
+    fitted = gitops.fit_subject(rest, gitops.commit_style(path))
+    return subject if fitted == rest else fitted
 
 
 def task_subject(tid, subject):
@@ -1105,60 +1172,242 @@ def list_notes(feature):
     return out
 
 
+def merge_order(run):
+    """The repos of the run in the order their PRs should merge: a repo others depend on goes first.
+
+    Dependencies come from the spec's work packages (a package that depends on a package in another
+    repo), then from the tasks' depends_on. Ties: the spec's package order, then the lowest wave."""
+    st = run.state
+    names = list(st["repos"])
+    after = {n: set() for n in names}  # repo -> repos that must merge before it
+    rank = {}
+    try:
+        spec = json.loads(run.feature.layout.spec_json.read_text(encoding="utf-8"))
+        packages = [p for p in spec.get("packages") or [] if isinstance(p, dict)]
+    except (OSError, ValueError, AttributeError):
+        packages = []
+    repo_of_pkg = {p.get("id"): p.get("repo") for p in packages}
+    for i, p in enumerate(sorted(packages, key=lambda p: p.get("wave") if isinstance(p.get("wave"), int) else 9)):
+        rank.setdefault(p.get("repo"), i)
+        for d in tasklib.as_list(p.get("depends_on")):
+            if repo_of_pkg.get(d) in after and p.get("repo") in after and repo_of_pkg[d] != p.get("repo"):
+                after[p["repo"]].add(repo_of_pkg[d])
+    files = {x.id: x for x in tasklib.load_tasks(run.feature.path / tasklib.TASKS_DIR)}
+    for task in files.values():
+        mine = str(task.get("repo") or "")
+        for d in tasklib.as_list(task.get("depends_on")):
+            theirs = str(files[d].get("repo") or "") if d in files else ""
+            if mine in after and theirs in after and theirs != mine:
+                after[mine].add(theirs)
+
+    def wave(n):
+        found = [t.get("wave") for t in st["tasks"].values() if t["repo"] == n and isinstance(t.get("wave"), int)]
+        return min(found) if found else 99
+
+    out, left = [], sorted(names, key=lambda n: (rank.get(n, 99), wave(n), n))
+    while left:
+        pick = next((n for n in left if after[n] <= set(out)), left[0])  # a loop: keep the tie order
+        out.append(pick)
+        left.remove(pick)
+    return out
+
+
+def pr_links(run, name):
+    """Lines that link the other PRs of the feature and say the merge order. None with one repo."""
+    st = run.state
+    order_ = [n for n in merge_order(run) if n == name or st["repos"][n].get("pr") or
+              any(t["repo"] == n and t["state"] == "committed" for t in st["tasks"].values())]
+    if len(order_) < 2:
+        return None
+    lines = ["Merge in this order. A repo the others depend on goes first.", ""]
+    for i, n in enumerate(order_, 1):
+        r = st["repos"][n]
+        where = r.get("pr") or "branch `%s`, PR not open yet" % r["build_branch"]
+        lines.append("%d. %s: %s%s" % (i, n, where, " (this PR)" if n == name else ""))
+    return lines
+
+
+def extra_parts(run, done):
+    """The Proof part (stream F) and the `should` notes of the review rules (stream D), when those
+    modules exist. Without them both are left out."""
+    proof_text, notes = None, []
+    try:
+        from chopchoplib import proof  # stream F
+    except ImportError:
+        proof = None
+    if proof is not None:
+        try:
+            got = proof.pr_section(run.feature)
+            proof_text = "\n".join(got) if isinstance(got, (list, tuple)) else (str(got).strip() if got else None)
+        except Exception as e:  # noqa: BLE001  a broken part must not stop the PR
+            proof_text = "_The proof part could not be written: %s_" % e
+    try:
+        from chopchoplib import rules  # stream D
+    except ImportError:
+        rules = None
+    if rules is not None:
+        reports = []
+        for tid in done:
+            try:
+                reports.append(json.loads(run.feature.layout.review_report(tid).read_text(encoding="utf-8")))
+            except (OSError, ValueError, AttributeError):
+                continue
+        try:
+            notes = [str(x) for x in rules.pr_notes(reports) or []]
+        except Exception:  # noqa: BLE001
+            notes = []
+    return proof_text, notes
+
+
+TEMPLATE_KEYS = {
+    "summary": ("summary", "description", "what", "overview", "why", "context", "about"),
+    "testing": ("test", "verif", "qa", "how to check", "how was"),
+    "links": ("related", "link", "issue", "ticket", "depend", "merge"),
+}
+TEMPLATE_HEADS = {"summary": "## Summary", "links": "## Other PRs of this feature", "testing": "## How it was tested"}
+
+
+def _kind(heading):
+    h = heading.lower()
+    return next((kind for kind, words in TEMPLATE_KEYS.items() if any(w in h for w in words)), None)
+
+
+def fill_template(template, parts, rest):
+    """The repo's PR template, with chopchop's parts under the headings that ask for them.
+
+    parts: {"summary": [...], "testing": [...], "links": [...]}. Headings chopchop has nothing for
+    keep the template's own text. Checklists stay. HTML comments go. Everything else chopchop has
+    goes in one last part, after the template."""
+    out, used, kind = [], set(), None
+    for line in re.sub(r"(?s)<!--.*?-->", "", template).splitlines():
+        if re.match(r"^#{1,6} ", line):
+            kind = _kind(line)
+            out.append(line)
+            if kind and kind not in used and parts.get(kind):
+                out += [""] + parts[kind] + [""]
+                used.add(kind)
+            else:
+                kind = None
+            continue
+        if kind and not re.match(r"^\s*[-*] \[[ xX]\]", line):
+            continue  # the template's hint text under a part chopchop filled
+        out.append(line)
+    rest = [(TEMPLATE_HEADS[k], parts[k]) for k in ("summary", "links", "testing")
+            if k not in used and parts.get(k)] + list(rest)
+    if rest:
+        out += ["", "---", "", "## Details from chopchop", ""]
+        for heading, lines in rest:
+            out += [heading.replace("## ", "### ", 1), ""] + lines + [""]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
+
+
 def pr_text(run, name, done):
     st, feature = run.state, run.feature
+    in_tree = st.get("git_model") == worktrees.WORKTREE
+    into = st.get("pr_into") if in_tree else st["feature_branch"]
     title = "%s: %s (%s)" % (feature.epic or "%03d" % feature.number, feature_title(feature), name)
     tasks = st["tasks"]
-    lines = ["# %s" % title, "",
-             plain.summary_block([
-                 ("What", "%d task%s of %s, in %s." % (len(done), "" if len(done) == 1 else "s", feature_title(feature), name)),
-                 ("Tasks", ", ".join(done)),
-                 ("Review", "%d fixed, %d parked for the lead, %d left for a person" % (
-                     sum(tasks[x]["fixed"] for x in done), sum(len(tasks[x]["parked"]) for x in done),
-                     sum(len(tasks[x]["left"]) for x in done))),
-                 ("Into", "`%s`, never the base branch" % st["feature_branch"])]),
-             "Built by /chopchop:auto from the task files, one commit per task. Each task passed its checks and a "
-             "review before its commit.", ""]
+    summary = plain.summary_block([
+        ("What", "%d task%s of %s, in %s." % (len(done), "" if len(done) == 1 else "s", feature_title(feature), name)),
+        ("Tasks", ", ".join(done)),
+        ("Review", "%d fixed, %d parked for the lead, %d left for a person" % (
+            sum(tasks[x]["fixed"] for x in done), sum(len(tasks[x]["parked"]) for x in done),
+            sum(len(tasks[x]["left"]) for x in done))),
+        ("Into", "`%s`. Only a person merges it." % into if in_tree else "`%s`, never the base branch" % into)])
+    if in_tree:
+        intro = ("Built by chopchop from the task files, one commit per task, on the feature branch `%s`. Each task "
+                 "passed its checks and a review before its commit." % st["feature_branch"])
+    else:
+        intro = ("Built by /chopchop:auto from the task files, one commit per task. Each task passed its checks and a "
+                 "review before its commit.")
+    sections = []  # (heading, lines), in the order of the default text
     notes = review_notes(run, name)
     if notes:
-        lines += ["## Design and spec", ""] + ["- %s" % n for n in notes] + [""]
-    lines += ["## Tasks", ""]
+        sections.append(("## Design and spec", ["- %s" % n for n in notes]))
+    links = pr_links(run, name) if in_tree else None
+    if links:
+        sections.append(("## Other PRs of this feature", links))
+    task_lines = []
     for tid in done:
         t = tasks[tid]
-        lines.append("- **%s** %s · `%s` · review: %d fixed, %d parked" % (tid, t["title"], t["commit"], t["fixed"],
-                                                                           len(t["parked"])))
+        task_lines.append("- **%s** %s · `%s` · review: %d fixed, %d parked" % (tid, t["title"], t["commit"], t["fixed"],
+                                                                                len(t["parked"])))
         if t.get("note"):
-            lines.append("  %s" % t["note"])
+            task_lines.append("  %s" % t["note"])
+    sections.append(("## Tasks", task_lines))
     from_list = list_notes(feature)
     if from_list:
-        lines += ["", "## Review notes from the feature list", "",
-                  "The agent review of the feature list left these open. They did not block the build."] + [""] + from_list
+        sections.append(("## Review notes from the feature list",
+                         ["The agent review of the feature list left these open. They did not block the build.", ""]
+                         + from_list))
+    proof_text, should = extra_parts(run, done)
+    if should:
+        sections.append(("## Notes from the review rules", ["Rules marked `should`. They did not block a commit.", ""]
+                         + ["- %s" % n.lstrip("- ") for n in should]))
     parked = [(tid, p) for tid in done for p in tasks[tid]["parked"]]
     if parked:
-        lines += ["", "## Review ideas not done (the spec decides)", "",
-                  "These would change the direction, so they were not applied. Raise them with the lead.", ""]
-        lines += ["- %s · %s" % (tid, review.one_line(p)) for tid, p in parked]
+        sections.append(("## Review ideas not done (the spec decides)",
+                         ["These would change the direction, so they were not applied. Raise them with the lead.", ""]
+                         + ["- %s · %s" % (tid, review.one_line(p)) for tid, p in parked]))
     left = [(tid, x) for tid in done for x in tasks[tid]["left"]]
     if left:
-        lines += ["", "## Left for a person", "", "Found in the last review round, with no rounds left.", ""]
-        lines += ["- %s · %s" % (tid, x) for tid, x in left]
+        sections.append(("## Left for a person", ["Found in the last review round, with no rounds left.", ""]
+                         + ["- %s · %s" % (tid, x) for tid, x in left]))
     log = tasklib.read_changelog(feature.path / tasklib.TASKS_DIR / tasklib.CHANGELOG_FILE)
     changed = [c for c in log if c["task"] in done]
     if changed:
-        lines += ["", "## Changes from the plan", ""]
-        lines += ["- %s (%s): %s" % (c["id"], c["task"], " / ".join(l for l in c["text"].splitlines() if l.strip()))
-                  for c in changed]
+        sections.append(("## Changes from the plan",
+                         ["- %s (%s): %s" % (c["id"], c["task"], " / ".join(l for l in c["text"].splitlines() if l.strip()))
+                          for c in changed]))
     steps = []
     for tid in done:
-        for s in (read_verify(feature, tid) or {}).get("steps", []):
-            if s.get("ok") and "`%s`" % s["command"] not in steps:
-                steps.append("`%s`" % s["command"])
-    if steps:
-        lines += ["", "## How it was tested", ""] + ["- %s passed" % s for s in steps]
+        for step in (read_verify(feature, tid) or {}).get("steps", []):
+            if step.get("ok") and "`%s`" % step["command"] not in steps:
+                steps.append("`%s`" % step["command"])
+    testing = ["- %s passed" % x for x in steps]
+    if testing:
+        sections.append(("## How it was tested", testing))
+    if proof_text:
+        sections.append(("## Proof", [l for l in proof_text.splitlines() if not re.match(r"^#{1,6} +Proof\s*$", l)]))
     other = [(x, t) for x, t in tasks.items() if t["repo"] == name and t["state"] in ("stopped", "skipped")]
     if other:
-        lines += ["", "## Not in this PR", ""] + ["- %s %s: %s" % (x, t["state"], t.get("why")) for x, t in other]
-    return title, "\n".join(lines) + "\n"
+        sections.append(("## Not in this PR", ["- %s %s: %s" % (x, t["state"], t.get("why")) for x, t in other]))
+
+    template = gitops.pr_template(Path(st["repos"][name]["path"]))
+    if template:
+        points = [l for l in summary.strip().splitlines() if not l.startswith("#")]  # no heading in a heading
+        parts = {"summary": [l for l in points if l.strip()] + ["", intro], "links": links or [], "testing": testing}
+        placed = {TEMPLATE_HEADS["links"], TEMPLATE_HEADS["testing"]}
+        body = fill_template(template.read_text(encoding="utf-8"), parts, [x for x in sections if x[0] not in placed])
+        return title, "# %s\n\n%s" % (title, body)
+    lines = ["# %s" % title, "", summary, intro, ""]
+    for heading, body in sections:
+        lines += [heading, ""] + body + [""]
+    return title, "\n".join(lines).rstrip("\n") + "\n"
+
+
+def write_pr_file(run, name, done):
+    """work/auto/pr-<repo>.md (the title on the first line) and pr-<repo>.body.md (the text only, for gh)."""
+    title, body = pr_text(run, name, done)
+    pr_file = run.work / RUN_DIR / ("pr-%s.md" % name)
+    pr_file.parent.mkdir(parents=True, exist_ok=True)
+    pr_file.write_text(body, encoding="utf-8")
+    body_file = pr_file.with_name("pr-%s.body.md" % name)
+    body_file.write_text(body.split("\n", 1)[1].lstrip("\n") if body.startswith("# ") else body, encoding="utf-8")
+    return title, pr_file, body_file
+
+
+def record_pr(run, ws, name, url):
+    """Keep a repo's PR in the run, and move its committed tasks to in-review."""
+    st = run.state
+    st["repos"][name]["pr"] = url
+    done = [x for x in st["queue"] if st["tasks"][x]["repo"] == name and st["tasks"][x]["state"] == "committed"]
+    for tid in done:
+        chopchop_code.set_status(ws, run.cfg, run.feature, tid, status="in-review", pr=url)
+    run.save()
+    events.log(run.feature, "pr", "PR recorded for %s: %s (%s in review)." % (name, url, ", ".join(done) or "no task"),
+               repo=name)
+    return done
 
 
 def cmd_finish(args, ws):
@@ -1172,6 +1421,8 @@ def cmd_finish(args, ws):
     if waiting:
         run.save()
         raise UsageError("%s can still be built. Run --next, or --stop %s --why \"...\" to leave it out." % (waiting, waiting))
+    if st.get("git_model") == worktrees.WORKTREE:
+        return finish_worktrees(args, ws, run)
     rows, lines = [], []
     for name, r in st["repos"].items():
         done = [x for x in st["queue"] if st["tasks"][x]["repo"] == name and st["tasks"][x]["state"] == "committed"]
@@ -1182,10 +1433,7 @@ def cmd_finish(args, ws):
         elif not done:
             row["result"] = "nothing committed"
         else:
-            title, body = pr_text(run, name, done)
-            pr_file = run.work / RUN_DIR / ("pr-%s.md" % name)
-            pr_file.parent.mkdir(parents=True, exist_ok=True)
-            pr_file.write_text(body, encoding="utf-8")
+            title, pr_file, _ = write_pr_file(run, name, done)
             row.update(title=title, pr_file=str(pr_file))
             if not r["online"]:
                 row["result"] = "not pushed: no origin remote"
@@ -1218,20 +1466,81 @@ def cmd_finish(args, ws):
     return 0
 
 
+def finish_worktrees(args, ws, run):
+    """The worktree model: bring in what others pushed, push the feature branch, and open one PR
+    per repo into pr_into (a draft when open_as is draft). Then link the PRs to each other."""
+    st = run.state
+    mode, into, fb = st["options"]["pr"], st.get("pr_into"), st["feature_branch"]
+    rows, lines = [], []
+    for name in merge_order(run):
+        r = st["repos"][name]
+        path = Path(r["path"])
+        done = [x for x in st["queue"] if st["tasks"][x]["repo"] == name and st["tasks"][x]["state"] == "committed"]
+        row = {"repo": name, "branch": fb, "into": into, "commits": len(done), "worktree": str(path)}
+        rows.append(row)
+        if r.get("paused"):
+            row["result"] = "not pushed: waits for %s (%s)" % (r["paused"]["task"], r["paused"]["why"])
+        elif not done:
+            row["result"] = "nothing committed"
+        elif not r["online"]:
+            title, pr_file, _ = write_pr_file(run, name, done)
+            row.update(title=title, pr_file=str(pr_file), result="not pushed: no origin remote")
+        else:
+            try:
+                synced = worktrees.sync(path, fb)
+            except gitops.GitError as e:
+                synced, row["result"] = None, "not pushed: %s" % e
+            if synced is not None:
+                ok, msg = gitops.push(path, fb)
+                if ok:
+                    r["pushed"] = now()
+                    msg = "pushed" + (", %s first" % synced if synced.startswith("merged") else "")
+                    events.log(run.feature, "push", "%s pushed %s (%d commits)." % (name, fb, len(done)), repo=name)
+                row["result"] = msg
+            title, pr_file, body_file = write_pr_file(run, name, done)
+            row.update(title=title, pr_file=str(pr_file))
+            if r.get("pushed") and not r.get("pr") and mode != "push":
+                res = gitops.open_pr(path, fb, into, title, body_file, draft=mode == "draft")
+                row["pr"] = res
+                if res["url"]:
+                    record_pr(run, ws, name, res["url"])
+                    row["result"] += ", PR %s: %s" % (res["message"], res["url"])
+                else:
+                    row["result"] += ". PR not opened: %s" % res["message"]
+            elif r.get("pr"):
+                row["result"] += ", PR %s" % r["pr"]
+        lines.append("%-14s %s · %s (%d commits)%s" % (name, row["result"], fb, len(done),
+                                                       " · PR text: %s" % row["pr_file"] if row.get("pr_file") else ""))
+    opened = [n for n in merge_order(run) if st["repos"][n].get("pr")]
+    if len(opened) > 1:  # now that every PR has a link, each one lists the others in merge order
+        for name in opened:
+            done = [x for x in st["queue"] if st["tasks"][x]["repo"] == name and st["tasks"][x]["state"] == "committed"]
+            _, _, body_file = write_pr_file(run, name, done)
+            ok, msg = gitops.edit_pr_body(Path(st["repos"][name]["path"]), st["repos"][name]["pr"], body_file)
+            if not ok:
+                lines.append("Links:    %s: %s" % (name, msg))
+        lines.append("Order:    merge %s" % " -> ".join(opened))
+    if all(not r.get("paused") for r in st["repos"].values()):
+        st["finished"] = now()
+    run.save()
+    manual = [x for x in rows if x.get("pr") and not x["pr"]["url"]]
+    if mode == "push" and any(r.get("pushed") for r in st["repos"].values()):
+        lines.append("PRs:      the user opens them (auto.pr is push): from %s into %s, with the PR files." % (fb, into))
+    elif manual:
+        lines.append("PRs:      open a %sPR from %s into %s for %s, with the title and text from its PR file. Then "
+                     "--pr <repo> <url>." % ("draft " if mode == "draft" else "", fb, into,
+                                              ", ".join(x["repo"] for x in manual)))
+    lines.append("Next:     %s" % next_step(run))
+    emit(args, {"repos": rows, "pr_mode": mode, "into": into}, lines)
+    return 0
+
+
 def cmd_pr(args, ws):
     run = open_run(ws, args)
     name, url = args.pr
-    r = run.state["repos"].get(name)
-    if r is None:
+    if run.state["repos"].get(name) is None:
         raise UsageError("%s is not in this run. Repos: %s" % (name, ", ".join(run.state["repos"])))
-    r["pr"] = url
-    done = [x for x in run.state["queue"] if run.state["tasks"][x]["repo"] == name
-            and run.state["tasks"][x]["state"] == "committed"]
-    for tid in done:
-        chopchop_code.set_status(ws, run.cfg, run.feature, tid, status="in-review", pr=url)
-    run.save()
-    events.log(run.feature, "pr", "PR recorded for %s: %s (%s in review)." % (name, url, ", ".join(done) or "no task"),
-               repo=name)
+    done = record_pr(run, ws, name, url)
     emit(args, {"repo": name, "pr": url, "tasks": done},
          ["PR:       %s · %s" % (name, url), "Review:   %s now in review" % (", ".join(done) or "no task"),
           "Next:     %s" % next_step(run)])

@@ -30,7 +30,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from chopchoplib import board, cite, events, features, gitops, plain, specdata, stage, tasks  # noqa: E402
+from chopchoplib import board, cite, events, features, gitops, plain, specdata, stage, tasks, worktrees  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, exclude_workspace, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
@@ -447,21 +448,35 @@ def cmd_check(args, ws):
     return 0 if not errors else 1
 
 
+def branch_config(ws):
+    """(Config or None, {repo: Path}, repos listed). None when there is no chopchop.yaml yet."""
+    if not (Path(ws) / "chopchop.yaml").is_file():
+        repos, configured = repos_of({}, ws)
+        return None, {n: repo_dir(ws, p) for n, p in repos.items()}, configured
+    conf = configlib.load(ws)
+    return conf, {n: r.path for n, r in conf.repos().items()}, conf.repos_listed()
+
+
 def cmd_branch(args, ws):
+    """The feature branch, the same name in every repo of the feature.
+
+    New features (git model "worktree"): the branch is cut from the base branch and checked out in
+    a worktree per repo under _chopchop/.worktrees/. It is pushed when the PR opens. No build or
+    task branches. Older features ("build"): the branch is cut and pushed, as before."""
     cfg = load_cfg(ws)
+    conf, repos, configured = branch_config(ws)
     feature = features.resolve(ws, args.branch)
     plan_meta, _ = read_plan(feature, cfg)
-    base = args.base or plan_meta.get("base_branch") or cfg.get("base_branch")
+    base = args.base or plan_meta.get("base_branch") or (conf.base_branch() if conf else None)
     if not base:
         raise UsageError("Base branch is not set. Ask the user which branch they work from (for example "
                          "dev), then run --base <branch>.")
-    patterns = cfg.get("branches") if isinstance(cfg.get("branches"), dict) else None
+    patterns = conf.branches() if conf else None
     current = plan_meta.get("feature_branch")
     name = args.branch_name or current or tasks.feature_branch_name(feature, patterns)
     if current and args.branch_name and args.branch_name != current:
         raise UsageError("This feature already uses %s. chopchop does not rename it." % current)
 
-    repos, configured = repos_of(cfg, ws)
     found = tasks.load_tasks(tasks_dir(feature))
     used = sorted({str(t.get("repo")) for t in found if t.get("repo")}) or sorted(repos)
     unknown = [r for r in used if r not in repos]
@@ -477,11 +492,15 @@ def cmd_branch(args, ws):
         if repo not in used or not branch:
             raise UsageError("--from names %s, which is not one of this feature's repos: %s" % (repo, ", ".join(used)))
         starts[repo] = branch
+    model = worktrees.model(feature, repo_paths={r: repos[r] for r in used},
+                            build_branch=tasks.build_branch_name(feature, patterns))
 
     results = []
     for r in used:
-        path = repo_dir(ws, repos[r])
-        if args.create:
+        path = repos[r]
+        if model == worktrees.WORKTREE:
+            res = branch_worktree(ws, feature, r, path, name, base, starts.get(r), args.create)
+        elif args.create:
             res = gitops.create_branch(path, name, base, push=not args.no_push, start=starts.get(r))
         else:
             exists = gitops.is_repo(path) and (gitops.local_branch_exists(path, name) or
@@ -497,7 +516,9 @@ def cmd_branch(args, ws):
     if args.create and any(r["status"] in ("created", "exists") for r in results):
         plan_meta["base_branch"] = base
         plan_meta["feature_branch"] = name
-        cut = {r["repo"]: starts[r["repo"]] for r in results if r["status"] == "created" and r["repo"] in starts}
+        plan_meta["git_model"] = model
+        cut = {r["repo"]: starts[r["repo"]] for r in results
+               if r["status"] == "created" and r["repo"] in starts and r.get("branch_made", True)}
         if cut:  # only a branch that was really cut from the start branch is stacked on it
             plan_meta["stacked_on"] = dict(plan_meta.get("stacked_on") or {}, **cut)  # base_branch stays base
         plan_meta["branch_repos"] = sorted(set(plan_meta.get("branch_repos") or []) |
@@ -508,22 +529,45 @@ def cmd_branch(args, ws):
         tasks_dir(feature).mkdir(parents=True, exist_ok=True)
         plan_path.write_text(render_front_matter(plan_meta) + body, encoding="utf-8")
         refresh(ws, feature, cfg)
-        made = [r["repo"] for r in results if r["status"] == "created"]
+        made = [r["repo"] for r in results if r["status"] == "created" and r.get("branch_made", True)]
         if made:
             events.log(feature, "tasks", "Feature branch %s created from %s in %s" % (name, base, ", ".join(made)))
 
     data = {"feature": feature.name, "branch": name, "base": base, "created": bool(args.create),
-            "ok": ok, "repos": results, "repos_configured": configured}
+            "ok": ok, "repos": results, "repos_configured": configured, "git_model": model}
     lines = ["Feature:  %s" % feature.name,
              "Branch:   %s (from %s)" % (name, base)]
     for r in results:
         lines.append("Repo:     %-20s %-8s %s" % (r["repo"], r["status"], r["message"]))
+        if r.get("worktree"):
+            lines.append("          worktree %s" % r["worktree"])
     if not args.create:
         lines.append("Next:     ask the user to approve this name, then run --branch %03d --create" % feature.number)
+    elif ok and model == worktrees.WORKTREE:
+        lines.append("Done:     every task of this feature is built on %s, in the worktrees above. Your own "
+                     "checkouts were not touched." % name)
     elif ok:
         lines.append("Done:     every task file now shows how to cut its branch from %s." % name)
     emit(args, data, lines)
     return 0 if ok else 1
+
+
+def branch_worktree(ws, feature, repo, path, name, base, start, create):
+    """One repo of a worktree-model feature: show the plan, or make the branch and the worktree."""
+    where = worktrees.path(ws, feature, repo)
+    if not create:
+        if not gitops.is_repo(path):
+            return {"status": "planned", "message": "%s is not a git repo" % path}
+        there = worktrees.find(ws, feature, repo, path)
+        if there and there.get("registered") and there.get("branch") == name:
+            return {"status": "exists", "message": "already there", "worktree": str(where)}
+        has = gitops.local_branch_exists(path, name) or (gitops.has_remote(path) and gitops.remote_branch_exists(path, name))
+        return {"status": "planned", "worktree": str(where),
+                "message": "the branch is there, a worktree will be made" if has else
+                "will be cut from %s%s, in a worktree" % ("origin/" if gitops.has_remote(path) else "", start or base)}
+    res = worktrees.make(ws, feature, repo, path, name, base, start=start)
+    res["worktree"] = res.pop("path")
+    return res
 
 
 def cmd_status(args, ws):
