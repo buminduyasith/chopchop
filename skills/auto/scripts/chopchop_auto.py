@@ -10,6 +10,7 @@ Usage
   chopchop_auto.py --commit T02 [--message M] [--outside a,b]   commit the task on the build branch
   chopchop_auto.py --stop T02 --why "..."       stop a task: its repo waits for a person, the others go on
   chopchop_auto.py --retry T02 [--why "..."]    a person decided: start a stopped task again
+  chopchop_auto.py --close failed --why "..."   end the run as failed: every open task is skipped
   chopchop_auto.py --finish                     push each build branch and write its PR text
   chopchop_auto.py --pr REPO URL                record a repo's PR: its tasks go to in-review
   chopchop_auto.py --status                     where the run is, and the next step
@@ -17,7 +18,7 @@ Usage
 One build branch per repo, cut from the feature branch, one commit per task. One PR per repo
 into the feature branch, never into the base branch. The run lives in work/auto.json, so a new
 chat carries on with --status. --step pauses after each task, --wave (or auto.pause: wave in
-chopchop.yaml) after each wave. Options: --feature REF, --json, --workspace PATH.
+chopchop.yaml) after each wave. --no-pause turns both off. Options: --feature REF, --json, --workspace PATH.
 
 Needs the code and tasks skills next to this one. Standard library only. Python 3.8+.
 """
@@ -40,7 +41,7 @@ sys.path.insert(0, str(CODE_SCRIPTS))
 import chopchop_code  # noqa: E402  (puts the tasks scripts on the path)
 import chopchop_tasks  # noqa: E402
 from codelib import profile  # noqa: E402
-from chopchoplib import designdoc, events, features, gitops, plain, review  # noqa: E402
+from chopchoplib import designdoc, events, features, gitops, plain, review, stage  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -310,7 +311,8 @@ def make_plan(ws, cfg, feature, args):
         if missing:
             blockers.append("Style file %s (repos.%s.style) is not there. Fix the path." % (", ".join(missing), name))
     s = settings(cfg)
-    pause = "step" if args.step else "wave" if (args.wave or s["pause"] == "wave") else None
+    pause = (None if args.no_pause else "step" if args.step else
+             "wave" if (args.wave or s["pause"] == "wave") else None)
     return {"feature": feature.name, "queue": queue, "left_out": left_out, "repos": repos, "titles":
             {tid: by_id[tid].get("title") for tid in queue}, "task_repo": {tid: by_id[tid].get("repo") for tid in queue},
             "waves": {tid: by_id[tid].get("wave") for tid in queue},
@@ -411,7 +413,7 @@ def cmd_start(args, ws):
                   for n, r in plan["repos"].items()},
         "queue": plan["queue"], "current": None,
         "tasks": {tid: {"title": plan["titles"][tid], "repo": plan["task_repo"][tid], "wave": plan["waves"][tid],
-                        "state": "queued", "round": 0, "asked": [], "asked_total": 0, "parked": [], "left": [],
+                        "state": "queued", "round": 0, "asked": [], "asked_total": 0, "asked_all": [], "parked": [], "left": [],
                         "fixed": 0} for tid in plan["queue"]},
         "left_out": plan["left_out"],
     }
@@ -637,7 +639,16 @@ def ask_fix(run, tid, t, fixes, name, note=None):
     write_fix(fix_file, tid, t["round"], fixes, t["parked"], run.verify_cmd(tid), note)
     t.update(state="fixing", since=now(), fix=str(fix_file), asked=[review.one_line(f) for f in fixes])
     t["asked_total"] += len(fixes)
+    t.setdefault("asked_all", []).extend(t["asked"])
     return fix_file
+
+
+def fixed_count(t):
+    """Fix items the builder was asked for in any round, less the ones the last review found again.
+    A fix round followed by a passing review counts, and so does a fix in the last allowed round."""
+    if "asked_all" not in t:  # a run saved before this key: the old count
+        return max(0, t["asked_total"] - len(t["left"]))
+    return len([x for x in set(t["asked_all"]) if x not in t["left"]])
 
 
 def cmd_sort(args, ws):
@@ -738,7 +749,7 @@ def cmd_commit(args, ws):
         return 1
     sha = git(path, "rev-parse", "--short", "HEAD")[1]
     t.update(state="committed", commit=sha, subject=subject, note=str(report.get("notes") or "").strip(),
-             tests=report.get("tests") or [], ended=now(), fixed=max(0, t["asked_total"] - len(t["left"])))
+             tests=report.get("tests") or [], ended=now(), fixed=fixed_count(t))
     run.state["current"] = None
     if (r.get("paused") or {}).get("task") == tid:
         r["paused"] = None  # the task this repo waited for is in: the repo goes on, and --finish pushes it
@@ -810,6 +821,30 @@ def cmd_stop(args, ws):
                                                         "Next:     %s" % next_step(run)])
         return 0
     return stop(run, tid, args.why.strip(), args)
+
+
+def cmd_close(args, ws):
+    run = open_run(ws, args)
+    if args.close != "failed":
+        raise UsageError("Only --close failed is known.")
+    why = (args.why or "").strip()
+    if not why:
+        raise UsageError('--close needs --why "the reason".')
+    st = run.state
+    if st.get("closed"):
+        emit(args, st, ["Closed:   already, as %s" % st["closed"], "Next:     nothing. The run is closed."])
+        return 0
+    left = [tid for tid in st["queue"] if st["tasks"][tid]["state"] not in ("committed", "skipped")]
+    for tid in left:
+        skip(st["tasks"][tid], why)
+    for r in st["repos"].values():
+        r["paused"] = None
+    st.update(current=None, finished=now(), closed="failed", why=why)
+    run.save()
+    events.log(run.feature, "stop", "Run closed as failed: %s" % why)
+    emit(args, st, ["Closed:   %s as failed: %s" % (run.feature.name, why), "Skipped:  %s" % (", ".join(left) or "none"),
+                    "Next:     nothing. The run is closed."])
+    return 0
 
 
 def revive(st, tid):
@@ -922,6 +957,55 @@ def feature_title(feature):
     return feature.meta.get("title") or feature.slug.replace("-", " ")
 
 
+def earlier_pr(ws, name, branch):
+    """The PR of the earlier feature whose build branch in repo `name` is `branch`, or None."""
+    for f in features.all_features(ws):
+        file = f.path / "work" / STATE_FILE
+        if not file.is_file():
+            continue
+        try:
+            r = (json.loads(file.read_text(encoding="utf-8")).get("repos") or {}).get(name) or {}
+        except ValueError:
+            continue
+        if r.get("build_branch") == branch and r.get("pr"):
+            return r["pr"]
+    return None
+
+
+def review_notes(run, name):
+    """Lines for the PR: an agent, not a person, checked the design and spec; and which PR to merge first."""
+    f = run.feature
+    dpath, spath = f.path / "design" / "design.md", f.path / "spec" / "spec.md"
+    d, s = features.read_front_matter(dpath), features.read_front_matter(spath)
+    out = []
+    # both must carry a fresh agent mark (stage.reviewed checks the words hash); a person's approval on both wins
+    if stage.reviewed(d, dpath) and stage.reviewed(s, spath) and not (d.get("approved_by") and s.get("approved_by")):
+        out.append("Design and spec reviewed by an agent, not a person.")
+    branch = (features.read_front_matter(f.path / "tasks" / "plan.md").get("stacked_on") or {}).get(name)
+    if branch:
+        url = earlier_pr(run.ws, name, branch)
+        out.append("Merge after %s: this branch starts from %s, the earlier feature's build branch. The earlier PR must "
+                   "merge first. This PR's diff is only this feature." % (url or "the PR of " + branch, branch))
+    return out
+
+
+NOTES_LIMIT = 15
+
+
+def list_notes(feature):
+    """The review notes a feature list left open (work/list-review/open-notes.md), as bullet lines. At most
+    NOTES_LIMIT, then a line saying how many more are in the file."""
+    path = feature.path / "work" / "list-review" / "open-notes.md"
+    try:
+        found = [x.strip() for x in path.read_text(encoding="utf-8").splitlines() if x.strip().startswith("- [")]
+    except OSError:
+        return []
+    out = found[:NOTES_LIMIT]
+    if len(found) > NOTES_LIMIT:
+        out.append("- and %d more in work/list-review/open-notes.md" % (len(found) - NOTES_LIMIT))
+    return out
+
+
 def pr_text(run, name, done):
     st, feature = run.state, run.feature
     title = "%s: %s (%s)" % (feature.epic or "%03d" % feature.number, feature_title(feature), name)
@@ -935,13 +1019,21 @@ def pr_text(run, name, done):
                      sum(len(tasks[x]["left"]) for x in done))),
                  ("Into", "`%s`, never the base branch" % st["feature_branch"])]),
              "Built by /chopchop:auto from the task files, one commit per task. Each task passed its checks and a "
-             "review before its commit.", "", "## Tasks", ""]
+             "review before its commit.", ""]
+    notes = review_notes(run, name)
+    if notes:
+        lines += ["## Design and spec", ""] + ["- %s" % n for n in notes] + [""]
+    lines += ["## Tasks", ""]
     for tid in done:
         t = tasks[tid]
         lines.append("- **%s** %s · `%s` · review: %d fixed, %d parked" % (tid, t["title"], t["commit"], t["fixed"],
                                                                            len(t["parked"])))
         if t.get("note"):
             lines.append("  %s" % t["note"])
+    from_list = list_notes(feature)
+    if from_list:
+        lines += ["", "## Review notes from the feature list", "",
+                  "The agent review of the feature list left these open. They did not block the build."] + [""] + from_list
     parked = [(tid, p) for tid in done for p in tasks[tid]["parked"]]
     if parked:
         lines += ["", "## Review ideas not done (the spec decides)", "",
@@ -1115,7 +1207,7 @@ def cmd_status(args, ws):
 # --------------------------------------------------------------------------- main
 
 
-ACTIONS = ["plan", "start", "next", "review", "sort", "commit", "stop", "retry", "finish", "pr", "status"]
+ACTIONS = ["plan", "start", "next", "review", "sort", "commit", "stop", "retry", "finish", "pr", "status", "close"]
 
 
 def build_parser():
@@ -1132,13 +1224,17 @@ def build_parser():
     p.add_argument("--finish", action="store_true", help="push the build branches and write the PR texts")
     p.add_argument("--pr", nargs=2, metavar=("REPO", "URL"), help="record a repo's PR")
     p.add_argument("--status", action="store_true", help="where the run is, and the next step")
+    p.add_argument("--close", metavar="RESULT", help="end the run: failed (with --why and --feature)")
     p.add_argument("--max", type=int, metavar="N", help="with --plan or --start: at most N tasks")
     p.add_argument("--only", metavar="IDS", help="with --plan or --start: only these tasks, e.g. T01,T02")
     p.add_argument("--repo", metavar="NAME", help="with --plan or --start: only this repo's tasks")
     p.add_argument("--step", action="store_true", help="with --start: pause after each task")
     p.add_argument("--wave", action="store_true", help="with --start: pause after each wave")
+    p.add_argument("--no-pause", dest="no_pause", action="store_true",
+                   help="with --plan or --start: no pause, even when chopchop.yaml says auto.pause: wave")
     p.add_argument("--new", action="store_true", help="with --start: drop an open run and start again")
-    p.add_argument("--why", help="with --stop: the reason. With --retry: what the person decided")
+    p.add_argument("--why", help="with --stop: the reason. With --retry: what the person decided. "
+                                 "With --close: why the feature failed")
     p.add_argument("--message", help="with --commit: the commit subject")
     p.add_argument("--outside", metavar="FILES", help="with --commit: files outside the task that it may commit")
     p.add_argument("--feature", metavar="REF", help="feature number, epic key or name")

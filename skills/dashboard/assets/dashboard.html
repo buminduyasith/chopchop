@@ -803,6 +803,10 @@ const DOC_MISSING = {
   design: "The design is not written yet. It comes after the brief is approved.",
   spec: "The spec is not written yet. It comes after the lead approves the design."
 };
+// What an empty document tab says. A feature made by a list has no lead: the list's writer writes the design and the spec.
+const LIST_MISSING = { design: "The design is not written yet. The list's writer writes it.",
+                       spec: "The spec is not written yet. The list's writer writes it, after the design." };
+function docMissing(f, id) { return f.list && LIST_MISSING[id] ? LIST_MISSING[id] : DOC_MISSING[id]; }
 const COLS = [["todo", "Todo"], ["building", "Building"], ["committed", "Committed"], ["review", "In review"], ["done", "Done"]];
 const VERDICT = { real: "Real problem", "false-positive": "Reviewer is mistaken", negotiable: "Fair, but not for this PR",
                   question: "Question", praise: "Praise", outdated: "Outdated" };
@@ -820,7 +824,7 @@ const PR_REVIEW = { approved: ["Approved", "t-done"], "changes-requested": ["Cha
                     commented: ["Commented", ""], none: ["No review yet", ""] };
 
 const S = {
-  route: { view: "home" }, home: null, homeErr: null, feature: {}, featErr: {}, docs: {}, docNodes: {}, pr: {}, prErr: {},
+  route: { view: "home" }, home: null, homeErr: null, feature: {}, featErr: {}, docs: {}, docNodes: {}, pr: {}, prErr: {}, lists: null, listsErr: null, list: {}, listErr: {},
   system: null, filters: { q: "", step: "", who: "" }, taskFilter: {}, reviewFilter: {}, changesUI: {}, cmOpen: {}, source: {},
   positions: {}, entry: null, entries: 0, lastHash: null, lastSig: null, seq: 0, mermaid: null, mmd: 0, dropped: false,
   notes: {}, notesBusy: {}, pick: null
@@ -969,6 +973,8 @@ async function loadDoc(n, path) {
 async function loadHome() {
   try { S.home = await api("/api/features"); S.homeErr = null; }
   catch (e) { S.homeErr = e.message; }
+  try { S.lists = (await api("/api/lists")).lists || []; S.listsErr = null; }
+  catch (e) { S.listsErr = e.message; }
   chrome();
 }
 async function load() {
@@ -992,6 +998,10 @@ async function load() {
   } else if (r.view === "pr") {
     try { S.pr[r.slug] = await api("/api/pr/" + encodeURIComponent(r.slug)); delete S.prErr[r.slug]; }
     catch (e) { S.prErr[r.slug] = e.message; }
+  } else if (r.view === "list") {
+    try { S.list[r.n] = await api("/api/list/" + r.n); delete S.listErr[r.n]; }
+    catch (e) { S.listErr[r.n] = e.message; }
+    await loadHome();   // the item rows link to features, so the home rows are read too
   } else if (r.view === "system") {
     try { S.system = await api("/api/system"); }
     catch (e) { S.system = e.status === 404 ? { missing: true, error: e.message } : { error: e.message }; }
@@ -1020,6 +1030,7 @@ function parseRoute() {
     return r;
   }
   if (seg[0] === "pr" && seg[1] && seg.length === 2) return { view: "pr", slug: seg[1] };
+  if (seg[0] === "l" && /^\d{1,9}$/.test(seg[1] || "") && seg.length === 2) return { view: "list", n: parseInt(seg[1], 10) };
   if (seg[0] === "system" && seg.length === 1) return { view: "system" };
   return { view: "lost" };
 }
@@ -1142,9 +1153,10 @@ function featSig(r) {
 }
 function signature(r) {
   let part;
-  if (r.view === "home") part = [S.home && [S.home.features, S.home.prs, S.home.workspace, S.home.system], S.homeErr, S.filters];
+  if (r.view === "home") part = [S.home && [S.home.features, S.home.prs, S.home.workspace, S.home.system], S.homeErr, S.filters, S.lists];
   else if (r.view === "feature") part = featSig(r);
   else if (r.view === "pr") part = [S.pr[r.slug], S.prErr[r.slug], S.reviewFilter["pr:" + r.slug]];
+  else if (r.view === "list") part = [S.list[r.n], S.listErr[r.n]];
   else if (r.view === "system") part = [S.system, S.source];
   return JSON.stringify([r.view, part]);
 }
@@ -1161,6 +1173,7 @@ function render(opts) {
   if (r.view === "home") title = viewHome(page);
   else if (r.view === "feature") title = viewFeature(page, r);
   else if (r.view === "pr") title = viewPr(page, r);
+  else if (r.view === "list") title = viewList(page, r);
   else if (r.view === "system") title = viewSystem(page);
   else title = viewLost(page);
   view.className = r.view === "feature" && r.tab === "compare" && S.feature[r.n] ? "reading" : "";
@@ -1181,10 +1194,16 @@ function render(opts) {
   colourCode(view).then(markAfterRender);   // colouring swaps the code's text nodes, so mark again after it
 }
 function redraw() { render({ force: true }); }
+function whereText(w) {
+  // "project · team", but the team only when it is not the same name as the project (init often sets it to the folder name)
+  if (!w) return "";
+  const project = String(w.project || ""), team = String(w.team || "");
+  return team && team.toLowerCase() !== project.toLowerCase() ? project + " · " + team : project;
+}
 function chrome() {
   const r = S.route, home = S.home;
   const where = document.getElementById("where");
-  where.textContent = home && home.workspace ? home.workspace.project + (home.workspace.team ? " · " + home.workspace.team : "") : "";
+  where.textContent = whereText(home && home.workspace);
   where.title = home && home.workspace ? home.workspace.path : "";
   document.getElementById("nav-system").hidden = !(home && home.system) && r.view !== "system";
   const cur = function (id, on) { const n = document.getElementById(id); if (on) n.setAttribute("aria-current", "page"); else n.removeAttribute("aria-current"); };
@@ -1204,9 +1223,13 @@ function viewLost(root) {
 
 // ------------------------------------------------------------------ home
 
+// A feature made by a list can have every task built and still be no more than pushed: "Done" needs a person or merged PRs.
+function reallyDone(f) { return f.stage === "done" && (!f.list || f.list.step === "done"); }
+function builtOnly(f) { return f.stage === "done" && f.list && f.list.step !== "done"; }
 function waitInfo(f) {
   if (f.error) return { cls: "stop", label: "Cannot be read" };
-  if (f.stage === "done") return { cls: "done", label: "Done" };
+  if (builtOnly(f)) return { cls: f.list.step === "pr" ? "run" : "todo", label: f.list.text };
+  if (reallyDone(f)) return { cls: "done", label: "Done" };
   const w = f.waiting_on;
   if (!w) return { cls: "todo", label: "Nothing is waiting" };
   if (w === "chopchop") {
@@ -1230,7 +1253,7 @@ function stepLine(f) {
     line.append(el("i", { class: s.state }));
     if (s.state === "now" || s.state === "waiting") at = i + 1;
   });
-  const done = f.stage === "done";
+  const done = reallyDone(f);
   const text = done ? "All 8 steps done" : (at ? "Step " + at + " of " + steps.length + ": " + f.label : (f.label || ""));
   line.setAttribute("aria-label", text);
   return [line, el("div", { class: "scap" }, el("span", null, text))];
@@ -1266,16 +1289,16 @@ function featureCard(f) {
   card.append(el("div", { class: "ft2" }, el("span", { class: "chipid" }, pad3(f.number)),
                  el("a", { class: "fttl", href: fhash(f.number) }, f.title || f.folder), f.key ? el("span", { class: "meta" }, f.key) : null));
   if (f.error) { card.append(el("p", { class: "meta mono" }, f.error)); return card; }
-  const pillInfo = f.stage === "done" ? ["ok", "Done"] : WHO_PILL[f.waiting_on];
-  if (pillInfo) card.append(el("span", { class: "pill " + pillInfo[0] }, ico(f.stage === "done" ? "check" : (f.waiting_on === "you" ? "hand" : "clock")), pillInfo[1]));
+  const pillInfo = builtOnly(f) ? ["accent", f.list.text] : (f.stage === "done" ? ["ok", "Done"] : WHO_PILL[f.waiting_on]);
+  if (pillInfo) card.append(el("span", { class: "pill " + pillInfo[0] }, ico(reallyDone(f) ? "check" : (f.waiting_on === "you" ? "hand" : "clock")), pillInfo[1]));
   card.append(el("p", { class: "fstatus" }, statusSentence(f)));
   const steps = f.steps || [];
   if (steps.length) {
     const at = steps.findIndex(function (st) { return st.state === "now" || st.state === "waiting"; });
-    const mini = el("div", { class: "minibars", role: "img", "aria-label": f.stage === "done" ? "All steps done" : "Step " + (at + 1) + " of " + steps.length });
+    const mini = el("div", { class: "minibars", role: "img", "aria-label": reallyDone(f) ? "All steps done" : "Step " + (at + 1) + " of " + steps.length });
     steps.forEach(function (st) { mini.append(el("span", { class: "b-" + ({ done: "done", waiting: "wait", now: "now", skipped: "skip" }[st.state] || "next") })); });
     card.append(el("div", { class: "fprog" }, mini,
-                   el("span", { class: "meta" }, f.stage === "done" ? "All " + steps.length + " steps done" : "Step " + (at + 1) + " of " + steps.length + " · " + (steps[at] || {}).label)));
+                   el("span", { class: "meta" }, reallyDone(f) ? "All " + steps.length + " steps done" : "Step " + (at + 1) + " of " + steps.length + " · " + (steps[at] || {}).label)));
   }
   const tb = tasksBuilt(f);
   if (tb.total) card.append(el("p", { class: "meta" }, tb.built + " of " + tb.total + " tasks built" + (tb.done === tb.total ? " · all merged" : "")));
@@ -1300,6 +1323,29 @@ function prCard(p) {
   card.append(foot);
   return card;
 }
+const LIST_STATUS = { draft: "Draft", approved: "Approved", running: "Running", stopped: "Stopped", done: "Done", built: "Built and pushed", pr: "PR open" };
+function listCard(l) {
+  const c = l.counts || {};
+  const card = el("article", { class: "fcard" });
+  card.append(el("div", { class: "ft" }, el("a", { href: "#/l/" + l.number }, l.title || l.folder), el("span", { class: "key" }, pad3(l.number))));
+  if (l.error) {
+    card.append(el("div", null, el("div", { class: "wb" }, mark("stop"), "Cannot be read"), el("p", { class: "wtext" }, l.error)));
+    return card;
+  }
+  const state = LIST_STATUS[l.status] || String(l.status || "");
+  const by = l.approved_by ? "Approved by " + l.approved_by + (l.approved_on ? " on " + l.approved_on : "") : "";
+  const cls = l.status === "done" ? "done" : (l.status === "stopped" ? "stop" : (l.status === "draft" ? "wait" : "run"));
+  card.append(el("div", null, el("div", { class: "wb" }, mark(cls), state), el("p", { class: "wtext" }, by)));
+  const foot = el("div", { class: "foot" });
+  foot.append(el("span", null, l.status === "draft" ? plural(c.items || 0, "feature") : (c.done || 0) + " of " + plural(c.items || 0, "feature") + " done"));
+  if (c.built) foot.append(el("span", null, c.built + " built and pushed"));
+  if (c.pr) foot.append(el("span", null, c.pr + " PR open"));
+  if (c.failed) foot.append(el("span", null, c.failed + " failed"));
+  if (c.blocked) foot.append(el("span", null, c.blocked + " blocked"));
+  if (l.updated) foot.append(el("span", null, "Changed ", when(l.updated)));
+  card.append(foot);
+  return card;
+}
 function matchesHome(f) {
   const q = S.filters.q.trim().toLowerCase();
   if (S.filters.step && f.stage !== S.filters.step) return false;
@@ -1319,7 +1365,12 @@ function homeList() {
     return whoRank(a) - whoRank(b) || String(b.updated || "").localeCompare(String(a.updated || "")) || a.number - b.number;
   });
   const active = S.filters.q || S.filters.step || S.filters.who;
-  if (!all.length && !(d.prs || []).length) {
+  const q0 = S.filters.q.trim().toLowerCase();
+  const lists = (S.lists || []).filter(function (l) {
+    if (S.filters.step || S.filters.who) return false;
+    return !q0 || ((l.title || "") + " " + l.folder).toLowerCase().indexOf(q0) >= 0;
+  });
+  if (!all.length && !(d.prs || []).length && !(S.lists || []).length) {
     const ws = d.workspace || {};
     box.append(el("div", { class: "empty" }, el("strong", null, "No features yet."),
       ws.config ? el("span", null, "Start one in Claude Code: ", el("code", null, "/chopchop:run <Jira key or your idea>"))
@@ -1336,6 +1387,9 @@ function homeList() {
       } } }, "Clear the filters")));
   } else if (shown.length) {
     box.append(el("div", { class: "cards" }, shown.map(featureCard)));
+  }
+  if (lists.length) {
+    box.append(el("h2", { class: "sec group-title" }, "Feature lists"), el("div", { class: "cards" }, lists.map(listCard)));
   }
   const q = S.filters.q.trim().toLowerCase();
   const prs = (d.prs || []).filter(function (p) {
@@ -1413,6 +1467,7 @@ function waitLine(f) {
   const box = el("section", { class: "waitline w-" + w.cls, "aria-label": "Who this feature waits for" });
   let head;
   if (f.error) head = "This feature cannot be read";
+  else if (builtOnly(f)) head = f.list.text + ". Nothing is waiting.";
   else if (f.stage === "done") head = "Done. Nothing is waiting.";
   else if (!f.waiting_on) head = "Nothing is waiting";
   else head = "Waiting on: " + (f.waiting_who || WHO[f.waiting_on] || f.waiting_on);
@@ -1430,6 +1485,7 @@ function waitLine(f) {
 function gateView(f, g) {
   // What to show for one approval: a mark (or none) and one plain line.
   const step = (f.steps || []).find(function (s) { return s.id === g.id; }) || {};
+  if (g.state === "agent-reviewed") return { mark: "done", text: "Reviewed by an agent, not a person" + (g.reviewed_by ? " (" + g.reviewed_by + ")" : "") };
   if (g.state === "approved") {
     return { mark: "done", text: "Approved" + (g.approved_by ? " by " + g.approved_by : "") + (g.approved_on ? " on " + g.approved_on : "") };
   }
@@ -1437,6 +1493,7 @@ function gateView(f, g) {
   if (g.state === "changed") return { mark: "wait", text: "Changed after approval. It needs a new yes from " + g.who + "." };
   if (step.state === "skipped") return { mark: "skip", text: "Skipped. This feature started without one." };
   if (g.state === "missing") return { mark: null, text: "Not written yet" };
+  if (f.list && g.id !== "brief") return { mark: "todo", text: "No person approves this one. The list's agent review checks it." };
   if (step.state === "waiting") return { mark: "wait", text: "Waiting for " + g.who + " to approve it" };
   if (step.state === "done") return { mark: "todo", text: "No approval on record" };
   return { mark: "todo", text: "Not approved yet. " + (g.who === "you" ? "You approve it." : "The lead approves it.") };
@@ -1456,7 +1513,8 @@ function tabRow(f, r) {
     if (isDoc && gates[id]) {
       const g = gates[id], gv = gateView(f, g);
       if (g.state === "missing") a.classList.add("off");
-      if (gv.mark === "done") { a.append(ico("check")); a.append(el("span", { class: "sr" }, " (approved)")); }
+      if (g.state === "agent-reviewed") a.append(el("span", { class: "sr" }, " (reviewed by an agent, not a person)"));
+      else if (gv.mark === "done") { a.append(ico("check")); a.append(el("span", { class: "sr" }, " (approved)")); }
       else if (gv.mark === "wait" || gv.mark === "stop") a.append(mark(gv.mark));
       a.title = gv.text;
     }
@@ -1517,6 +1575,7 @@ function pendingPrs(f) {
   return Object.keys(repos).filter(function (k) { return repos[k].pushed && !repos[k].pr; }).map(function (k) { return [k, repos[k]]; });
 }
 function statusSentence(f) {
+  if (f.list) return f.waiting || "";   // a list's feature: the list's own step, no lead and no gate
   const tb = tasksBuilt(f), cc = (f.counts && f.counts.comments) || {};
   const stopped = Array.isArray(f.tasks) ? f.tasks.filter(function (t) { return t.auto && t.auto.state === "stopped"; })
                 : ((f.auto && f.auto.stopped) || []).map(function (id) { return { id: id }; });
@@ -1546,7 +1605,9 @@ function titleBlock(f) {
     el("nav", { class: "crumb", "aria-label": "Where you are" }, el("a", { href: "#/" }, "Features"), el("span", { "aria-hidden": "true" }, "/"),
        el("span", null, "Feature " + pad3(f.number) + (f.key ? " · " + f.key : ""))),
     el("h1", null, f.title || f.folder),
-    el("p", { class: "status" }, statusSentence(f)));
+    el("p", { class: "status" }, statusSentence(f)),
+    f.list ? el("p", { class: "meta" }, "Made by ", el("a", { href: "#/l/" + f.list.number }, "feature list " + pad3(f.list.number)),
+                f.list.item ? " (item " + f.list.item + ")" : "") : null);
 }
 const SUBLABEL = { you: "Waiting on you", lead: "Waiting on the lead", ba: "Waiting on the BA", reviewers: "With the reviewers", chopchop: "In progress" };
 function progressCard(f) {
@@ -1556,7 +1617,7 @@ function progressCard(f) {
   const doneN = steps.filter(function (s) { return s.state === "done"; }).length;
   const skipN = steps.filter(function (s) { return s.state === "skipped"; }).length;
   const cur = at >= 0 ? steps[at] : null;
-  const head = f.stage === "done" ? "All " + steps.length + " steps done"
+  const head = reallyDone(f) ? "All " + steps.length + " steps done"
     : "Step " + (at + 1) + " of " + steps.length + (cur ? " · " + cur.label : "");
   const bars = el("ol", { class: "bars", "aria-label": "The " + steps.length + " steps" });
   let nextShown = false;
@@ -1595,6 +1656,7 @@ function actionSteps(f) {
   const stopped = (f.tasks || []).filter(function (t) { return t.auto && t.auto.state === "stopped"; });
   const out = { title: "", lead: "", steps: [] };
   const who = f.waiting_on;
+  if (f.list) return null;     // the list decides each step: no lead, no gate, no run command
   if (f.stage === "prs" && who === "you" && pendingPrs(f).length) {
     return null;     // the Pull requests section right under the progress shows each PR with a link to open or create it  } else if (f.stage === "prs" && who === "you") {
     out.title = "Decide on the review comments";
@@ -1877,6 +1939,7 @@ function docHead(d, key, extra) {
     head.append(tag(st.replace(/-/g, " "), st.indexOf("approved") === 0 || st === "done" ? "t-done" : (st === "changes-needed" ? "t-stop" : "")));
   }
   if (m.approved_by) head.append(el("span", null, "Approved by " + m.approved_by + (m.approved_on ? " on " + m.approved_on : "")));
+  else if (m.reviewed_by) head.append(el("span", null, "Reviewed by an agent, not a person (" + m.reviewed_by + (m.reviewed_on ? " on " + m.reviewed_on : "") + ")"));
   if (m.changed_since_approval) head.append(tag("Changed after approval", "t-wait"));
   if (d.minutes) head.append(el("span", null, "About " + d.minutes + " min to read"));
   if (d.updated) head.append(el("span", null, "Changed ", when(d.updated)));
@@ -1908,7 +1971,7 @@ function docTab(root, f, r) {
     return;
   }
   const d = S.docs[docKey(f.number, path)];
-  const missing = DOC_MISSING[Object.keys(DOC_PATH).find(function (k) { return DOC_PATH[k] === path; })];
+  const missing = docMissing(f, Object.keys(DOC_PATH).find(function (k) { return DOC_PATH[k] === path; }));
   const pathChip = el("span", { class: "path" }, path);
   const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
   root.append(docPane(docKey(f.number, path), d, { missing: missing, extra: extra }));
@@ -1922,11 +1985,12 @@ function compare(root, f) {
     const gate = (f.gates || []).find(function (g) { return g.id === id; });
     const gv = gate ? gateView(f, gate) : null;
     pane.append(el("header", null, el("h2", null, id === "design" ? "Design" : "Spec"),
+                   gate && gate.state === "agent-reviewed" ? el("span", { class: "muted", title: gv.text }, mark("todo"), " ", "reviewed by an agent") :
                    gv && /^(done|wait|stop)$/.test(gv.mark || "") ? el("span", { class: "muted", title: gv.text }, mark(gv.mark), " ",
                       gate.state === "approved" ? "approved" : (gv.mark === "stop" ? "changes needed" : "not approved yet")) : null,
                    el("a", { class: "btn quiet", href: fhash(f.number) + "/doc/" + id }, "Open alone")));
     pane.append(el("div", { class: "scroll", data: { keep: "cmp-" + id }, tabindex: "0", role: "region", "aria-label": (id === "design" ? "Design" : "Spec") + " text" },
-                   docPane(key, d, { missing: DOC_MISSING[id], inner: true, bare: true })));
+                   docPane(key, d, { missing: docMissing(f, id), inner: true, bare: true })));
     grid.append(pane);
   }
   root.append(grid);
@@ -2641,6 +2705,44 @@ function viewPr(root, r) {
   if (d.events && d.events.length) root.append(el("h2", { class: "sec group-title" }, "Activity"), feed(d.events));
   return d.title || r.slug;
 }
+// ---- feature lists: one list, its words, then one row per item (the list code lives here and in listCard)
+const LIST_STEP = { queued: ["todo", "In the queue"], writing: ["run", "An agent writes the design and spec"], reviewing: ["run", "An agent reviews the design and spec"],
+                    fixing: ["run", "An agent fixes the review notes"], asking: ["wait", "Waiting for your answer"], reviewed: ["run", "Design and spec reviewed"],
+                    tasks: ["run", "chopchop cuts the tasks"], building: ["run", "chopchop is building it"], saving: ["run", "chopchop is saving it"],
+                    done: ["done", "Done"], built: ["todo", "Built and pushed"], pr: ["run", "PR open"], failed: ["stop", "Failed"], blocked: ["stop", "Blocked"], dropped: ["skip", "Left out"] };
+function stepText(it) { const s = LIST_STEP[it.step]; return s ? s[1] : String(it.step || ""); }
+function viewList(root, r) {
+  const d = S.list[r.n];
+  root.append(el("div", { class: "crumb" }, el("a", { href: "#/" }, "Features"), "/", el("span", null, "Feature list"), "/", el("span", { class: "num" }, pad3(r.n))));
+  if (!d) { root.append(S.listErr[r.n] ? problem(S.listErr[r.n]) : loading()); return "Feature list"; }
+  if (d.error) {
+    root.append(el("div", { class: "pagehead" }, el("h1", null, d.title || d.folder)), el("div", { class: "problem", role: "alert" }, el("strong", null, "Cannot be read. "), d.error));
+    return d.title || "Feature list";
+  }
+  root.append(el("div", { class: "pagehead" }, el("h1", null, d.title || d.folder),
+    el("span", { class: "sub" }, d.approved_by ? "Approved by " + d.approved_by + (d.approved_on ? " on " + d.approved_on : "") : "Draft. Read it, then say approve or what to change.")));
+  if (d.words && d.words.html) {
+    root.append(el("details", { class: "card", open: d.status === "draft" ? true : null, data: { keep: "list-words-" + d.number } },
+      el("summary", null, "The list"), docBody("list" + d.number, d.words)));
+  }
+  const rows = el("div", { class: "cards" });
+  for (const it of d.items || []) {
+    const f = it.feature;
+    const line = LIST_STEP[it.step] || ["todo", String(it.step || "")];
+    const row = el("section", { class: "card" }, el("h2", null, it.n + ". " + it.title),
+      el("p", { class: "meta" }, mark(line[0]), " ", stepText(it), it.reason ? " · " + it.reason : ""));
+    if (it.needs && it.needs.length) row.append(el("p", { class: "meta" }, "Needs item " + it.needs.join(", ")));
+    if (f && f.missing) row.append(el("p", { class: "meta" }, "Feature " + pad3(f.number) + " cannot be found."));
+    else if (f) {
+      // A feature made by a list has no lead: the list's step above is its status, so it is not said twice.
+      row.append(el("p", null, el("a", { href: fhash(f.number) }, pad3(f.number) + " " + (f.label || "")), f.list ? null : " · ", f.list ? null : (f.waiting || "")));
+    }
+    if (it.links && it.links.length) row.append(el("div", { class: "tags" }, it.links.map(function (x) { return prTags(x, true); })));
+    rows.append(row);
+  }
+  root.append(rows);
+  return d.title || "Feature list";
+}
 function viewSystem(root) {
   root.append(el("div", { class: "pagehead" }, el("h1", null, "System map"), el("span", { class: "sub" }, "What chopchop learned about the repos and how they connect")));
   const d = S.system;
@@ -3266,7 +3368,7 @@ async function repaintDiagrams() {
 // ------------------------------------------------------------------ live updates
 
 let es = null, retry = 0, retryTimer = null, flushTimer = null;
-const pending = { features: new Set(), prs: new Set(), system: false, home: false };
+const pending = { features: new Set(), prs: new Set(), lists: new Set(), system: false, home: false };
 function setLive(on) {
   const box = document.getElementById("live");
   box.classList.toggle("on", on);
@@ -3287,7 +3389,7 @@ function connect() {
     if (S.dropped) {   // we may have missed changes (or the server restarted): read again what is on screen
       S.dropped = false;
       S.feature = keepOnly(S.feature);
-      if (S.route.view !== "home") loadHome();
+      if (S.route.view !== "home" && S.route.view !== "list") loadHome();   // the list view reads the home rows in load()
       if (S.route.view === "feature" && S.route.n) pending.features.add(Number(S.route.n));
       pending.home = true;
       flush();
@@ -3298,6 +3400,7 @@ function connect() {
     try { m = JSON.parse(ev.data); } catch (e) { return; }
     (m.features || []).forEach(function (n) { pending.features.add(Number(n)); });
     (m.prs || []).forEach(function (s) { pending.prs.add(String(s)); });
+    (m.lists || []).forEach(function (s) { pending.lists.add(String(s)); });
     pending.system = pending.system || !!m.system;
     pending.home = pending.home || !!m.home;
     clearTimeout(flushTimer);
@@ -3316,18 +3419,24 @@ function keepOnly(map) {
 }
 function flush() {
   const r = S.route;
-  const feats = pending.features, prs = pending.prs, sys = pending.system, home = pending.home;
-  pending.features = new Set(); pending.prs = new Set(); pending.system = false; pending.home = false;
+  const feats = pending.features, prs = pending.prs, lists = pending.lists, sys = pending.system, home = pending.home;
+  pending.features = new Set(); pending.prs = new Set(); pending.lists = new Set(); pending.system = false; pending.home = false;
   feats.forEach(function (n) {
     if (r.view === "feature" && r.n === n) return;
     delete S.feature[n];
     Object.keys(S.docs).forEach(function (k) { if (k.indexOf(n + "|") === 0) delete S.docs[k]; });
   });
   prs.forEach(function (s) { if (!(r.view === "pr" && r.slug === s)) delete S.pr[s]; });
+  const listNums = new Set();
+  lists.forEach(function (name) {
+    const m = /^(\d+)/.exec(name);
+    if (m) { listNums.add(parseInt(m[1], 10)); if (!(r.view === "list" && r.n === parseInt(m[1], 10))) delete S.list[parseInt(m[1], 10)]; }
+  });
   if (sys && r.view !== "system") S.system = null;
-  if (r.view === "home") { if (feats.size || prs.size || home || sys) load(); return; }
-  if (home || sys) loadHome();
-  if ((r.view === "feature" && feats.has(r.n)) || (r.view === "pr" && prs.has(r.slug)) || (r.view === "system" && sys)) load();
+  if (r.view === "home") { if (feats.size || prs.size || lists.size || home || sys) load(); return; }
+  const loadsList = r.view === "list" && (listNums.has(r.n) || feats.size || home);   // load() reads the home rows too
+  if ((home || sys) && !loadsList) loadHome();
+  if ((r.view === "feature" && feats.has(r.n)) || (r.view === "pr" && prs.has(r.slug)) || loadsList || (r.view === "system" && sys)) load();
 }
 document.addEventListener("visibilitychange", function () {
   if (document.hidden) {

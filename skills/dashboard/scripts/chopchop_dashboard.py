@@ -24,6 +24,7 @@ HTTP, on 127.0.0.1 only, GET only, except POST /api/notes:
   /api/feature/<n>           that, plus docs, tasks, events, comments, gates, links, run
   /api/doc/<n>?path=...      one .md or .json file inside the feature folder: {title, html, summary, updated, raw}
   /api/prs  /api/pr/<slug>   review stores of PRs that have no feature (_chopchop/prs/<slug>/)
+  /api/lists  /api/list/<n>  feature lists (_chopchop/lists/<NNN-slug>/): every list, and one with its items and PR links
   /api/system                the system map, when there is one
   /api/notes/<n>?path=...    GET or POST the notes of one .md document: {path, notes, block}
                              A POST needs Content-Type application/json, a body of 256 KB at most,
@@ -272,6 +273,11 @@ class Handler(BaseHTTPRequestHandler):
             m = re.match(r"^/api/pr/([^/]+)$", path)
             if m:
                 return self.send_json(200, data.pr(ws, m.group(1)))
+            if path == "/api/lists":
+                return self.send_json(200, data.list_index(ws))
+            m = re.match(r"^/api/list/(\d{1,9})$", path)
+            if m:
+                return self.send_json(200, data.list_view(ws, m.group(1)))
             if path == "/api/system":
                 return self.send_json(200, data.system(ws))
             return self.send_json(404, {"error": "Nothing here: %s" % path})

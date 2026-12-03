@@ -5,6 +5,8 @@
   doc(ws, n, path)        /api/doc/<n>      one .md or .json file of the feature, as safe HTML
   pr_list(ws)             /api/prs          review stores of PRs that have no feature
   pr(ws, slug)            /api/pr/<slug>    one of them
+  list_index(ws)          /api/lists        every feature list, one row each
+  list_view(ws, n)        /api/list/<n>     one list: its words, its items, each item's feature and PR links
   system(ws)              /api/system       the system map
 
 In /api/feature/<n> the keys docs, tasks and comments are lists and maps for the page. The counts
@@ -23,7 +25,7 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
-from chopchoplib import changes, diagrams, events, features, plain, stage
+from chopchoplib import changes, diagrams, events, features, lists, plain, stage
 from chopchoplib import tasks as tasklib
 from chopchoplib.config import load_config
 from chopchoplib.features import parse_front_matter
@@ -184,14 +186,130 @@ def broken_row(number, folder, why):
             "auto": None, "comments": {}, "prs": [], "updated": None, "error": why}
 
 
+VIA_RE = re.compile(r"^list\s+0*(\d+)$", re.I)
+LIST_WORDS = {"queued": "In the queue", "writing": "Writing the design and spec", "asking": "Waiting for your answer",
+              "reviewed": "Reviewed by an agent", "tasks": "Cutting the tasks", "building": "Building it",
+              "saving": "Saving it", "done": "Done", "built": "Built and pushed", "pr": "PR open", "dropped": "Left out"}
+LIST_ENDED = ("done", "built", "pr", "dropped")
+
+
+def pr_states(f, row):
+    """The state of every PR a feature has (None when only a link is known). Empty when no PR is recorded."""
+    seen, out = set(), []
+    for p in row.get("prs") or []:
+        if isinstance(p, dict) and p.get("state") != "closed":
+            seen.add(p.get("url"))
+            out.append(p.get("state"))
+    auto = row.get("auto") or {}
+    urls = [u for u in (auto.get("prs") or {}).values() if u]
+    try:
+        urls += [t.meta.get("pr") for t in load_tasks(Path(f.path) / tasklib.TASKS_DIR) if t.meta.get("pr")]
+    except Exception:  # noqa: BLE001
+        pass
+    for url in urls:
+        if url not in seen:
+            seen.add(url)
+            out.append(None)
+    return out
+
+
+def finish_of(f, row):
+    """How far a list child really is, once it is built: done (a person set it), merged, pr, built, or None.
+    The list says 'done' when the build is pushed. That is not done: no PR may be open yet."""
+    if row.get("error") or row.get("stage") not in ("prs", "done"):
+        return None
+    if (row.get("status") or {}).get("spec") == "done":
+        return "done"
+    states = pr_states(f, row)
+    if states:
+        return "merged" if all(x == "merged" for x in states) else "pr"
+    return "built"
+
+
+def built_step(step, row):
+    """The step a list item shows. A failed item whose build is pushed is built: the list may not know yet.
+    A built or done item is 'pr' once a PR is recorded, and 'done' only when a person set it done or its PRs merged."""
+    if step == "failed" and row.get("stage") in ("prs", "done"):
+        auto = row.get("auto") or {}
+        pushed = bool(auto.get("repos")) and all(r in (auto.get("pushed") or []) for r in auto["repos"])
+        if row.get("stage") == "done" or pushed or bool(row.get("prs")):
+            step = "built"
+    fin = row.get("finish")
+    if step in ("done", "built") and fin:
+        if fin == "done":
+            return "done"
+        if fin == "merged":
+            return "done" if step == "done" else "built"
+        return fin
+    return step
+
+
+def list_step_text(step, it):
+    """The list's own words for one item's step: 'Writing the design and spec', 'In review, round 2'."""
+    reason = str(it.get("reason") or "").strip().rstrip(".")
+    try:
+        rnd = max(int(it.get("round") or 0), 1)
+    except (TypeError, ValueError):
+        rnd = 1
+    if step == "reviewing":
+        return "In review, round %d" % rnd
+    if step == "fixing":
+        return "Fixing the review notes, round %d" % rnd
+    if step in ("failed", "blocked"):
+        return ("Failed" if step == "failed" else "Blocked") + (": " + reason if reason else "")
+    return LIST_WORDS.get(step) or str(step or "")
+
+
+def list_origin(f, row):
+    """Where a feature made by a list stands: {number, folder, item, step, reason, text}. None for a feature with no
+    `via: "list NNN"` in its brief. Such a feature has no lead and no design or spec gate for a person."""
+    try:
+        m = VIA_RE.match(str(front_matter(stage.paths(f)["brief"]).get("via") or "").strip())
+    except Exception:  # noqa: BLE001
+        m = None
+    if not m:
+        return None
+    number = int(m.group(1))
+    row["finish"] = finish_of(f, row)
+    out = {"number": number, "folder": None, "item": None, "step": None, "reason": None, "text": "Made by list %03d." % number}
+    for n, folder in list_stores(Path(f.path).parent):
+        if n != number:
+            continue
+        out["folder"] = folder.name
+        try:
+            state = lists.FeatureList(folder).state
+        except lists.ListError:
+            break
+        for it in dicts((state or {}).get("items")) if isinstance(state, dict) else []:
+            if it.get("feature") == f.number:
+                step = built_step(it.get("step"), row)
+                out.update(item=it.get("n"), step=step, reason=it.get("reason"), text=list_step_text(step, it))
+        break
+    return out
+
+
 def feature_row(f):
-    """stage.read() for one feature, plus key and updated."""
+    """stage.read() for one feature, plus key and updated. A feature made by a list gets the list's own step."""
     try:
         row = stage.read(f)
         row["key"] = text_or_none(f.epic)
     except Exception as e:  # noqa: BLE001  one broken feature must not hide the others
         row = broken_row(f.number, f.name, "%s: %s" % (type(e).__name__, e))
     row["updated"] = updated(f.path)
+    origin = None if row.get("error") else list_origin(f, row)
+    row["list"] = origin
+    if origin:
+        step = origin["step"]
+        row["waiting_on"] = None if step in LIST_ENDED else ("you" if step in ("asking", "failed", "blocked") else "chopchop")
+        row["waiting_who"] = stage.WHO.get(row["waiting_on"]) if row["waiting_on"] else None
+        row["waiting"], row["next"] = origin["text"], None
+        for s in row.get("steps") or []:
+            if s.get("state") == "waiting":
+                s["state"] = "now"
+        if row.get("stage") == "done" and step != "done":    # pushed, not finished: Review is still on, Done is not reached
+            for s in row.get("steps") or []:
+                if s.get("id") in ("prs", "done"):
+                    s["state"] = "now" if s["id"] == "prs" else "todo"
     return row
 
 
@@ -201,7 +319,7 @@ def home(ws):
     rows = [feature_row(f) for f in good] + [broken_row(*b) for b in broken]
     rows.sort(key=lambda r: (r["number"], r["folder"]))
     return {"workspace": workspace_info(ws), "features": rows, "prs": pr_list(ws)["prs"],
-            "system": system_path(ws) is not None, "generated": stamp()}
+            "lists": list_index(ws)["lists"], "system": system_path(ws) is not None, "generated": stamp()}
 
 
 # --------------------------------------------------------------------------- one feature
@@ -223,7 +341,9 @@ def doc_list(f):
             "key": key, "path": rel, "label": label, "updated": mtime(path),
             "title": text_or_none(meta.get("title")), "status": text_or_none(meta.get("status")),
             "approved_by": text_or_none(meta.get("approved_by")), "approved_on": text_or_none(meta.get("approved_on")),
+            "reviewed_by": text_or_none(meta.get("reviewed_by")), "reviewed_on": text_or_none(meta.get("reviewed_on")),
             "changed": bool(meta.get("changed_since_approval")), "ok": stage.approved(meta),
+            "agent_reviewed": stage.reviewed(meta, path),
             "gate": key in dict(GATES), "summary": plain.summary_points(text, 3),
         })
 
@@ -257,6 +377,8 @@ def gates(f):
             state = "approved"
         elif status == "changes-needed":
             state = "changes-needed"
+        elif stage.reviewed(meta, path):   # an agent's mark: past the gate, but never an approval
+            state = "agent-reviewed"
         elif was_approved and meta.get("changed_since_approval"):
             state = "changed"
         else:
@@ -265,6 +387,7 @@ def gates(f):
             "id": key, "label": stage.LABELS[key], "who": stage.WHO[who], "exists": exists, "state": state,
             "status": status or None, "approved_by": text_or_none(meta.get("approved_by")),
             "approved_on": text_or_none(meta.get("approved_on")),
+            "reviewed_by": text_or_none(meta.get("reviewed_by")), "reviewed_on": text_or_none(meta.get("reviewed_on")),
             "conditions": [str(c) for c in meta.get("conditions") or []] if isinstance(meta.get("conditions"), list) else [],
             "version": meta.get("version"), "updated": mtime(path) if exists else None,
         })
@@ -644,6 +767,118 @@ def pr(ws, slug):
         if name == slug:
             return pr_row(name, folder, full=True)
     raise NotFound("No PR store named %s." % slug)
+
+
+# --------------------------------------------------------------------------- feature lists
+
+
+def list_stores(ws):
+    """[(number, folder)] of _chopchop/lists/<NNN-slug>/ folders that hold a list.json. A folder that
+    leaves the workspace by a link is skipped."""
+    root = Path(ws) / lists.LISTS_DIR
+    out = []
+    try:
+        folders = sorted(root.iterdir(), key=lambda p: p.name)
+        base = root.resolve()
+    except OSError:
+        return out
+    for p in folders:
+        m = lists.FOLDER_RE.match(p.name)
+        try:
+            if not m or not (p / lists.STATE_FILE).is_file():
+                continue
+            p.resolve().relative_to(base)
+        except (OSError, ValueError):
+            continue
+        out.append((int(m.group(1)), p))
+    return out
+
+
+def list_words(fl):
+    """The words of a list: the copy a person approved when it is locked, else list.md."""
+    if fl.locked:
+        try:
+            saved = int((fl.state or {}).get("saved") or 0)
+        except (TypeError, ValueError):
+            saved = 0
+        copy = fl.folder / "versions" / ("list-v%d.md" % saved)
+        if copy.is_file():
+            return read_text(copy)
+    return read_text(fl.words)
+
+
+def list_title(fl, text):
+    """The title in the first line of the list, else the start of the message, else the folder name."""
+    m = re.search(r"(?m)^# (?:Feature list\s*[\u00b7:|-]\s*)?(.+?)\s*$", text or "")
+    if m:
+        return m.group(1)
+    words = str((fl.state or {}).get("message") or "").split()
+    return " ".join(words[:8]) or fl.folder.name
+
+
+def step_counts(items):
+    steps = [i.get("step") for i in items]
+    return {"items": len(items), "done": steps.count("done"), "built": steps.count("built"), "pr": steps.count("pr"),
+            "failed": steps.count("failed"), "blocked": steps.count("blocked")}
+
+
+def list_row(folder, full=False):
+    """One list for the page. A broken list.json gives a row with an error, so the page still loads."""
+    folder = Path(folder)
+    m = lists.FOLDER_RE.match(folder.name)
+    number = int(m.group(1))
+    try:
+        fl = lists.FeatureList(folder)
+        st = fl.state
+        if not isinstance(st, dict):
+            raise lists.ListError("%s cannot be read: it is not a list" % lists.STATE_FILE)
+    except lists.ListError as e:
+        # The file name only, never the path of this machine: "list.json cannot be read: <why>".
+        why = str(e).split(" cannot be read: ", 1)[-1]
+        return {"number": number, "folder": folder.name, "title": folder.name, "status": None,
+                "error": "%s cannot be read: %s" % (lists.STATE_FILE, why),
+                "counts": step_counts([]), "items": [], "updated": updated(folder)}
+    ws = folder.parents[1]
+    items = []
+    for it in dicts(st.get("items")):
+        row = {"n": it.get("n"), "title": it.get("title"), "needs": it.get("needs") if isinstance(it.get("needs"), list) else [],
+               "step": it.get("step"), "reason": it.get("reason"), "feature": None, "links": []}
+        if it.get("feature"):
+            try:
+                f = find_feature(ws, it["feature"])
+                fr = feature_row(f)
+                row["feature"] = {"number": f.number, "folder": f.name, "label": fr["label"], "waiting": fr["waiting"],
+                                  "design_reviewed": fr["status"].get("design_reviewed"),
+                                  "spec_reviewed": fr["status"].get("spec_reviewed")}
+                row["step"] = built_step(it.get("step"), fr)
+                if full:
+                    auto = read_json(stage.paths(f)["auto"])
+                    row["links"] = pr_links(fr["prs"], run_view(auto), task_list(f, auto))
+            except (NotFound, TypeError):
+                row["feature"] = {"number": it["feature"], "missing": True}
+        items.append(row)
+    words = list_words(fl)
+    out = {"number": fl.number, "folder": folder.name, "title": list_title(fl, words), "status": st.get("status"),
+           "approved_by": text_or_none(st.get("approved_by")), "approved_on": text_or_none(st.get("approved_on")),
+           "counts": step_counts(items), "items": items, "updated": updated(folder)}
+    if out["status"] == "done" and (out["counts"]["built"] or out["counts"]["pr"]):
+        out["status"] = "pr" if out["counts"]["pr"] else "built"   # every item ended, but not every PR is merged
+    if full:
+        out["message"] = st.get("message")
+        out["words"] = {"html": md.render(words)["html"], "summary": plain.summary_points(words, 3)} if words else None
+    return out
+
+
+def list_index(ws):
+    return {"lists": [list_row(folder) for _, folder in list_stores(ws)]}
+
+
+def list_view(ws, number):
+    number = int(str(number), 10)
+    for n, folder in list_stores(ws):
+        if n == number:
+            return list_row(folder, full=True)
+    raise NotFound("No feature list %d." % number)
 
 
 # --------------------------------------------------------------------------- documents

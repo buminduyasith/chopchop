@@ -50,8 +50,10 @@ def safe_name(name, base):
     return None
 
 
-def create_branch(path, name, base, push=True, remote="origin"):
-    """Returns {"status": created | exists | failed, "message": ...}."""
+def create_branch(path, name, base, push=True, remote="origin", start=None):
+    """Returns {"status": created | exists | failed, "message": ...}.
+
+    start: cut from this branch instead of base (a stacked feature). base is still the safety check."""
     problem = safe_name(name, base)
     if problem:
         return {"status": "failed", "message": problem}
@@ -68,18 +70,24 @@ def create_branch(path, name, base, push=True, remote="origin"):
     if local_branch_exists(path, name):
         return {"status": "exists", "message": "already exists locally, left as is (not pushed)"}
 
-    start = "%s/%s" % (remote, base) if online else base
-    if git(path, "rev-parse", "--verify", "--quiet", start + "^{commit}")[0] != 0:
-        return {"status": "failed", "message": "base branch %s not found" % start}
-    code, _, err = git(path, "branch", "--no-track", name, start)
+    if start and online and remote_branch_exists(path, start, remote):
+        git(path, "fetch", remote, start)
+        begin = "%s/%s" % (remote, start)
+    elif start:
+        begin = start  # a build branch that was never pushed: the local one
+    else:
+        begin = "%s/%s" % (remote, base) if online else base
+    if git(path, "rev-parse", "--verify", "--quiet", begin + "^{commit}")[0] != 0:
+        return {"status": "failed", "message": "base branch %s not found" % begin}
+    code, _, err = git(path, "branch", "--no-track", name, begin)
     if code != 0:
         return {"status": "failed", "message": "git branch failed: %s" % err}
 
     if not online:
-        return {"status": "created", "message": "created from %s (no remote, not pushed)" % start}
+        return {"status": "created", "message": "created from %s (no remote, not pushed)" % begin}
     if not push:
-        return {"status": "created", "message": "created from %s (not pushed: --no-push)" % start}
+        return {"status": "created", "message": "created from %s (not pushed: --no-push)" % begin}
     code, _, err = git(path, "push", "--set-upstream", remote, "refs/heads/%s:refs/heads/%s" % (name, name))
     if code != 0:
         return {"status": "failed", "message": "created locally but push failed: %s" % err}
-    return {"status": "created", "message": "created from %s and pushed to %s" % (start, remote)}
+    return {"status": "created", "message": "created from %s and pushed to %s" % (begin, remote)}

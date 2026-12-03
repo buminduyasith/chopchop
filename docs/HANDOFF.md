@@ -71,7 +71,8 @@ chopchop-v2/
   docs/HANDOFF.md                 this file
   docs/handoff/                   run_stage.sh, make_demo.py, two trial config files
   agents/                         architect, builder, code-reviewer, explorer, reviewer, groomer (new), triager (new)
-  evals/                          design-auto, learn-system, groom-auto (new), run-gate (new), sample-project
+  evals/                          design-auto, learn-system, groom-auto (new), run-gate (new), feature-list (new), sample-project
+  skills/list/                    /chopchop:list: SKILL.md, script, templates, tests (feature lists, one feature at a time)
   skills/<name>/SKILL.md          what the agent does
   skills/<name>/scripts/*.py      what must be the same every time
   skills/<name>/tests/            unittest
@@ -119,7 +120,7 @@ Run every command from `/Users/buminduyasith/mydata/work/chopchop-v2` unless a s
 
 ```sh
 cd /Users/buminduyasith/mydata/work/chopchop-v2
-for s in stories tasks code init check update learn design diagram spec review auto groom run comments dashboard; do
+for s in stories tasks code init check update learn design diagram spec review auto groom run comments dashboard list; do
   printf "%-10s " $s; (cd skills/$s && python3 -m unittest discover -s tests 2>&1 | tail -1)
 done
 ```
@@ -332,6 +333,7 @@ Check:
    ```sh
    claude plugin eval . --case groom-auto --scaffold --allow-tools Write Edit Bash
    claude plugin eval . --case run-gate --scaffold --allow-tools Write Edit Bash
+   claude plugin eval . --case feature-list --scaffold --allow-tools Write Edit Bash
    claude plugin eval . --case design-auto --scaffold --allow-tools Write Edit Bash
    claude plugin eval . --case learn-system --scaffold --allow-tools Write Edit Bash
    ```

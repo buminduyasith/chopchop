@@ -103,6 +103,58 @@ class DetectTest(Base):
         self.assertEqual(data["existing_config"]["base_branch"], "dev")
 
 
+class DetectWorkspaceRuleTest(Base):
+    """--detect uses the same workspace rule as the other skills."""
+
+    def parent_config(self, repos):
+        ws = self.root / "_chopchop"
+        ws.mkdir(exist_ok=True)
+        (ws / "chopchop.yaml").write_text("team: other\nbase_branch: main\nrepos:\n%s\n" % "\n".join(
+            "  %s: %s" % (k, v) for k, v in repos.items()))
+        return ws
+
+    def test_parent_config_that_does_not_list_this_repo_is_ignored(self):
+        self.parent_config({"somewhere-else": "somewhere-else"})
+        data = json.loads(self.cli("--detect", "--json"))
+        self.assertIsNone(data["existing_workspace"])
+        self.assertIsNone(data["existing_config"])
+
+    def test_parent_config_that_lists_this_repo_is_found(self):
+        self.parent_config({"payments-api": "payments-api"})
+        data = json.loads(self.cli("--detect", "--json"))
+        self.assertEqual(data["existing_workspace"], str(self.root / "_chopchop"))
+        self.assertEqual(data["existing_config"]["team"], "other")
+
+    def test_broken_parent_config_is_ignored(self):
+        ws = self.root / "_chopchop"
+        ws.mkdir()
+        (ws / "chopchop.yaml").write_text("repos:\n  - [oops\n   bad: : :\n")
+        data = json.loads(self.cli("--detect", "--json"))
+        self.assertIsNone(data["existing_workspace"])
+
+    def test_chopchop_home_is_respected(self):
+        self.parent_config({"somewhere-else": "somewhere-else"})
+        mine = self.api / "_chopchop"
+        mine.mkdir()
+        (mine / "chopchop.yaml").write_text("team: mine\nbase_branch: dev\nrepos:\n  payments-api: .\n")
+        os.environ["CHOPCHOP_HOME"] = str(mine)
+        try:
+            data = json.loads(self.cli("--detect", "--json"))
+        finally:
+            del os.environ["CHOPCHOP_HOME"]
+        self.assertEqual(data["existing_workspace"], str(mine))
+        self.assertEqual(data["existing_config"]["team"], "mine")
+
+    def test_chopchop_home_without_a_config_means_none_yet(self):
+        self.parent_config({"payments-api": "payments-api"})
+        os.environ["CHOPCHOP_HOME"] = str(self.api / "_chopchop")
+        try:
+            data = json.loads(self.cli("--detect", "--json"))
+        finally:
+            del os.environ["CHOPCHOP_HOME"]
+        self.assertIsNone(data["existing_workspace"])
+
+
 class WriteTest(Base):
     def test_write_shared_workspace(self):
         out = self.cli("--write", self.answers())
@@ -134,11 +186,30 @@ class WriteTest(Base):
 
     def test_write_inside_repo_ignores_it(self):
         self.cli("--write", self.answers(workspace=str(self.api / "_chopchop")))
-        self.assertIn("_chopchop/", (self.api / ".gitignore").read_text())
+        self.assertFalse((self.api / ".gitignore").exists())  # nothing for the user to commit
+        self.assertIn("_chopchop/", (self.api / ".git" / "info" / "exclude").read_text())
+        self.assertNotIn("_chopchop", git(self.api, "status", "--porcelain"))
         cfg = load_config(self.api / "_chopchop")
         self.assertEqual(cfg["repos"]["payments-api"]["path"], ".")
         self.assertEqual(cfg["repos"]["payments-web"], "../payments-web")
         self.assertNotIn("tracker", cfg)
+
+    def test_write_inside_repo_says_where_it_added_the_line(self):
+        out = self.cli("--write", self.answers(workspace=str(self.api / "_chopchop")))
+        self.assertIn("Updated:   %s" % (self.api / ".git" / "info" / "exclude"), out)
+
+    def test_write_inside_repo_leaves_gitignore_alone(self):
+        (self.api / ".gitignore").write_text("build/\n_chopchop/\n")
+        out = self.cli("--write", self.answers(workspace=str(self.api / "_chopchop")))
+        self.assertEqual((self.api / ".gitignore").read_text(), "build/\n_chopchop/\n")
+        self.assertNotIn("Updated:", out)
+        self.assertNotIn("_chopchop", (self.api / ".git" / "info" / "exclude").read_text())
+
+    def test_write_inside_repo_twice_adds_the_line_once(self):
+        for _ in range(2):
+            self.cli("--write", self.answers(workspace=str(self.api / "_chopchop")))
+        text = (self.api / ".git" / "info" / "exclude").read_text()
+        self.assertEqual(text.count("_chopchop/"), 1)
 
     def test_rerun_keeps_extras_and_backs_up(self):
         ws = self.root / "_chopchop"
@@ -213,7 +284,7 @@ class PluginTest(unittest.TestCase):
                                                           "ref": "v%s" % manifest["version"]})
         names = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
         self.assertEqual(names, ["auto", "check", "code", "comments", "dashboard", "design", "diagram", "groom", "init", "learn",
-                                 "review", "run", "spec", "stories", "tasks", "update"])
+                                 "list", "review", "run", "spec", "stories", "tasks", "update"])
         for name in names:
             text = (SKILLS / name / "SKILL.md").read_text()
             self.assertTrue(text.startswith("---\nname: %s\n" % name), name)
@@ -227,6 +298,13 @@ class PluginTest(unittest.TestCase):
             self.assertTrue(text.startswith("---\nname: %s\ndescription: " % name), name)
             self.assertNotIn("Agent", text.split("---")[1], name)  # helpers never start helpers
             self.assertNotIn("\u2014", text, name)
+
+    def test_list_skill_relays_lines_and_never_approves(self):
+        text = (SKILLS / "list" / "SKILL.md").read_text()
+        for must in ["--next", "Never read the code", "Agents never approve", "--reviewed",
+                     "Ask the user only when the script prints an Ask: line", "--no-pause"]:
+            self.assertIn(must, text)
+        self.assertNotIn("approved_by", text)  # the agent mark is reviewed_by, a person's yes is not written here
 
 
 if __name__ == "__main__":

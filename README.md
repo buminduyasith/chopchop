@@ -167,6 +167,7 @@ Everything is on the dashboard's Review tab and in `comments.md`.
 | `/chopchop:check <feature>` | Compares the design with the requirements: conflicts, gaps, extras, questions. |
 | `/chopchop:tasks <feature>` | Cuts the spec into tasks and makes the feature branch after your yes. |
 | `/chopchop:auto <feature>` | The build loop. `--resume` carries on. `--status` shows the run. `--retry T02` restarts a stopped task. `--wave` pauses after each wave. |
+| `/chopchop:list "<message>"` | One message becomes a feature list in plain words. You approve the list, and that is the only yes. Then for each feature fresh agents write the design and spec, a separate reviewer checks them, and the build loop opens the PRs. `--status` shows where each feature stands. |
 | `/chopchop:code T02` | One task by hand, up to an open PR. |
 | `/chopchop:review` | A fresh review of your pending changes, in any git repo. `--fix` applies the safe fixes. |
 | `/chopchop:diagram` | Draws or fixes the design's two pictures. |
@@ -215,6 +216,7 @@ For each task, in order:
     the developer agents follow it; a repo's own style file wins when they disagree
   - `styles/payments-web.md`: a code style written from the code (optional)
   - `repos/payments-api.md`: how to build, test and open PRs in that repo
+  - `lists/`: one folder per feature list, `001-refund-extras/` with `list.md` (you approve it) and `list.json`
   - `001-PAY-120-refunds/`: one folder per feature
     - `requirements/`
       - `requirement.md`: the stories as the BA wrote them, or your idea as you said it
@@ -300,7 +302,7 @@ styles, a ledger service nobody mentions, and code that changed after it was cit
 ```sh
 claude --plugin-dir .                 # try local changes; /reload-plugins after each edit
 claude plugin validate . --strict
-for s in stories tasks code init check update learn design diagram spec review auto groom run dashboard comments; do
+for s in stories tasks code init check update learn design diagram spec review auto groom run dashboard comments list; do
   (cd skills/$s && python3 -m unittest discover -s tests)
 done
 claude plugin eval . --scaffold       # agent evals on the sample project (slow: real runs)

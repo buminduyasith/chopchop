@@ -1,7 +1,7 @@
 """Watch the workspace for changed files, and tell every open page.
 
 The watcher looks at file times and sizes about once a second. It never reads a file. When
-something under a feature changes, it publishes one "changed" message with the feature numbers.
+something under a feature or a list changes, it publishes one "changed" message with the numbers and folders.
 The hub hands each message to every open page (one queue per page).
 """
 
@@ -63,7 +63,7 @@ def updated(folder):
 
 
 def scopes(workspace):
-    """What the page can ask for, and the folders behind each: features, loose PR stores, the system map."""
+    """What the page can ask for, and the folders behind each: features, feature lists, loose PR stores, the system map."""
     ws = Path(workspace)
     out = {}
     names = []
@@ -90,6 +90,15 @@ def scopes(workspace):
                         if p.is_dir(follow_symlinks=False):
                             out.setdefault(("pr", p.name), []).append(p.path)
                             names.append("prs/" + p.name)
+            except OSError:
+                pass
+        elif is_dir and e.name == "lists":
+            try:
+                with os.scandir(e.path) as inner:
+                    for p in sorted(inner, key=lambda x: x.name):
+                        if p.is_dir(follow_symlinks=False):
+                            out.setdefault(("l", p.name), []).append(p.path)
+                            names.append("lists/" + p.name)
             except OSError:
                 pass
         elif is_dir and e.name == "system":
@@ -162,6 +171,7 @@ class Watcher(threading.Thread):
         return {
             "features": sorted(k[1] for k in keys if k[0] == "f"),
             "prs": sorted(k[1] for k in keys if k[0] == "pr"),
+            "lists": sorted(k[1] for k in keys if k[0] == "l"),
             "system": any(k[0] == "system" for k in keys),
             "home": home != home_before or any(set(now) ^ set(before)),
             "ts": stamp(),
