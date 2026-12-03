@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
 
 import chopchop_factory  # noqa: E402
-from chopchoplib import features, migrate, stage  # noqa: E402
+from chopchoplib import events, features, migrate, stage  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 DESIGN = "# Refunds\n\n## 1. Summary and the ask\n\nA refund can be partial.\n"
@@ -239,6 +239,43 @@ class StationHookTest(Base):
         d = json.loads(run("--list", "--json", ws=self.ws))
         self.assertEqual([(r["number"], r["layout"]) for r in d["features"]], [(1, 2), (2, 1)])
         self.assertEqual(d["features"][1]["stage"], "groom")
+
+
+class GateLessonTest(Base):
+    def inbox(self):
+        return sorted((self.ws / "lessons" / "inbox").glob("*.json"))
+
+    def test_feedback_writes_one_candidate_per_note(self):
+        self.triage()
+        self.scope(approved=False)
+        out = run("--feedback", "1", "scope", "--note", "Refunds over 30 days are out.", "--note", "Name the email.",
+                  "--by", "Asha", ws=self.ws)
+        self.assertIn("Noted:    2 change(s) asked at the scope gate", out)
+        self.assertIn("Next:     the groom skill with `1`", out)
+        files = self.inbox()
+        self.assertEqual(len(files), 2)
+        data = json.loads(files[0].read_text())
+        self.assertEqual((data["signal"], data["state"], data["feature"]), ("gate_change", "candidate", self.feature.name))
+        self.assertEqual(data["proposal"]["lands_in"], "notes/learned.md")
+        self.assertEqual(data["source"]["text"], "Refunds over 30 days are out.")
+        self.assertTrue(data["id"].endswith("-001-1") and files[0].name == data["id"] + ".json")
+        texts = [e["text"] for e in events.read(self.fl)]
+        self.assertTrue(any(t.startswith("Change asked at the scope gate") for t in texts), texts)
+
+    def test_no_candidate_when_lessons_are_off(self):
+        self.config("learning:\n  lessons: off\n")
+        self.design()
+        run("--feedback", "1", "design", "--note", "Use the queue.", ws=self.ws)
+        self.assertEqual(self.inbox(), [])
+
+    def test_approve_with_changes_uses_the_same_helper(self):
+        self.design()
+        written = chopchop_factory.gate_lessons(self.ws, self.feature, "design", ["Draw the retry.", " "], "Lee")
+        self.assertEqual(len(written), 1)
+        self.assertEqual(json.loads(Path(written[0]).read_text())["source"]["ref"], "design design.md")
+
+    def test_feedback_needs_notes(self):
+        self.assertIn("Give the notes", run("--feedback", "1", "spec", ws=self.ws, code=2))
 
 
 if __name__ == "__main__":

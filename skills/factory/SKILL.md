@@ -34,7 +34,7 @@ station while you work.
 | a tracker key or link, an idea, a feature, or nothing | Step 1. |
 | the same, with `--auto` | Step 1. Pass `--auto` to groom, design and spec, and do not ask "Start?" before the build. The gates still need their owner. |
 | `approve`, `approve Asha`, "looks good", "go ahead" at a gate | Step 3. |
-| notes on a document ("change the limit to 14 days", the lead's notes) | Feedback at the open gate. Give the notes to that document's skill (groom for the scope, design, spec), then step 1. |
+| notes on a document ("change the limit to 14 days", the lead's notes) | Feedback at the open gate. First record them: `--feedback <number> <gate> --note "..." --by "<name>"`, one `--note` per change (it also keeps each as a lesson candidate). Then give the notes to that document's skill (groom for the scope, design, spec), then step 1. |
 | "the story changed" | Start the `stories` skill with the feature number to read the tracker again. Show the user what changed. Then step 1: only the documents the change touches are written again. |
 | "drop it" | Ask why in one short question if they did not say. Then `--drop <number> --why "<reason>" --by "<name>"`. Say the branches and PRs are kept. Stop. |
 | `--list`, "where are we", "what is waiting" | `--list`, show its lines, stop. |

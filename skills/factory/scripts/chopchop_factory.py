@@ -7,6 +7,8 @@ Usage
   chopchop_factory.py --approve REF scope|brief|design|spec --by "Name" [--result approved|conditions|changes] [--note "..."]
   chopchop_factory.py --reviewed REF scope|brief|design|spec --by AGENT   an agent's review mark (never an approval)
   chopchop_factory.py --drop REF --why "..." [--by "Name"]          a person drops the feature
+  chopchop_factory.py --feedback REF scope|brief|design|spec --note "..." [--by "Name"]
+                                                                   a person asks for changes at a gate
 
 "text" can be a feature (number, epic key, part of its name), a tracker key or link that is not
 here yet, or an idea in plain words. With no text: the only feature, or the list.
@@ -17,6 +19,10 @@ build, review, done. Gates: scope (brief in v1), design and spec. Who says yes a
 comes from chopchop.yaml (lines.factory.gates): you, lead, agent or none.
 This script only reads the files and says where things stand (chopchoplib/stage.py). The skills
 do the work. chopchop_run.py is a second name for this script.
+
+--feedback (and --approve with --result conditions or changes) records the notes in the activity
+log and, unless chopchop.yaml says `learning: {lessons: off}`, writes one gate_change lesson
+candidate per note to _chopchop/lessons/inbox/ (docs/factory/CONTRACTS.md 5.5).
 
 --where also starts the dashboard, unless chopchop.yaml says `dashboard: {auto: false}`.
 A broken chopchop.yaml stops every command with its problems, each with its line.
@@ -41,7 +47,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "stage.py").is_file():
 sys.path.insert(0, str(TASKS / "scripts"))
 
 from chopchoplib import config as configlib  # noqa: E402
-from chopchoplib import events, features, reviewed, stage  # noqa: E402
+from chopchoplib import events, features, layout, reviewed, stage  # noqa: E402
 from chopchoplib.config import CONFIG_FILE, ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
 
@@ -265,9 +271,71 @@ def cmd_approve(args, ws):
     if out.returncode != 0:
         print(out.stderr.rstrip("\n") or "Error: the %s could not be approved." % what, file=sys.stderr)
         return out.returncode
+    if what == "design" and (args.result or "approved").lower() != "approved":
+        for path in gate_lessons(ws, feature, what, args.note or [], name):
+            print("Lesson:   %s" % path)
     st = stage.read(features.resolve(ws, str(feature.number)))
     events.log(feature, "run", "Now at %s" % st["label"].lower())
     print("Now:      %s" % stage.line(st))
+    return 0
+
+
+# --------------------------------------------------------------------------- lessons from the gates
+
+
+def gate_lessons(ws, feature, gate, notes, by=None):
+    """One gate_change lesson candidate per note (CONTRACTS.md 5.5). Nothing when lessons are off.
+    Never fails the command: a broken config or a full disk only means no candidate."""
+    notes = [str(n).strip() for n in notes if str(n).strip()]
+    try:
+        cfg = configlib.load(ws, strict=False)
+        if not notes or cfg.lessons() == "off":
+            return []
+        inbox = layout.workspace(ws).lessons_inbox
+        inbox.mkdir(parents=True, exist_ok=True)
+        now = datetime.now()
+        stamp = now.strftime("%Y%m%d-%H%M%S")
+        doc = feature.layout.gate_doc(gate)
+        written = []
+        for note in notes:
+            n = len(list(inbox.glob("%s-%03d-*.json" % (stamp, feature.number)))) + 1
+            lid = "%s-%03d-%d" % (stamp, feature.number, n)
+            data = {"version": 1, "id": lid, "created": now.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "feature": feature.name, "signal": "gate_change",
+                    "source": {"kind": "gate", "ref": "%s %s" % (gate, doc.name), "url": None, "text": note,
+                               "by": by or None},
+                    "proposal": {"lands_in": "notes/learned.md", "repo": None, "for": None, "rule": None,
+                                 "text": "A standing note for the writer of the %s: %s" % (gate, note)},
+                    "state": "candidate", "why": None, "decided_by": None, "decided": None}
+            path = inbox / ("%s.json" % lid)
+            path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            written.append(str(path))
+        return written
+    except Exception:  # noqa: BLE001  a lesson must never break a gate
+        return []
+
+
+def cmd_feedback(args, ws):
+    """A person asks for changes at a gate. The notes go to the log and become lesson candidates.
+    The document's own skill makes the changes; this only records them."""
+    ref, what = args.feedback
+    what = what.lower()
+    if what not in SCRIPTS:
+        raise UsageError("Feedback on what? One of: scope, brief, design, spec.")
+    notes = [n for n in args.note or [] if n.strip()]
+    if not notes:
+        raise UsageError('Give the notes: --note "what to change" (can repeat).')
+    feature = features.resolve(ws, ref)
+    gate = gate_name(feature, what)
+    for note in notes:
+        events.log(feature, gate if gate in events.KINDS else "note", "Change asked at the %s gate: %s" % (gate, note),
+                   by=(args.by or "").strip() or None)
+    written = gate_lessons(ws, feature, gate, notes, (args.by or "").strip())
+    skill = stage.GATE_SKILL[gate]
+    emit(args, {"gate": gate, "notes": notes, "lessons": written, "next": {"skill": skill, "args": str(feature.number)}},
+         ["Noted:    %d change(s) asked at the %s gate" % (len(notes), gate)] +
+         ["Lesson:   %s" % p for p in written] +
+         ["Next:     the %s skill with `%d` and these notes, then --where %d" % (skill, feature.number, feature.number)])
     return 0
 
 
@@ -329,10 +397,11 @@ def build_parser():
     p.add_argument("--approve", nargs=2, metavar=("REF", "WHAT"), help="a person approves: scope (brief), design or spec")
     p.add_argument("--reviewed", nargs=2, metavar=("REF", "WHAT"), help="an agent's review mark on scope, design or spec")
     p.add_argument("--drop", metavar="REF", help="a person drops the feature")
+    p.add_argument("--feedback", nargs=2, metavar=("REF", "WHAT"), help="a person asks for changes at a gate")
     p.add_argument("--why", help="with --drop: the reason")
     p.add_argument("--by", help="with --approve: who approves. With --reviewed: which agent. With --drop: who")
     p.add_argument("--result", help="with --approve design: approved, conditions or changes")
-    p.add_argument("--note", action="append", help="with --approve: a condition or a change needed; can repeat")
+    p.add_argument("--note", action="append", help="with --approve or --feedback: a condition or a change; can repeat")
     p.add_argument("--no-dashboard", dest="no_dashboard", action="store_true", help="do not start the dashboard")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--workspace", help="the _chopchop folder (default: found from here)")
@@ -349,6 +418,8 @@ def main(argv=None):
             return cmd_reviewed(args, ws)
         if args.drop:
             return cmd_drop(args, ws)
+        if args.feedback:
+            return cmd_feedback(args, ws)
         if args.list:
             return cmd_list(args, ws)
         return cmd_where(args, ws)
