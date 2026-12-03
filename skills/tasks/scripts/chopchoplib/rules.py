@@ -15,7 +15,8 @@ an id when rules above it are removed. `<file>` is all, the repo name, learned, 
 
 Globs are matched against repo-relative paths: `*` is any text inside one folder, `**` crosses
 folders (`**/` may match no folder at all), `?` is one letter, `{a,b}` is a or b. A glob with
-no `/` matches the file name in any folder, like `.gitignore` does.
+no `/` matches the file name in any folder, like `.gitignore` does. Case does not matter
+(`*mapper*.xml` finds `UserMapper.xml`).
 
 Standard library only. CONTRACTS.md section 5.2 has the shapes.
 """
@@ -129,7 +130,7 @@ def glob_regex(pattern):
             if "/" not in p:
                 p = "**/" + p  # no folder in the glob: the file name in any folder
             parts.append(_to_regex(p))
-        _CACHE[pattern] = re.compile("^(?:%s)$" % "|".join(parts))
+        _CACHE[pattern] = re.compile("^(?:%s)$" % "|".join(parts), re.IGNORECASE)
     return _CACHE[pattern]
 
 
