@@ -570,6 +570,13 @@ def write_brief(run, tid, ctx, forbid=()):
         lines += ["- %s (%s, %s) %s: %s" % (x, b["repo"], b.get("commit"), b["title"], b.get("note") or "no note")
                   for x, b in built]
         lines.append("")
+    style = gitops.commit_style(ctx["repo_path"]) if Path(ctx["repo_path"]).is_dir() else {}
+    if style.get("examples"):
+        lines += ["## Commit style", "",
+                  "Write the `commit` subject the way this repo does. Its last subjects:", ""]
+        lines += ["- `%s`" % x for x in style["examples"][:5]]
+        lines += ["", "The script fixes the form (conventional or not) and adds the task id. Never commit yourself.",
+                  ""]
     example = {"task": tid, "ok": True, "blocked": None, "files": ["path/of/each/file/you/changed"],
                "tests": ["the_test_names_you_wrote"],
                "notes": "1 to 3 lines later tasks need: what you added and where.",
@@ -748,6 +755,7 @@ def task_report(run, tid, t, match):
     """Write the task's review report (work/reviews/<TID>.json) from every round so far.
     Then write lesson candidates for a rule broken in 3 or more tasks. Returns the report."""
     rounds = []
+    ran = {}  # every reviewer that ran a round, also when it found nothing
     for k in range(1, t["round"] + 1):
         f = run.dir(tid) / ("review-%d" % k) / review.SORTED
         if f.is_file():
@@ -755,7 +763,12 @@ def task_report(run, tid, t, match):
                 rounds.append(json.loads(f.read_text(encoding="utf-8")))
             except ValueError:
                 continue
-    report = review.build_report(tid, t["repo"], rounds, match)
+            ran["base"] = ran.get("base", 0) + 1
+            for extra in sorted(run.dir(tid).glob("review-%d-*" % k)):
+                if (extra / "findings.json").is_file():
+                    name = extra.name[len("review-%d-" % k):]
+                    ran[name] = ran.get(name, 0) + 1
+    report = review.build_report(tid, t["repo"], rounds, match, reviewers=ran or None)
     review.write_report(layout.feature(run.feature.path).review_report(tid), report)
     try:
         lessons = ruleslib.context(run.ws, t["repo"], []).get("lessons", "off")

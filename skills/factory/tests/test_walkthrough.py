@@ -322,6 +322,51 @@ SPEC_PROSE = {1: "Support gives a refund with a reason.", 2: "The words this spe
               12: "Only support gives refunds.", 13: "What every task agrees on.", 19: "Ship api first, then web."}
 
 
+API_V1 = """def refund(order, reason):
+    if len(reason) < 3 or len(reason) > 200:
+        raise ValueError("A reason has 3 to 200 letters.")
+    return {"order": order, "reason": reason}
+"""
+API_V2 = """def refund(order, reason):
+    \"\"\"Give a refund for the order, with a reason of 3 to 200 letters.\"\"\"
+    if len(reason) < 3 or len(reason) > 200:
+        raise ValueError("A reason has 3 to 200 letters.")
+    return {"order": order, "reason": reason}
+"""
+API_TEST = """import unittest
+import sys
+sys.path.insert(0, 'src')
+import refund
+
+
+class T(unittest.TestCase):
+    def test_refund_keeps_the_reason(self):
+        self.assertEqual(refund.refund(1, 'late box'), {'order': 1, 'reason': 'late box'})
+"""
+API_TEST_MORE = API_TEST + """
+    def test_short_reason_is_refused(self):
+        with self.assertRaises(ValueError):
+            refund.refund(1, 'ok')
+"""
+WEB = """def page(reason=None):
+    \"\"\"The order page, with the refund reason when there is one.\"\"\"
+    return 'order' if not reason else 'order. Refund reason: %s' % reason
+"""
+WEB_TEST = """import unittest
+import sys
+sys.path.insert(0, 'src')
+import page
+
+
+class T(unittest.TestCase):
+    def test_page_says_order(self):
+        self.assertEqual(page.page(), 'order')
+
+    def test_page_shows_the_reason(self):
+        self.assertIn('late box', page.page('late box'))
+"""
+
+
 def git(path, *args):
     out = subprocess.run(["git"] + list(args), cwd=str(path), capture_output=True, text=True)
     if out.returncode != 0:
@@ -446,6 +491,7 @@ class WalkthroughTest(Walk):
         self.step_design()
         self.step_spec()
         self.step_tasks()
+        self.step_build()
 
     # ----- 0. no workspace: the factory says init, init writes the new shape
 
@@ -618,3 +664,77 @@ class WalkthroughTest(Walk):
             self.assertIn(self.branch, text)
             self.assertIn(".worktrees", text)
         self.at("build", "chopchop", "auto", "1")
+
+    # ----- 7. the build loop: builder, reviewers, sort, fix, commit, for each task
+
+    def auto(self, *argv, code=0):
+        return self.run_script("auto", *argv, code=code)
+
+    def run_state(self):
+        return json.loads(self.fl().auto.read_text())
+
+    def builder(self, tid, repo, files, commit):
+        """What a chopchop:builder does: change the files in the worktree, run the check, write its report."""
+        where = Path(self.run_state()["repos"][repo]["path"])
+        self.assertIn(".worktrees", str(where))
+        for rel, text in files.items():
+            (where / rel).write_text(text)
+        report = self.fl().work / "auto" / tid / "report.json"
+        report.write_text(json.dumps({"task": tid, "ok": True, "blocked": None, "files": list(files),
+                                      "tests": ["test_refund_keeps_the_reason"], "notes": "Built.", "commit": commit}))
+        self.run_script("code", tid, "--verify")
+
+    def reviewers(self, tid, base, extra=None):
+        """What the chopchop:code-reviewer agents do: write findings next to their pack."""
+        folder = Path(self.run_state()["tasks"][tid]["pack"]).parent
+        (folder / "findings.json").write_text(json.dumps({"findings": base}))
+        if extra is not None:
+            (folder.parent / (folder.name + "-security") / "findings.json").write_text(json.dumps({"findings": extra}))
+
+    def step_build(self):
+        out = self.auto("--plan", "1")
+        self.assertIn("PRs:      one draft PR per repo, from %s into %s" % (self.branch, BASE), out)
+        self.auto("--start", "1")
+        self.at("build", "chopchop", "auto")
+
+        # T01 in api: the must rule is broken, fixed in round 2, then a should note
+        out = self.auto("--next")
+        self.assertIn("Task:     T01", out)
+        brief = (self.fl().work / "auto" / "T01" / "brief.md").read_text()
+        self.assertIn("all:R1", brief)                    # the builder gets the rules before it writes
+        self.assertIn("Commit style", brief)              # and how this repo writes commit subjects
+        self.assertIn("feat: add the order page", brief)
+        self.builder("T01", "api", {"src/refund.py": API_V1, "tests/test_refund.py": API_TEST}, "add the refund reason")
+        out = self.auto("--review", "T01")
+        self.assertIn("all:R1", out)
+        self.assertIn("Extra:    security reviewer", out)
+        self.reviewers("T01", [{"file": "src/refund.py", "line": 1, "kind": "style", "severity": "medium",
+                                "group": "fix", "rule": "all:R1", "what": "refund has no docstring"}], extra=[])
+        out = self.auto("--sort", "T01")
+        self.assertIn("Sorted:   1 fix", out)
+        self.assertIn("Fix:", out)
+        self.builder("T01", "api", {"src/refund.py": API_V2}, "add the refund reason")
+        self.auto("--review", "T01")
+        self.reviewers("T01", [{"file": "src/refund.py", "line": 3, "kind": "style", "severity": "low",
+                                "rule": "all:R2", "what": "The error line could be shorter"}])
+        out = self.auto("--sort", "T01")
+        self.assertIn("1 note", out)
+        self.assertIn("Next:     --commit T01", out)
+        out = self.auto("--commit", "T01")
+        tree = layout.workspace(self.ws).worktree(self.feature(), "api")
+        self.assertEqual(git(tree, "log", "-1", "--format=%s"), "feat: add the refund reason (T01)")
+        report = json.loads(self.fl().review_report("T01").read_text())
+        self.assertEqual({r["id"]: r["result"] for r in report["rules"]}, {"all:R1": "broken", "all:R2": "note"})
+        self.assertEqual([r["name"] for r in report["reviewers"]], ["base", "security"])
+        self.at("build", "chopchop", "auto")
+
+        # T02 in web: clean
+        out = self.auto("--next")
+        self.assertIn("Task:     T02", out)
+        self.builder("T02", "web", {"src/page.py": WEB, "tests/test_page.py": WEB_TEST}, "show the refund reason")
+        out = self.auto("--review", "T02")
+        self.assertNotIn("Extra:", out)                    # the security reviewer is for api only
+        self.reviewers("T02", [])
+        self.auto("--sort", "T02")
+        self.auto("--commit", "T02")
+        self.assertIn("nothing", self.auto("--next"))
