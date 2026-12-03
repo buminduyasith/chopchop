@@ -133,6 +133,8 @@ def line(row, fl, cfg=None, size=None, proof=None):
     legacy = steps.get("groom") == "skipped" and steps.get("brief") == "skipped"
     if row.get("list") and stage == "done" and (row["list"] or {}).get("step") != "done":
         station, who = "land", row.get("waiting_on")    # pushed, not finished: land is on
+    if stage == "dropped" and not row.get("error"):
+        return dropped_line(fl, cfg, size)
     if row.get("error") or station is None:
         return {"stations": [], "at": None, "factory": is_factory(fl, row), "waiting_on": None, "waiting_who": None}
     done = station == "done"
@@ -161,6 +163,26 @@ def line(row, fl, cfg=None, size=None, proof=None):
             "waiting_on": who if not done or after else None,
             "waiting_who": row.get("waiting_who") if not done or after else None,
             "part": BUILD_PART.get(stage) if station == "build" else None, "after": after}
+
+
+STATION_DONE = {"intake": "requirement", "triage": "scope", "design": "design", "spec": "spec", "build": "tasks_dir",
+                "land": "land_json"}
+
+
+def dropped_line(fl, cfg=None, size=None):
+    """A dropped feature: the stations it reached are done, the rest skipped. Nobody waits."""
+    out = []
+    for sid, label in STATIONS:
+        path = getattr(fl, STATION_DONE[sid])
+        reached = path.is_dir() and any(path.iterdir()) if sid == "build" else path.is_file()
+        item = {"id": sid, "label": label, "state": "done" if reached else "skipped", "gate": None, "who": None}
+        gate = GATE_OF.get(sid)
+        if gate:
+            g = cfg_gate(cfg, gate, size) if fl.is_v2 else V1_GATES[gate]
+            item["gate"], item["who"] = g, GATE_WHO.get(g, g)
+        out.append(item)
+    return {"stations": out, "at": None, "factory": is_factory(fl), "waiting_on": None, "waiting_who": None,
+            "part": None, "after": None, "dropped": True}
 
 
 def build_parts(stage, state, proof):

@@ -1330,7 +1330,7 @@ function stepLine(f) {
     if (s.state === "now" || s.state === "waiting") at = i + 1;
   });
   const done = reallyDone(f);
-  const text = done ? "All " + steps.length + " steps done" : (at ? "Step " + at + " of " + steps.length + ": " + f.label : (f.label || ""));
+  const text = f.stage === "dropped" ? "Dropped" : done ? "All " + steps.length + " steps done" : (at ? "Step " + at + " of " + steps.length + ": " + f.label : (f.label || ""));
   line.setAttribute("aria-label", text);
   return [line, el("div", { class: "scap" }, el("span", null, text))];
 }
@@ -1766,7 +1766,7 @@ function progressCard(f) {
   const doneN = steps.filter(function (s) { return s.state === "done"; }).length;
   const skipN = steps.filter(function (s) { return s.state === "skipped"; }).length;
   const cur = at >= 0 ? steps[at] : null;
-  const head = reallyDone(f) ? "All " + steps.length + " steps done"
+  const head = f.stage === "dropped" ? "Dropped" : reallyDone(f) ? "All " + steps.length + " steps done"
     : "Step " + (at + 1) + " of " + steps.length + (cur ? " · " + cur.label : "");
   const bars = el("ol", { class: "bars", "aria-label": "The " + steps.length + " steps", style: "--n:" + steps.length });
   let nextShown = false;

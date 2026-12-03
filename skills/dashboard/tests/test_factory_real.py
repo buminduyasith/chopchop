@@ -200,6 +200,25 @@ class Pages(Workspace):
         self.assertEqual(len(data.feature(self.ws, 7)["lessons"]), 2)
 
 
+class Dropped(unittest.TestCase):
+    def test_a_dropped_feature_shows_where_it_stopped_and_waits_for_nobody(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            b = factory_real.Builder(tmp)
+            b.workspace()
+            f = b.intake(1)
+            b.triage(f)
+            b.scope(f, approve="Asha")
+            factory_real.run(factory_real.SKILLS / "factory" / "scripts" / "chopchop_factory.py", "--drop", "1",
+                             "--why", "The team chose another way.", "--by", "Asha", "--workspace", b.ws)
+            home = data.home(b.ws)
+            (row,) = home["features"]
+            self.assertEqual(row["stage"], "dropped")
+            self.assertEqual([s["state"] for s in row["line"]["stations"]],
+                             ["done", "done", "skipped", "skipped", "skipped", "skipped"])
+            self.assertIsNone(row["line"]["waiting_on"])
+            self.assertEqual(home["waiting"], [])
+
+
 class LessonsYesNo(unittest.TestCase):
     """Yes and no from the page call the real lessons script, through the server."""
 
