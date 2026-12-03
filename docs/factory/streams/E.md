@@ -88,9 +88,16 @@ triager's own verdict), `fix`, `was`, `decided_by`. Readers can ignore all of th
 
 ## Not done
 
-- The comments skill is not moved to `layout` / `config.load()` yet (it still reads the raw
-  config and builds `work/comments/` by hand, which is the same path in v1 and v2). Its tests pass.
+- The comments skill is moved only in part: repo paths and the ignore/keep lists now come from
+  `config.load()` (so a new-shape config with paths relative to `_chopchop/` works). It still uses
+  `load_config()` for the rest and builds `work/comments/` by hand (the same path in v1 and v2).
+  Its report stays `comments.md`. Its tests pass.
 - land does not fetch PR state through a host other than GitHub (the comments ingest path covers
   reading comments only).
 - Rules for replies are checked by the script; the wording of the triager's `why` is not.
 - `stage.land_view` is stream A's. The factory SKILL.md must route the land station to this skill.
+
+## Changes outside my files
+
+- `skills/init/tests/test_init.py` (stream A): one line, `land` added to the expected skill list,
+  so the init tests stay green with the new skill. Streams that add skills (F, G) need the same.
