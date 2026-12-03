@@ -283,6 +283,21 @@ def feature_size(fl, metas, triage):
     return None
 
 
+SHORT_FORM = {"design": "a short design, under about 80 lines: the Summary, the flow, the one decision and why, "
+                        "and the scope (in and out). No other sections.",
+              "spec": "a short spec, under about 200 lines: one work package when it fits, and only the sections "
+                      "it needs."}
+
+
+def triage_size(feature):
+    """small, medium, large or None: the size triage gave the feature (v2 triage.json), else the scope's
+    (or brief's) front matter. Small work gets the short form of the design and the spec."""
+    fl = layout.feature(feature)
+    triage = _json(fl.triage_json) if fl.is_v2 else None
+    scope = read_front_matter(fl.scope) if fl.scope.is_file() else None
+    return feature_size(fl, {"brief": scope}, triage if isinstance(triage, dict) else None)
+
+
 # --------------------------------------------------------------------------- the stage
 
 

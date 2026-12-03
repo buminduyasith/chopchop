@@ -111,5 +111,30 @@ class V2BuildTest(V2Base):
         self.assertIn("work/design/flow.json has problems", self.design("--build", code=2))
 
 
+class V2SmallWorkTest(V2Base):
+    def triage(self, size):
+        fl = self.feature.layout
+        fl.triage_json.parent.mkdir(parents=True, exist_ok=True)
+        fl.triage_json.write_text(json.dumps({"version": 1, "size": size, "ready": True}))
+
+    def test_small_work_gets_the_short_form(self):
+        self.triage("small")
+        d = json.loads(self.design("--prepare", "--json"))
+        self.assertEqual(d["triage_size"], "small")
+        self.assertIn("under about 80 lines", d["short_form"])
+        self.assertIn("Size:     small (from triage)", self.design("--prepare"))
+        self.design("--scaffold")  # no --size: the triage size
+        meta, _ = chopchop_design.read_design(self.paths)
+        self.assertEqual(meta["size"], "small")
+
+    def test_other_sizes_get_the_full_design(self):
+        self.triage("large")
+        d = json.loads(self.design("--prepare", "--json"))
+        self.assertIsNone(d["short_form"])
+        self.design("--scaffold")
+        meta, _ = chopchop_design.read_design(self.paths)
+        self.assertEqual(meta["size"], "large")
+
+
 if __name__ == "__main__":
     unittest.main()

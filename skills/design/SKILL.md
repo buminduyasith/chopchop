@@ -57,6 +57,10 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
   - An answer in grooming is a **decision already made**. Never ask it again, in round 1 or
     round 2. Use it, and cite it as "grooming Q3" where the design leans on it.
   A brief that is not approved yet: say so in one line, and go on.
+- **Small work** (`short_form` is set, the `Size: small (from triage)` line): triage sized this
+  feature small. Write the short form the line names: a design under about 80 lines with the
+  Summary, the flow, the one decision and why, and the scope (in and out). No other sections.
+  Scaffold with `--size small`. Use few helpers (the small plan).
 
 ## 2. Helper settings (first time only)
 

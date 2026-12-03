@@ -48,7 +48,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "designdoc.py").is_file():
     sys.exit("Error: design needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import board, cite, designdoc, diagrams, events, features, helpers, layout, options, systemmap  # noqa: E402
+from chopchoplib import board, cite, designdoc, diagrams, events, features, helpers, layout, options, stage, systemmap  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
@@ -154,8 +154,10 @@ def prepare(ws, cfg, ref):
     opts = load_json(paths.options, "work/options.json")
     team = layout.workspace(ws).team_decisions
     bmeta = features.read_front_matter(paths.brief)
+    size = stage.triage_size(feature)
     return {
         "feature": feature.as_dict(),
+        "triage_size": size, "short_form": stage.SHORT_FORM["design"] if size == "small" else None,
         "workspace": str(ws),
         "requirements": {"file": str(feature.file) if feature.file.is_file() else None, "stories": stories,
                          "items": [{"id": r["id"], "kind": r["kind"], "text": r["text"][:300]} for r in items]},
@@ -212,6 +214,10 @@ def print_prepare(d):
                             else "not started"))
     if d["options"]["exists"] and d["options"]["unpicked"]:
         print("Choices:  not picked yet: %s" % ", ".join(str(n) for n in d["options"]["unpicked"]))
+    if d["short_form"]:
+        print("Size:     small (from triage). Write %s Scaffold with --size small." % d["short_form"])
+    elif d["triage_size"]:
+        print("Size:     %s (from triage). Scaffold with --size %s." % (d["triage_size"], d["triage_size"]))
     print("Team:     %s" % (d["team_decisions"]["file"] if d["team_decisions"]["exists"] else "no team-decisions.md yet"))
 
 
@@ -219,6 +225,7 @@ def print_prepare(d):
 
 
 def scaffold(ws, ref, size, title):
+    size = size or stage.triage_size(features.resolve(ws, ref)) or "medium"
     feature = features.resolve(ws, ref)
     paths = Paths(feature)
     if size not in helpers.SIZES:
@@ -568,7 +575,7 @@ def main(argv=None):
     p.add_argument("--model")
     p.add_argument("--effort")
     p.add_argument("--scaffold", action="store_true")
-    p.add_argument("--size", default="medium")
+    p.add_argument("--size", help="small, medium or large (default: the size triage gave, else medium)")
     p.add_argument("--title")
     p.add_argument("--options", action="store_true", help="check work/options.json and write options.md")
     p.add_argument("--failures", action="store_true")

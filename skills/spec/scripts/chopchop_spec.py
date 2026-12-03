@@ -41,7 +41,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "specdata.py").is_file():
     sys.exit("Error: spec needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, layout, specdata  # noqa: E402
+from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, layout, specdata, stage  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
@@ -164,8 +164,10 @@ def prepare(ws, cfg, ref):
     # The old style files are in each repo's knowledge list now. "styles" keeps the old key.
     knowledge = {name: list(r.knowledge) for name, r in cfg.repos().items()} if cfg.repos_listed() else {}
     tasks_found = load_tasks(paths)
+    size = stage.triage_size(feature) or (dmeta or {}).get("size")
     return {
         "feature": feature.as_dict(),
+        "size": size, "short_form": stage.SHORT_FORM["spec"] if size == "small" else None,
         "workspace": str(ws),
         "requirements": {"file": str(feature.file) if feature.file.is_file() else None, "stories": stories,
                          "items": [{"id": r["id"], "kind": r["kind"], "text": r["text"][:300]} for r in items]},
@@ -198,6 +200,8 @@ def print_prepare(d):
         if gone:
             print("Missing:  design %s" % ", ".join(gone))
     print("Stories:  %s" % (", ".join(d["requirements"]["stories"]) or "none"))
+    if d["short_form"]:
+        print("Size:     small. Write %s" % d["short_form"])
     print("Spec:     %s" % ("%s (%s)" % (d["files"]["json"], d["spec"]["status"]) if d["spec"]["exists"] else "not started"))
     no_profile = [k for k, v in d["profiles"].items() if not v["exists"]]
     if no_profile:

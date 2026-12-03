@@ -83,5 +83,20 @@ class V2SpecTest(V2Base):
         self.assertIn("No spec.md yet.", self.spec_cmd("--open", code=2))
 
 
+class V2SmallWorkTest(V2Base):
+    def test_small_work_gets_the_short_spec(self):
+        fl = self.feature.layout
+        fl.triage_json.parent.mkdir(parents=True, exist_ok=True)
+        fl.triage_json.write_text(json.dumps({"version": 1, "size": "small", "ready": True}))
+        d = json.loads(self.spec_cmd("--prepare", "--json"))
+        self.assertEqual(d["size"], "small")
+        self.assertIn("under about 200 lines", d["short_form"])
+        self.assertIn("Size:     small. Write a short spec", self.spec_cmd("--prepare"))
+
+    def test_no_triage_size_means_the_full_spec(self):
+        d = json.loads(self.spec_cmd("--prepare", "--json"))
+        self.assertIsNone(d["short_form"])
+
+
 if __name__ == "__main__":
     unittest.main()
