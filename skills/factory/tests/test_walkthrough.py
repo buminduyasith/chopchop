@@ -1,0 +1,515 @@
+"""One feature walked end to end through the factory, the way the main chat runs it.
+
+The test plays the main chat: it runs the REAL scripts in the order skills/factory/SKILL.md (and
+the helper skills it starts) says, and it writes the files an agent would write (the triage
+reports, the scope, the design, the spec, the builder's changes, the review findings, the spec
+checker's result, the triager's verdicts, the retro proposals) as small fakes.
+
+The world: a project folder with two git repos (api and web), each with a bare remote, a v2
+workspace made by init with the new config shape, and a fake gh on PATH. No network.
+
+After every step it asks the factory where the feature stands (station, who it waits for, the
+next skill) and checks the user's own checkouts never moved.
+"""
+
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PLUGIN = HERE.parents[2]
+SKILLS = PLUGIN / "skills"
+sys.path.insert(0, str(SKILLS / "tasks" / "scripts"))
+
+from chopchoplib import features, layout  # noqa: E402
+
+BRANCH_RE = re.compile(r"^feature/IDEA-1-")
+BASE = "dev"
+LONG_DASH = "—"
+
+FAKE_GH = r'''#!%s
+"""A fake gh for the walkthrough. It keeps a small world in world.json and logs every call."""
+import json, os, re, sys
+home = os.environ["FAKE_GH"]
+argv = sys.argv[1:]
+with open(os.path.join(home, "calls.jsonl"), "a") as fh:
+    fh.write(json.dumps({"cwd": os.getcwd(), "argv": argv}) + "\n")
+path = os.path.join(home, "world.json")
+world = json.load(open(path)) if os.path.exists(path) else {"prs": {}, "logs": {}}
+def save():
+    json.dump(world, open(path, "w"), indent=1)
+def key_of(url):
+    m = re.match(r"https://github.com/([^/]+/[^/]+)/pull/(\d+)", url)
+    return "%%s#%%s" %% (m.group(1), m.group(2))
+def opt(name):
+    return argv[argv.index(name) + 1] if name in argv else None
+if argv[:2] == ["auth", "status"]:
+    sys.exit(0)
+if argv[:1] == ["api"] and "user" in argv:
+    print(world.get("me", "chopbot"))
+    sys.exit(0)
+if argv[:2] == ["pr", "create"]:
+    repo = os.path.basename(os.getcwd())
+    n = len(world["prs"]) + 1
+    url = "https://github.com/acme/%%s/pull/%%d" %% (repo, n)
+    world["prs"]["acme/%%s#%%d" %% (repo, n)] = {
+        "body": open(opt("--body-file")).read(), "threads": [], "reviews": [], "comments": [],
+        "view": {"number": n, "url": url, "state": "OPEN", "isDraft": "--draft" in argv, "title": opt("--title"),
+                 "headRefName": opt("--head"), "headRefOid": "abc", "baseRefName": opt("--base"),
+                 "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewDecision": None,
+                 "statusCheckRollup": []}}
+    save()
+    print(url)
+    sys.exit(0)
+if argv[:2] == ["pr", "list"]:
+    head = opt("--head")
+    hits = [p["view"] for p in world["prs"].values() if p["view"]["headRefName"] == head
+            and os.path.basename(os.getcwd()) in p["view"]["url"]]
+    if "--jq" in argv:
+        print(hits[0]["url"] if hits else "")
+    else:
+        print(json.dumps(hits))
+    sys.exit(0)
+if argv[:2] == ["pr", "view"]:
+    pr = world["prs"][key_of(argv[2])]
+    if opt("--json") == "body":
+        print(json.dumps({"body": pr.get("body", "")}))
+    else:
+        print(json.dumps(pr["view"]))
+    sys.exit(0)
+if argv[:2] == ["pr", "ready"]:
+    world["prs"][key_of(argv[2])]["view"]["isDraft"] = False
+    save()
+    sys.exit(0)
+if argv[:2] == ["pr", "edit"]:
+    world["prs"][key_of(argv[2])]["body"] = open(opt("--body-file")).read()
+    save()
+    sys.exit(0)
+if argv[:2] == ["run", "view"]:
+    print(world.get("logs", {}).get(argv[2], "no log"))
+    sys.exit(0)
+if argv[:2] == ["run", "rerun"]:
+    sys.exit(0)
+if argv[:2] == ["api", "graphql"]:
+    fields = {}
+    for i, a in enumerate(argv):
+        if a in ("-f", "-F") and i + 1 < len(argv):
+            k, _, v = argv[i + 1].partition("=")
+            fields[k] = v
+    op = re.search(r"query (\w+)", fields["query"]).group(1)
+    pr = world["prs"]["%%s/%%s#%%s" %% (fields["owner"], fields["name"], fields["number"])]
+    page = {"hasNextPage": False, "endCursor": None}
+    v = pr["view"]
+    if op == "Threads":
+        out = {"viewer": {"login": world.get("me", "chopbot")}, "repository": {"pullRequest": {
+            "title": v.get("title"), "url": v["url"], "state": v["state"], "isDraft": v.get("isDraft"),
+            "reviewDecision": v.get("reviewDecision"), "headRefName": v["headRefName"], "baseRefName": v["baseRefName"],
+            "author": {"login": world.get("me", "chopbot"), "__typename": "User"},
+            "reviewThreads": {"pageInfo": page, "nodes": pr.get("threads", [])}}}}
+    elif op == "Reviews":
+        out = {"repository": {"pullRequest": {"reviews": {"pageInfo": page, "nodes": pr.get("reviews", [])}}}}
+    else:
+        out = {"repository": {"pullRequest": {"comments": {"pageInfo": page, "nodes": pr.get("comments", [])}}}}
+    print(json.dumps({"data": out}))
+    sys.exit(0)
+if argv[:1] == ["api"] and "POST" in argv:
+    world.setdefault("posted", []).append(argv)
+    save()
+    print("https://github.com/posted/%%d" %% len(world["posted"]))
+    sys.exit(0)
+sys.stderr.write("fake gh does not know %%s\n" %% argv)
+sys.exit(1)
+'''
+
+
+SCOPE = """# Scope · Refund reason
+
+## Summary
+
+- Support can give a refund with a reason.
+- Support sees the reason on the order page.
+
+## What you get
+
+Support can say why a refund was given.
+
+## What you see
+
+The order page shows the reason under the refund.
+
+## How to use it
+
+1. Open the order.
+2. Give the refund and type the reason.
+3. See the reason on the order page.
+
+## In scope
+
+- IDEA-1 Support gives a refund with a reason and sees it on the order page.
+- GAP-1 The refund keeps its reason.
+
+## Out of scope
+
+None.
+
+## Rules
+
+- A reason has 3 to 200 letters (IDEA-1). For example: a reason of 2 letters is refused.
+
+## What we assumed
+
+<!-- chopchop:assumed -->
+<!-- /chopchop:assumed -->
+
+## Story by story
+
+<!-- chopchop:verdicts -->
+<!-- /chopchop:verdicts -->
+
+## Decisions
+
+<!-- chopchop:answers -->
+<!-- /chopchop:answers -->
+"""
+
+
+DESIGN = """# Design · Refund reason
+
+## 1. Summary and the ask
+
+Support gives a refund with a reason, and the order page shows the reason.
+
+**The ask:** approve a reason field on the refund, shown on the order page.
+**Size:** 2 repos, 2 tasks in 2 waves.
+
+## 2. High-level design
+
+<!-- chopchop:architecture -->
+<!-- /chopchop:architecture -->
+
+## 3. Why
+
+- The refund has no reason today. `api/src/refund.py:1@{api}`
+
+## 4. Scope
+
+In scope: IDEA-1, GAP-1.
+
+Out of scope: None.
+
+## 5. Main flow and errors
+
+Support gives the refund with a reason, and the page shows it.
+
+<!-- chopchop:flow -->
+<!-- /chopchop:flow -->
+
+## 6. Data changes
+
+None.
+
+## 7. Contract changes
+
+| Function | Change |
+| --- | --- |
+| refund(order, reason) | New reason |
+
+## 8. Key decisions
+
+<!-- chopchop:decisions -->
+<!-- /chopchop:decisions -->
+
+## 9. Impact and rollout
+
+- api first, then web.
+
+## 10. Risks
+
+None.
+
+## 11. How we prove it
+
+| Level | Count |
+| --- | --- |
+| Unit | 2 |
+
+## 12. Questions, assumptions, approval
+
+None.
+
+<!-- chopchop:approval -->
+<!-- /chopchop:approval -->
+"""
+
+ARCH = {"version": 2, "title": "Refund reason",
+        "nodes": [{"id": "support", "name": "Support", "kind": "person", "row": 0, "col": 0},
+                  {"id": "page", "name": "Order page", "kind": "ui", "repo": "web", "status": "changed", "row": 0, "col": 1},
+                  {"id": "api", "name": "Refund API", "kind": "api", "repo": "api", "status": "changed", "row": 0, "col": 2}],
+        "links": [{"from": "support", "to": "page", "label": "gives a refund"},
+                  {"from": "page", "to": "api", "label": "refund with reason"}]}
+
+FLOW = {"version": 2, "title": "Refund with a reason", "participants": ["support", "page", "api"],
+        "messages": [
+            {"n": 1, "from": "support", "to": "page", "kind": "person", "say": "types a reason",
+             "line": "Support types the reason on the order page.", "stories": ["IDEA-1"],
+             "failure": {"twice": "The button turns off after one click.", "caller": "Only support sees it."}},
+            {"n": 2, "from": "page", "to": "api", "kind": "call", "say": "refund(order, reason)",
+             "line": "The page calls the refund with the reason.", "stories": ["GAP-1"],
+             "failure": {"fails": "The page says try again.", "slow": "5 s timeout.", "twice": "One refund per order.",
+                         "caller": "Only support may call it."}}]}
+
+
+def git(path, *args):
+    out = subprocess.run(["git"] + list(args), cwd=str(path), capture_output=True, text=True)
+    if out.returncode != 0:
+        raise AssertionError("git %s in %s failed: %s" % (" ".join(args), path, out.stderr))
+    return out.stdout.strip()
+
+
+def script(skill):
+    return SKILLS / skill / "scripts" / ("chopchop_%s.py" % skill)
+
+
+class Walk(unittest.TestCase):
+    """The world, and the moves of the main chat."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve() / "platform"
+        self.root.mkdir()
+        self.ws = self.root / "_chopchop"
+        self.repos = {"api": self.make_repo("api", {
+            "src/refund.py": "def refund(order):\n    return order\n",
+            "tests/test_refund.py": "import unittest\nimport sys\nsys.path.insert(0, 'src')\nimport refund\n\n\n"
+                                    "class T(unittest.TestCase):\n    def test_refund_returns_the_order(self):\n"
+                                    "        self.assertEqual(refund.refund(1), 1)\n"}),
+            "web": self.make_repo("web", {
+                "src/page.py": "def page():\n    return 'order'\n",
+                "tests/test_page.py": "import unittest\nimport sys\nsys.path.insert(0, 'src')\nimport page\n\n\n"
+                                      "class T(unittest.TestCase):\n    def test_page_says_order(self):\n"
+                                      "        self.assertEqual(page.page(), 'order')\n"})}
+        self.gh_home = Path(self.tmp.name).resolve() / "gh"
+        self.gh_home.mkdir()
+        bin_dir = Path(self.tmp.name).resolve() / "bin"
+        bin_dir.mkdir()
+        exe = bin_dir / "gh"
+        exe.write_text(FAKE_GH % sys.executable)
+        exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+        gitconfig = Path(self.tmp.name).resolve() / "gitconfig"
+        gitconfig.write_text("[user]\n\tname = dev-a\n\temail = a@acme.test\n")
+        self.env = dict(os.environ, PATH="%s%s%s" % (bin_dir, os.pathsep, os.environ.get("PATH", "")),
+                        FAKE_GH=str(self.gh_home), GIT_CONFIG_GLOBAL=str(gitconfig), GIT_CONFIG_NOSYSTEM="1")
+        self.env.pop("CHOPCHOP_HOME", None)
+        # the user's own checkouts: a dirty file in api, another branch in web
+        (self.repos["api"] / "NOTES.txt").write_text("mine, not committed\n")
+        git(self.repos["web"], "checkout", "-q", "-b", "my-work")
+        self.before = self.checkouts()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def make_repo(self, name, files):
+        remote, repo = self.root.parent / ("%s.git" % name), self.root / name
+        git(self.root.parent, "init", "--bare", "-q", "-b", BASE, str(remote))
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", BASE)
+        git(repo, "config", "user.name", "dev-a")
+        git(repo, "config", "user.email", "a@acme.test")
+        for rel, text in dict({"README.md": "# %s\n" % name}, **files).items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text)
+        git(repo, "add", ".")
+        git(repo, "commit", "-q", "-m", "chore: start")
+        for subject in ("feat: add the order page", "fix: null order", "chore: bump deps"):
+            (repo / "CHANGES.txt").write_text(subject + "\n")
+            git(repo, "add", ".")
+            git(repo, "commit", "-q", "-m", subject)
+        git(repo, "remote", "add", "origin", str(remote))
+        git(repo, "push", "-q", "origin", BASE)
+        return repo
+
+    def checkouts(self):
+        return {n: (git(p, "branch", "--show-current"), git(p, "rev-parse", "HEAD"), git(p, "status", "--porcelain"))
+                for n, p in self.repos.items()}
+
+    # ----- running things as the main chat does
+
+    def run_script(self, skill, *argv, code=0, name=None):
+        path = SKILLS / skill / "scripts" / (name or "chopchop_%s.py" % skill)
+        out = subprocess.run([sys.executable, str(path)] + [str(a) for a in argv], cwd=str(self.root),
+                             capture_output=True, text=True, env=self.env, timeout=300)
+        text = out.stdout + out.stderr
+        if code is not None:
+            self.assertEqual(out.returncode, code, "%s %s: exit %s, wanted %s\n%s" % (
+                path.name, " ".join(str(a) for a in argv), out.returncode, code, text))
+        self.assertNotIn(LONG_DASH, text, "a long dash in the output of %s" % path.name)
+        return text
+
+    def factory(self, *argv, code=0):
+        return self.run_script("factory", *argv, code=code)
+
+    def where(self, ref="1"):
+        return json.loads(self.factory("--where", ref, "--json", "--no-dashboard"))
+
+    def at(self, stage, who, skill=None, args=None, ref="1"):
+        """The factory says the feature is at this station, waiting on who, and names this next skill."""
+        st = self.where(ref)
+        got = (st.get("stage"), st.get("waiting_on"), (st.get("next") or {}).get("skill"))
+        self.assertEqual(got, (stage, who, skill), "where: %s" % json.dumps(
+            {k: st.get(k) for k in ("stage", "waiting_on", "waiting", "next", "gate")}))
+        if args is not None:
+            self.assertEqual(st["next"]["args"], args)
+        self.assertEqual(self.checkouts(), self.before, "the user's own checkout moved")
+        return st
+
+    def write_json(self, name, data):
+        p = Path(self.tmp.name) / name
+        p.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        return str(p)
+
+    def feature(self):
+        return features.resolve(self.ws, "1")
+
+    def fl(self):
+        return layout.feature(self.feature())
+
+
+class WalkthroughTest(Walk):
+    def test_an_idea_walks_to_merged_prs_and_a_lesson(self):
+        self.step_setup()
+        self.step_intake()
+        self.step_triage()
+        self.step_scope()
+        self.step_design()
+
+    # ----- 0. no workspace: the factory says init, init writes the new shape
+
+    def step_setup(self):
+        out = self.factory("--where", "let support give a refund with a reason", "--no-dashboard")
+        self.assertIn("Kind:     setup", out)
+        answers = {"workspace": str(self.ws), "project": "shop", "base_branch": BASE, "tracker": "none",
+                   "repos": [{"name": n, "path": str(p), "knowledge": []} for n, p in self.repos.items()]}
+        self.run_script("init", "--write", self.write_json("answers.json", answers))
+        text = (self.ws / "chopchop.yaml").read_text()
+        self.assertIn("project:", text)
+        self.assertIn("path: ../api", text)  # relative to the config file
+        for d in ("features", "rules", "notes", "lessons/inbox"):
+            self.assertTrue((self.ws / d).is_dir(), d)
+        # the team's settings: rules, an extra reviewer, checks per repo
+        (self.ws / "rules" / "all.yaml").write_text(
+            "rules:\n  - for: \"src/**\"\n    rule: Every function has a docstring.\n    level: must\n"
+            "  - for: \"**/*.py\"\n    rule: Keep lines under 100 letters.\n    level: should\n")
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "security.md").write_text("# Security\n\nNever log a refund reason.\n")
+        text = text.replace("  api:\n    path: ../api\n", "  api:\n    path: ../api\n    checks:\n"
+                            "      test: python3 -m unittest discover -s tests\n")
+        text = text.replace("  web:\n    path: ../web\n", "  web:\n    path: ../web\n    checks:\n"
+                            "      test: python3 -m unittest discover -s tests\n")
+        text += ("review:\n  reviewers:\n    security:\n      policy: ../docs/security.md\n"
+                 "      for: [\"src/**\"]\n      repos: [api]\n")
+        (self.ws / "chopchop.yaml").write_text(text)
+        self.run_script("init", "--check")
+        # the system map a learn run leaves
+        smap = layout.workspace(self.ws).system_map_md
+        smap.parent.mkdir(parents=True, exist_ok=True)
+        smap.write_text("# System map\n\n- api: refunds. web: the order page.\n")
+
+    # ----- 1. intake: an idea makes a v2 feature
+
+    def step_intake(self):
+        idea = "Let support give a refund with a reason, and show the reason on the order page."
+        out = self.factory("--where", idea, "--no-dashboard")
+        self.assertIn("Kind:     new idea", out)
+        self.assertIn("Next:     the groom skill", out)
+        out = self.run_script("groom", "--idea", idea, "--title", "Refund reason", "--name", "refund-reason")
+        self.assertIn("Next:     --prepare 1", out)
+        fl = self.fl()
+        self.assertTrue(fl.is_v2, fl.folder)
+        self.assertEqual(fl.folder.parent, self.ws / "features")
+        self.assertTrue(fl.requirement.is_file())
+        self.assertFalse((fl.folder / "requirements").exists())
+        self.at("triage", "chopchop", "groom")
+
+    # ----- 2. triage: one unclear story, an answer, then ready, then the scope gate
+
+    def step_triage(self):
+        prep = json.loads(self.run_script("groom", "--prepare", "1", "--json"))
+        reports = Path(prep["files"]["reports"])
+        reports.mkdir(parents=True, exist_ok=True)
+        ev_api, ev_web = "api/src/refund.py:1", "web/src/page.py:1"
+        (reports / "api.json").write_text(json.dumps({
+            "repo": "api", "size": "medium", "size_why": "Two repos and one data change.",
+            "has_states": False, "has_states_why": "A refund reason does not move between states.",
+            "stories": [{"id": "IDEA-1", "verdict": "unclear", "plain": "Who may read the reason is not said.",
+                         "touches": [], "evidence": []},
+                        {"id": "NEW-1", "verdict": "gap", "plain": "The refund needs a place to keep the reason.",
+                         "evidence": [ev_api]}],
+            "questions": [{"story": "IDEA-1", "text": "Who may read the refund reason?",
+                           "why": "Support and the customer both see the order.", "ask": "dev",
+                           "options": ["Support only", "Support and the customer"], "guess": "Support only"}],
+            "summary": ["The refund can carry a reason."], "risks": []}))
+        (reports / "web.json").write_text(json.dumps({
+            "repo": "web", "size": "small", "size_why": "One line on the page.",
+            "has_states": False, "has_states_why": "No states.",
+            "stories": [{"id": "IDEA-1", "verdict": "fits", "plain": "The page can show one more line.",
+                         "touches": ["web/src/page.py"], "evidence": [ev_web]}],
+            "questions": [], "summary": ["The page shows text."], "risks": []}))
+        out = self.run_script("groom", "--findings", str(reports), "1")
+        self.assertIn("Next:", out)
+        self.at("triage", "you", "groom")
+        qs = json.loads(self.run_script("groom", "--questions", "dev", "--json", "1"))
+        self.assertTrue(qs)
+        self.run_script("groom", "--answers", self.write_json("answers1.json", [
+            {"id": "Q1", "text": "Support only", "by": "dev"}]), "1")
+        self.run_script("groom", "--round", "1")
+        self.assertTrue(json.loads(self.fl().triage_json.read_text())["ready"])
+        self.at("triage", "chopchop", "groom")
+
+    # ----- 3. the scope: written by a groomer, approved by you
+
+    def step_scope(self):
+        out = self.run_script("groom", "--scope", "1", code=1)
+        self.assertIn("started from the template", out)
+        fl = self.fl()
+        meta = features.read_front_matter(fl.scope)
+        fl.scope.write_text(features.render_front_matter(meta) + SCOPE, encoding="utf-8")
+        out = self.run_script("groom", "--scope", "1")
+        self.assertIn("ready for approval", out)
+        st = self.at("triage", "you", None)
+        self.assertEqual((st["gate"], st["gates"]["scope"]), ("scope", "you"))
+        out = self.factory("--where", "1", "--no-dashboard")
+        self.assertIn("Gate:     you must approve the scope. When they say yes: --approve 1 scope", out)
+        self.factory("--approve", "1", "scope", "--by", "Asha")
+        self.assertEqual(features.read_front_matter(fl.scope)["approved_by"], "Asha")
+        self.at("design", "chopchop", "design")
+
+    # ----- 4. the design: written by the design skill's agents, approved by the lead
+
+    def step_design(self):
+        prep = json.loads(self.run_script("design", "--prepare", "1", "--json"))
+        self.assertEqual(prep["files"]["design"], str(self.fl().design))
+        out = self.run_script("design", "--scaffold", "--size", "medium", "1")
+        fl = self.fl()
+        self.assertTrue(fl.design.is_file(), out)
+        fl.architecture.parent.mkdir(parents=True, exist_ok=True)
+        fl.architecture.write_text(json.dumps(ARCH))
+        fl.flow.write_text(json.dumps(FLOW))
+        self.run_script("diagram", "--draw", "1")
+        meta, _ = features.parse_front_matter(fl.design.read_text())
+        sha = git(self.repos["api"], "rev-parse", "--short=7", "HEAD")
+        fl.design.write_text(features.render_front_matter(meta) + DESIGN.replace("{api}", sha))
+        out = self.run_script("design", "--build", "1")
+        self.assertIn("Message:", out)
+        st = self.at("design", "lead", None)
+        self.assertEqual(st["gate"], "design")
+        out = self.factory("--where", "1", "--no-dashboard")
+        self.assertIn("Gate:     the lead must approve the design", out)
+        self.factory("--approve", "1", "design", "--by", "Lee")
+        self.assertEqual(features.read_front_matter(self.fl().design)["approved_by"], "Lee")
+        self.at("spec", "chopchop", "spec")

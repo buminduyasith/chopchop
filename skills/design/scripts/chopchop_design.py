@@ -52,7 +52,7 @@ from chopchoplib import board, cite, designdoc, diagrams, events, features, help
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
-from chopchoplib.requirements import requirement_items, story_ids  # noqa: E402
+from chopchoplib.requirements import feature_items, requirement_items, story_ids  # noqa: E402,F401
 
 DESIGN_TEMPLATE = HERE.parent / "templates" / "design.md"
 TEAM_DECISIONS = "team-decisions.md"
@@ -118,7 +118,7 @@ def load_json(path, what):
 def requirements(feature):
     if not feature.file.is_file():
         return [], []
-    items = requirement_items(feature.file)
+    items = feature_items(feature)
     return items, story_ids(items)
 
 

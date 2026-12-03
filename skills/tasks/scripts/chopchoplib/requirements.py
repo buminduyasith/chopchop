@@ -1,9 +1,11 @@
 """Stories and acceptance criteria from a requirement.md written by the stories skill.
 
 Ids look like PAY-121 for a story and PAY-121.AC2 for its second acceptance criterion.
-check, design and spec all read requirements through here.
+check, design and spec all read requirements through here. In a v2 feature, triage can add work
+nobody wrote down (a gap, GAP-1): feature_items() adds those too, so design and spec can name them.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -73,3 +75,30 @@ def requirement_items(path):
 def story_ids(items):
     """Only the stories (no epic, no ACs)."""
     return [r["id"] for r in items if r["kind"] == "story"]
+
+
+def triage_items(feature):
+    """The stories triage added (verdict gap, ids GAP-1...) in a v2 feature, as items. [] for v1."""
+    from . import layout
+    fl = layout.feature(feature)
+    if not fl.is_v2:
+        return []
+    try:
+        data = json.loads(fl.triage_json.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    out = []
+    for s in (data.get("stories") or []) if isinstance(data, dict) else []:
+        if isinstance(s, dict) and s.get("added") and s.get("verdict") == "gap" and not s.get("removed"):
+            out.append({"id": str(s.get("id")), "kind": "story", "title": str(s.get("plain") or ""),
+                        "text": str(s.get("plain") or ""), "source": "triage"})
+    return out
+
+
+def feature_items(feature):
+    """requirement_items of the feature's requirement.md, plus the stories triage added."""
+    from . import layout
+    fl = layout.feature(feature)
+    items = requirement_items(fl.requirement) if fl.requirement.is_file() else []
+    seen = {r["id"] for r in items}
+    return items + [r for r in triage_items(feature) if r["id"] not in seen]
