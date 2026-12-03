@@ -41,7 +41,8 @@ from chopchoplib import events, features, gitops, layout  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
-from landlib import gh, report, state  # noqa: E402
+from landlib import gh, replies, report, state  # noqa: E402
+
 from landlib.state import now  # noqa: E402
 
 try:  # the comments skill reads review threads with gh. Without it, land sees no comments
@@ -751,6 +752,396 @@ def cmd_check_done(args, ctx):
     return 0
 
 
+# --------------------------------------------------------------------------- review comments
+
+
+AROUND = 12  # lines of code shown above and below a commented line
+
+
+def code_around(ctx, p, c):
+    """Numbered lines around a comment, from the PR's checkout. None when they cannot be read."""
+    path = ctx.workdir(p["repo"])
+    if not c.get("file") or path is None:
+        return None
+    f = Path(path) / c["file"]
+    try:
+        lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    at = int(c.get("line") or 1)
+    lo, hi = max(1, at - AROUND), min(len(lines), at + AROUND)
+    return "\n".join("%s%4d  %s" % (">" if n == at else " ", n, lines[n - 1]) for n in range(lo, hi + 1))
+
+
+def rule_lines(ctx, repo, files):
+    """The review rules that match these files (stream D's matcher). [] until that exists."""
+    try:
+        from chopchoplib import rules  # noqa: WPS433
+        return rules.brief_lines(rules.match(ctx.ws, repo, files))
+    except Exception:  # noqa: BLE001  no matcher yet, or broken rules: the triager reads the rules folder
+        return []
+
+
+def doc_lines(ctx):
+    fl = ctx.fl
+    out = []
+    for label, path in (("Scope", fl.scope), ("Spec", fl.spec), ("Spec data", fl.spec_json), ("Tasks", fl.tasks_dir),
+                        ("Review reports", fl.reviews_dir), ("Proof", fl.proof)):
+        if Path(path).exists():
+            out.append("- %s: `%s`" % (label, path))
+    if ctx.wsl.rules_dir.is_dir():
+        out.append("- Team rules: `%s`" % ctx.wsl.rules_dir)
+    for policy in ctx.cfg.review_policy():
+        out.append("- Review policy: `%s`" % policy)
+    return out
+
+
+def cmd_pack(args, ctx):
+    at, land = now(), ctx.land
+    live = {p["id"]: p for p in land["prs"] if p["state"] in ("draft", "open")}
+    todo = [c for c in land["comments"] if c["pr"] in live and c["state"] in ("new", "checking")
+            and state.settled(c, at)]
+    if not todo:
+        emit(args, {"comments": []}, ["Pack:     no comment waits for a verdict."] + next_lines(land))
+        return 0
+    ctx.dir.mkdir(parents=True, exist_ok=True)
+    pack, answer = ctx.dir / "pack.md", ctx.dir / "triage.json"
+    limit = ctx.cfg.limit("push_back")
+    out = ["# Land triage pack: %s" % ctx.feature.name, "",
+           "Mode: land. Give each comment one verdict (fix, part, decline, answer, to_you, none), the facts",
+           "behind it and the reply, as `agents/triager.md` says under \"Land mode\". Write `%s`." % answer, "",
+           "## Where to look", ""] + doc_lines(ctx)
+    for pid, p in live.items():
+        out.append("- %s: `%s` on branch `%s` (into `%s`). Read history with git log, git blame, git show." % (
+            pid, ctx.workdir(p["repo"]), p.get("branch"), p.get("into")))
+    groups = [g for g in land["groups"] if not g.get("commit")]
+    if groups:
+        out += ["", "## Open groups (use an id to add a comment to one)", ""]
+        out += ["- %s: %s" % (g["id"], g.get("title") or "") for g in groups]
+    out += ["", "## Comments", ""]
+    for c in todo:
+        p = live[c["pr"]]
+        files = [c["file"]] if c.get("file") else []
+        out += ["### %s" % c["id"], "",
+                "- From: %s%s. %s. %s" % (c["author"], " (a bot: same check as a person)" if c.get("bot") else "",
+                                          "On %s:%s" % (c["file"], c["line"]) if c.get("file") else "A %s comment"
+                                          % c.get("kind"), c.get("url") or ""),
+                "- Pushed back so far: %d of %d." % (int(c.get("pushed_back") or 0), limit)]
+        if c.get("was"):
+            out.append("- Before: verdict %s. Our reply: %s" % (c["was"], c.get("reply") or "none"))
+        out += ["", "> " + "\n> ".join(str(c["body"]).splitlines() or [""]), ""]
+        for r in c.get("thread") or []:
+            out += ["Reply from %s:" % r.get("author"), "", "> " + "\n> ".join(str(r.get("body")).splitlines() or [""]),
+                    ""]
+        code = code_around(ctx, p, c)
+        if code:
+            out += ["The code now:", "", "```text", code, "```", ""]
+        out += ["- Rule: %s" % line for line in rule_lines(ctx, p["repo"], files)]
+        c["state"] = "checking"
+    out += ["", "## Answer shape", "", "```json",
+            json.dumps({"mode": "land", "items": {todo[0]["id"]: {
+                "verdict": "fix", "why": "R2 in the spec says a reason is never empty.",
+                "facts": [{"kind": "code", "ref": "app/src/refund.py:3", "says": "No empty check."},
+                          {"kind": "spec", "ref": "spec.md R2", "says": "A reason is 3 to 200 letters."}],
+                "group": "G1", "fix": "Refuse an empty reason and add the test refuses_empty_reason.",
+                "reply": "Fixed in {commit}. refund() now refuses an empty reason (test `refuses_empty_reason`).",
+                "risk": None, "changes_design": False, "follow_up": None}},
+                "groups": [{"id": "G1", "title": "Empty reason", "fix": "Check the reason.",
+                            "files": ["app/src/refund.py"]}]}, indent=2),
+            "```", ""]
+    pack.write_text("\n".join(out), encoding="utf-8")
+    ctx.save()
+    emit(args, {"pack": str(pack), "answer": str(answer), "comments": [c["id"] for c in todo]},
+         ["Pack:     %s (%d comment(s))" % (pack, len(todo)), "Answer:   %s" % answer,
+          "Next:     start one chopchop:triager: \"Sort the review comments in %s (land mode).\" Then --triage %s"
+          % (pack, answer)])
+    return 0
+
+
+def next_group_id(land):
+    n = max([int(re.sub(r"\D", "", g["id"]) or 0) for g in land["groups"]] + [0])
+    return "G%d" % (n + 1)
+
+
+def cmd_triage(args, ctx):
+    data = read_json(args.triage)
+    if not isinstance(data, dict) or not isinstance(data.get("items"), dict):
+        raise UsageError("%s is not a triage answer: it needs {\"items\": {...}, \"groups\": [...]}." % args.triage)
+    land, opts = ctx.land, ctx.opts()
+    checking = {c["id"]: c for c in land["comments"] if c["state"] in ("new", "checking")}
+    problems, again, done = [], [], []
+    rename = {}
+    for g in data.get("groups") or []:
+        if not isinstance(g, dict) or not g.get("id"):
+            continue
+        old = state.group(land, g["id"])
+        gid = g["id"]
+        if old is not None and old.get("commit"):
+            gid = rename[g["id"]] = next_group_id(land)
+            old = None
+        if old is None:
+            land["groups"].append({"id": gid, "title": g.get("title"), "fix": g.get("fix"), "files": g.get("files") or [],
+                                   "tries": 0, "commit": None})
+        else:
+            old.update(title=g.get("title") or old.get("title"), fix=g.get("fix") or old.get("fix"),
+                       files=sorted(set(old.get("files") or []) | set(g.get("files") or [])))
+    for tid, item in data["items"].items():
+        c = checking.get(tid)
+        if c is None:
+            problems.append("%s: not a comment that waits for a verdict." % tid)
+            continue
+        found = replies.check_item(tid, item, c)
+        if found:
+            c["tries"] = int(c.get("tries") or 0) + 1
+            if c["tries"] >= 2:  # sent back once already: a person sees it, with the draft as a suggestion
+                item = item if isinstance(item, dict) else {}
+                c.update(verdict="to_you", state="to_you", suggested=item.get("verdict"), facts=item.get("facts") or [],
+                         reply=item.get("reply"), why="The triager could not write a reply that passes the checks: %s"
+                         % "; ".join(found))
+                done.append(tid)
+            else:
+                problems += found
+                again.append(tid)
+            continue
+        verdict, note = replies.enforce(c, item, int(opts.get("push_back", 1)))
+        gid = rename.get(item.get("group"), item.get("group"))
+        if verdict in ("fix", "part") and state.group(land, gid) is None:
+            land["groups"].append({"id": gid, "title": item.get("why"), "fix": item.get("fix"), "files": [],
+                                   "tries": 0, "commit": None})
+        why = " ".join(x for x in (str(item.get("why") or "").strip(), note) if x) or None
+        c.update(verdict=verdict, why=why, facts=item.get("facts") or [], reply=str(item.get("reply") or "").strip() or None,
+                 group=gid if verdict in ("fix", "part") else None, fix=item.get("fix"),
+                 follow_up=item.get("follow_up") if verdict == "part" else None,
+                 risk=item.get("risk") or replies.risk_of(c.get("body")), suggested=item.get("verdict"))
+        c["state"] = {"fix": "fixing", "part": "fixing", "decline": "reply_ready", "answer": "reply_ready",
+                      "to_you": "to_you", "none": "done"}[verdict]
+        if verdict == "none":
+            c["reply"] = None
+        ctx.log("triage", "%s: %s.%s" % (tid, verdict, " " + note if note else ""), pr=c["pr"])
+        done.append(tid)
+    missing = [tid for tid, c in checking.items() if c["state"] == "checking" and tid not in data["items"]]
+    ctx.save()
+    counts = {}
+    for tid in done:
+        v = state.comment(land, tid)["verdict"]
+        counts[v] = counts.get(v, 0) + 1
+    lines = ["Triage:   %d comment(s): %s." % (len(done), ", ".join("%d %s" % (n, v) for v, n in sorted(counts.items()))
+                                                or "none")]
+    lines += ["To you:   %s. %s" % (c["id"], c.get("why") or "") for c in land["comments"]
+              if c["id"] in done and c["state"] == "to_you"]
+    if missing:
+        lines.append("Missing:  %s. Run --pack again for them." % ", ".join(missing))
+    if problems:
+        lines += ["Problem:  %s" % x for x in problems]
+        lines.append("Next:     send these problems to the same triager once, then --triage %s again." % args.triage)
+        emit(args, {"problems": problems, "again": again, "done": done}, lines)
+        return 2
+    emit(args, {"done": done, "missing": missing}, lines + next_lines(land))
+    return 0
+
+
+def group_comments(ctx, gid):
+    g = state.group(ctx.land, gid)
+    if g is None:
+        raise UsageError("No group %s. Groups: %s." % (gid, ", ".join(x["id"] for x in ctx.land["groups"]) or "none"))
+    members = [c for c in ctx.land["comments"] if c.get("group") == gid and c["state"] == "fixing"]
+    if not members:
+        raise UsageError("Group %s has no comment to fix." % gid)
+    return g, members
+
+
+def check_cmds(ctx, repo):
+    try:
+        return dict(ctx.cfg.repo(repo).checks or {})
+    except configlib.ConfigError:
+        return {}
+
+
+def cmd_fix_group(args, ctx):
+    g, members = group_comments(ctx, args.fix_group)
+    prs = {c["pr"]: state.pr(ctx.land, c["pr"]) for c in members}
+    folder = ctx.dir / "fix"
+    folder.mkdir(parents=True, exist_ok=True)
+    brief = folder / ("%s.md" % g["id"])
+    out = ["# Fix review comments: group %s" % g["id"], "", "%s" % (g.get("title") or ""), "",
+           "One cause, one fix. Every comment below is answered by the same change. Do not commit or push: "
+           "chopchop does.", "", "## Where", ""]
+    for pid, p in prs.items():
+        out.append("- %s: `%s`, branch `%s`. It is checked out. Stay on it." % (pid, ctx.workdir(p["repo"]),
+                                                                                p.get("branch")))
+    if g.get("fix"):
+        out += ["", "## The fix", "", g["fix"]]
+    if g.get("files"):
+        out += ["", "Files: %s" % ", ".join("`%s`" % f for f in g["files"])]
+    out += ["", "## The comments", ""]
+    for c in members:
+        out += ["### %s (%s)" % (c["id"], c["verdict"]), "",
+                "%s on %s:%s said:" % (c["author"], c.get("file") or "the PR", c.get("line") or ""), "",
+                "> " + "\n> ".join(str(c["body"]).splitlines() or [""]), "", "- Why: %s" % (c.get("why") or "")]
+        out += ["- Fact (%s) %s: %s" % (f.get("kind"), f.get("ref"), f.get("says")) for f in c.get("facts") or []]
+        if c.get("fix"):
+            out.append("- Fix: %s" % c["fix"])
+        if c.get("follow_up"):
+            out.append("- Not in this PR (leave it): %s" % c["follow_up"])
+        out.append("")
+    for pid, p in prs.items():
+        out += ["- Rule: %s" % line for line in rule_lines(ctx, p["repo"], [c["file"] for c in members
+                                                                             if c["pr"] == pid and c.get("file")])]
+    out += ["## Then", "", "Write a test that fails without the fix, then the fix. Run the local checks:"]
+    for pid, p in prs.items():
+        out += ["- %s: `%s`" % (p["repo"], cmd) for cmd in check_cmds(ctx, p["repo"]).values()]
+    out += ["", "Say in one line what you changed and the commit subject, in the repo's own style.", ""]
+    brief.write_text("\n".join(out), encoding="utf-8")
+    g["brief"] = str(brief)
+    ctx.save()
+    emit(args, {"group": g, "brief": str(brief)},
+         ["Brief:    %s" % brief, "Next:     start one chopchop:builder: \"Fix the review comments in %s.\" Then "
+          "--commit-group %s --message \"<subject>\"" % (brief, g["id"])])
+    return 0
+
+
+def cmd_commit_group(args, ctx):
+    g, members = group_comments(ctx, args.commit_group)
+    if not args.message:
+        raise UsageError("Give the commit subject: --message \"...\" (the builder's commit line).")
+    prs = {}
+    for c in members:
+        p = state.pr(ctx.land, c["pr"])
+        prs[p["id"]] = p
+    work = {pid: workpath(ctx, p) for pid, p in prs.items()}
+    changed = {pid: dirty(path, ctx.ws) for pid, path in work.items()}
+    if not any(changed.values()):
+        raise UsageError("Nothing changed for group %s. The builder made no change." % g["id"])
+    for pid, files in changed.items():
+        if not files:
+            continue
+        ok, text = run_checks(ctx, prs[pid]["repo"], work[pid])
+        if not ok:
+            g["tries"] = int(g.get("tries") or 0) + 1
+            if g["tries"] >= ctx.cfg.limit("fix_rounds"):
+                for c in members:
+                    c.update(state="to_you", verdict="to_you", why="%s The fix did not pass the local checks after %d "
+                             "tries." % (c.get("why") or "", g["tries"]))
+                ctx.save()
+                emit(args, {"ok": False, "output": text}, ["Local:    %s" % text, "Stopped:  group %s goes to the user."
+                                                           % g["id"]] + next_lines(ctx.land))
+                return 2
+            ctx.save()
+            emit(args, {"ok": False, "output": text}, ["Local:    %s" % text,
+                 "Next:     send this output to the same builder, then --commit-group %s again." % g["id"]])
+            return 2
+    shas = {}
+    for pid, files in changed.items():
+        if files:
+            shas[pid] = commit_push(ctx, prs[pid], work[pid], args.message, files)
+    first = next(iter(shas.values()))
+    g["commit"] = ", ".join(shas.values())
+    lines = ["Pushed:   %s" % ", ".join("%s on %s" % (sha, pid) for pid, sha in shas.items())]
+    for c in members:
+        c["commit"] = shas.get(c["pr"], first)
+        c["reply"] = str(c.get("reply") or "Fixed in {commit}.").replace("{commit}", c["commit"])
+        bad = replies.check_reply(c["verdict"], c["reply"])
+        c["state"] = "reply_ready" if not bad else "to_you"
+        if bad:
+            c["why"] = "%s The reply needs a person: %s" % (c.get("why") or "", "; ".join(bad))
+        ctx.log("fix", "%s: fixed in %s." % (c["id"], c["commit"]), pr=c["pr"])
+    ctx.save()
+    emit(args, {"group": g, "commits": shas}, lines + next_lines(ctx.land))
+    return 0
+
+
+def post_one(ctx, c, body):
+    p = state.pr(ctx.land, c["pr"])
+    entry = {"id": p["id"], "slug": slug_of(p["url"]), "number": p["number"], "url": p["url"]}
+    if threadhosts is None:
+        raise UsageError("The comments skill is not next to land, so it cannot post replies.")
+    try:
+        link = threadhosts.post_reply(entry, {"kind": c.get("kind") or "inline", "id": c["id"]}, body)
+    except threadhosts.GhError as e:
+        raise gh.GhError(str(e))
+    c.update(state="replied", posted=link, reply=body, seen_replies=len(c.get("thread") or []) + 1)
+    if c.get("verdict") == "decline":
+        c["pushed_back"] = int(c.get("pushed_back") or 0) + 1
+    if c.get("verdict") == "part" and c.get("follow_up"):
+        if not any(f.get("comment") == c["id"] for f in ctx.land["follow_ups"]):
+            ctx.land["follow_ups"].append({"comment": c["id"], "pr": p["id"], "text": c["follow_up"], "url": c.get("url")})
+        update_pr_text(ctx, p)
+    ctx.log("reply", "%s: replied (%s)." % (c["id"], c.get("verdict")), pr=c["pr"])
+    return link
+
+
+def cmd_post(args, ctx):
+    mode = ctx.cfg.land()["replies"]
+    ready = [c for c in ctx.land["comments"] if c["state"] == "reply_ready"]
+    if args.post:
+        want = [x.strip() for x in args.post.split(",") if x.strip()]
+        unknown = [x for x in want if x not in {c["id"] for c in ready}]
+        if unknown:
+            raise UsageError("Not ready to post: %s." % ", ".join(unknown))
+        ready = [c for c in ready if c["id"] in want]
+    posted, held, lines = [], [], []
+    for c in ready:
+        if not (args.yes or state.may_post(c, mode)):
+            held.append(c)
+            continue
+        bad = replies.check_reply(c["verdict"], c["reply"])
+        if bad or "{commit}" in str(c["reply"]):
+            c.update(state="to_you", why="%s The reply needs a person: %s" % (c.get("why") or "", "; ".join(bad)))
+            continue
+        post_one(ctx, c, c["reply"])
+        posted.append(c["id"])
+        lines.append("Posted:   %s: %s" % (c["id"], c["reply"]))
+    for c in held:
+        lines.append("Waiting:  %s (%s): %s" % (c["id"], c["verdict"], c["reply"]))
+    if held:
+        lines.append("Ask:      land.replies is %s. Show these to the user. Only after a yes: --post %s --yes"
+                     % (mode, ",".join(c["id"] for c in held)))
+    ctx.save()
+    emit(args, {"posted": posted, "held": [c["id"] for c in held]}, lines + next_lines(ctx.land))
+    return 0
+
+
+def cmd_decide(args, ctx):
+    """The user's answer on a comment that went to them: post, reply (their own words), fix or skip."""
+    cid, call = args.decide
+    c = state.comment(ctx.land, cid)
+    if c is None or c["state"] not in ("to_you", "reply_ready"):
+        raise UsageError("%s does not wait for your call." % cid)
+    call = call.lower()
+    if call == "post":
+        if not c.get("reply") or "{commit}" in c["reply"]:
+            raise UsageError("%s has no reply to post. Say the words: --decide %s reply --text \"...\"" % (cid, cid))
+        c["verdict"] = c.get("suggested") if c.get("suggested") in ("decline", "answer", "part") else "answer"
+        link = post_one(ctx, c, c["reply"])
+        lines = ["Posted:   %s: %s" % (cid, link)]
+    elif call == "reply":
+        if not args.text:
+            raise UsageError("Give the words: --decide %s reply --text \"...\"" % cid)
+        c["verdict"] = "answer" if c.get("verdict") in (None, "to_you") else c["verdict"]
+        link = post_one(ctx, c, args.text.strip())
+        lines = ["Posted:   %s: %s (your words)" % (cid, link)]
+    elif call == "fix":
+        gid = c.get("group")
+        if not gid or state.group(ctx.land, gid) is None or state.group(ctx.land, gid).get("commit"):
+            gid = next_group_id(ctx.land)
+            ctx.land["groups"].append({"id": gid, "title": "A fix the user asked for: %s" % c["id"],
+                                       "fix": args.text or c.get("fix") or c["body"], "files": [], "tries": 0,
+                                       "commit": None})
+        c.update(verdict="fix", state="fixing", group=gid, decided_by="you")
+        if not str(c.get("reply") or "").startswith("Fixed in {commit}."):
+            c["reply"] = "Fixed in {commit}. The change does what the comment asks."
+        lines = ["Fix:      %s goes to group %s." % (cid, gid)]
+    elif call == "skip":
+        c.update(state="done", decided_by="you")
+        lines = ["Skip:     %s gets no reply." % cid]
+    else:
+        raise UsageError("The call is post, reply, fix or skip.")
+    ctx.log("answer", "%s: the user said %s." % (cid, call), pr=c["pr"])
+    ctx.save()
+    emit(args, {"comment": c}, lines + next_lines(ctx.land))
+    return 0
+
+
 # --------------------------------------------------------------------------- main
 
 
@@ -769,6 +1160,15 @@ def build_parser():
     p.add_argument("--fix-check", nargs=2, metavar=("PR", "CHECK"), help="write the builder brief for a failing check")
     p.add_argument("--check-done", nargs=2, metavar=("PR", "CHECK"),
                    help="take the builder's answer: run it again (no code cause), or check, commit and push")
+    p.add_argument("--pack", action="store_true", help="write the triager pack for the comments that wait")
+    p.add_argument("--triage", metavar="FILE", help="check the triager's answer, enforce the rules, set the verdicts")
+    p.add_argument("--fix-group", metavar="GROUP", help="write the builder brief for one group of comments")
+    p.add_argument("--commit-group", metavar="GROUP", help="run the local checks, commit, push, fill in the replies")
+    p.add_argument("--message", help="with --commit-group: the commit subject")
+    p.add_argument("--post", nargs="?", const="", metavar="IDS", help="post the replies land.replies allows")
+    p.add_argument("--yes", action="store_true", help="with --post: the user said yes to these replies")
+    p.add_argument("--decide", nargs=2, metavar=("ID", "CALL"), help="the user's call on a comment: post, reply, fix, skip")
+    p.add_argument("--text", help="with --decide reply: the user's own words. With --decide fix: what to fix")
     p.add_argument("--file", metavar="FILE", help="with --check-done: the answer file, when not the one the brief named")
     p.add_argument("--every", type=float, default=60, metavar="SECONDS", help="with --watch: seconds between looks")
     p.add_argument("--for", dest="for_", type=float, default=1800, metavar="SECONDS", help="with --watch: give up after")
@@ -813,7 +1213,9 @@ def main(argv=None):
         return 130
 
 
-EXTRA = {"ready": cmd_ready, "fix-check": cmd_fix_check, "check-done": cmd_check_done}
+EXTRA = {"ready": cmd_ready, "fix-check": cmd_fix_check, "check-done": cmd_check_done, "pack": cmd_pack,
+         "triage": cmd_triage, "fix-group": cmd_fix_group, "commit-group": cmd_commit_group, "post": cmd_post,
+         "decide": cmd_decide}
 
 
 if __name__ == "__main__":
