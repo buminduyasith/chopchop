@@ -106,7 +106,29 @@ def load_cfg(ws):
         return {}
 
 
+def config_of(ws):
+    """The normalized Config (chopchop.yaml, new or old shape), or None when there is none or it is broken."""
+    try:
+        from chopchoplib import config as configlib
+        return configlib.load(ws, strict=False)
+    except Exception:  # noqa: BLE001  a loose PR works with no config at all
+        return None
+
+
+def ignore_keep(cfg, ws):
+    """(logins to leave out, logins to keep): land.ignore and land.keep (old shape: comments.ignore and keep)."""
+    c = config_of(ws)
+    if c is not None:
+        land = c.land()
+        return land.get("ignore") or (), land.get("keep") or ()
+    rules = cfg.get("comments") if isinstance(cfg.get("comments"), dict) else {}
+    return rules.get("ignore") or (), rules.get("keep") or ()
+
+
 def cfg_repos(cfg, ws):
+    c = config_of(ws)
+    if c is not None and c.repos_listed():
+        return {name: Path(r.path) for name, r in c.repos().items()}
     out = {}
     repos = cfg.get("repos")
     if isinstance(repos, dict):
@@ -263,11 +285,11 @@ def read_host(store, cfg):
         if why:
             raise hosts.GhError("%s. Fetch the comments with another connected tool, then pass --ingest <file> "
                                 "(the shape is in SCHEMA.md)." % why)
-    rules = cfg.get("comments") if isinstance(cfg.get("comments"), dict) else {}
+    ignore, keep = ignore_keep(cfg, store.ws)
     snaps, me = [], None
     for p in todo:
         raw = hosts.fetch(p)
-        fields, threads, left = hosts.normalise(p, raw, rules.get("ignore") or (), rules.get("keep") or ())
+        fields, threads, left = hosts.normalise(p, raw, ignore, keep)
         me = me or raw.get("me")
         snaps.append({"id": p["id"], "fields": fields, "threads": threads, "left": left})
     return snaps, me
@@ -423,13 +445,13 @@ def cmd_ingest(args, ws):
         for p in prs:
             entry, _ = add_pr(store, cfg, p["url"], p["repo"])
             rename[p["id"]] = entry["id"]
-        rules = cfg.get("comments") if isinstance(cfg.get("comments"), dict) else {}
+        ignore, keep = ignore_keep(cfg, ws)
         for p in prs:
             pid = rename[p["id"]]
             mine = [dict(t, pr=pid, repo=store.pr(pid)["repo"], id=pid + t["id"][len(p["id"]):])
                     for t in threads if t["pr"] == p["id"]]
             kept, left = hosts.leave_out(mine, {me, p.get("author")} if me else {p.get("author")}, p["state"],
-                                         rules.get("ignore") or (), rules.get("keep") or ())
+                                         ignore, keep)
             fields = {k: p[k] for k in ("title", "state", "draft", "head", "base", "author", "review")}
             fields["host"] = p["host"]
             snaps.append({"id": pid, "fields": fields, "threads": kept, "left": left})

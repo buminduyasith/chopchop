@@ -283,7 +283,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(market["plugins"][0]["source"], {"source": "github", "repo": "buminduyasith/chopchop",
                                                           "ref": "v%s" % manifest["version"]})
         names = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
-        self.assertEqual(names, ["auto", "check", "code", "comments", "dashboard", "design", "diagram", "groom", "init", "learn",
+        self.assertEqual(names, ["auto", "check", "code", "comments", "dashboard", "design", "diagram", "groom", "init", "land", "learn",
                                  "list", "review", "run", "spec", "stories", "tasks", "update"])
         for name in names:
             text = (SKILLS / name / "SKILL.md").read_text()

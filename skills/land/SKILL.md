@@ -14,12 +14,12 @@ script, start the agent it names, relay its lines. Never read code, judge a comm
 reply yourself.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py`. Run it with `python3` from the user's
-project folder. Call it `land` below. Every call ends with one `Next:` line. Do what it says.
+project folder. Every call ends with one `Next:` line. Do what it says.
 
 ## Start (and catch up)
 
 ```
-python3 land --start [feature]
+python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py --start [feature]
 ```
 
 It finds the PRs (from the build run, the tasks, or gh by branch), reads checks, comments, the base
@@ -39,7 +39,7 @@ and the branch, and says what happened since the last look. Then loop on `Next:`
 | `--post` | Run it. It posts only what `land.replies` allows. `Ask:` lines: show those replies to the user, and only after their yes run the `--post <ids> --yes` it names. |
 | `--sync <repo>` | Run it. Someone else pushed: their commits come in first. |
 | `--merge-base <repo>` | Run it. On `Conflict:` start one `chopchop:builder`: "Finish the merge in `<brief>`." Then `--merge-done <repo>`. |
-| `--watch` | Start `land --watch` as a background command. Tell the user in one line that chopchop watches the PRs. When it ends: exit 0, follow its `Next:`; exit 3, start it again; exit 2, every PR is merged or closed; exit 1, say why in one line and stop. |
+| `--watch` | Start the script with `--watch` as a background command. Tell the user in one line that chopchop watches the PRs. When it ends: exit 0, follow its `Next:`; exit 3, start it again; exit 2, every PR is merged or closed; exit 1, say why in one line and stop. |
 | the user decides | See "To you". |
 | ready to merge | Tell the user: ready to merge, a person merges. Then `--watch` to see the merge. |
 | `/chopchop:lessons`, `/chopchop:learn` | Merged. Say so, and offer those two. |
@@ -54,15 +54,15 @@ Show the comment, the facts and the suggested reply from `land.md`, in a few lin
 what the user says:
 
 ```
-python3 land --decide <id> post                  post the suggested reply as it is
-python3 land --decide <id> reply --text "..."   post the user's own words
-python3 land --decide <id> fix [--text "..."]   fix it after all, then the loop goes on
-python3 land --decide <id> skip                  no reply
+python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py --decide <id> post                  post the suggested reply as it is
+python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py --decide <id> reply --text "..."   post the user's own words
+python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py --decide <id> fix [--text "..."]   fix it after all, then the loop goes on
+python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py --decide <id> skip                  no reply
 ```
 
 ## Status and stop
 
-`land --status` shows where it stands. `land --stop`: stop the background `--watch` first, then
+`--status` shows where it stands. `--stop`: stop the background `--watch` first, then
 run it. `land.md` (next to the feature's other documents) and the dashboard show everything:
 each PR, each check, each comment with its facts, verdict and reply.
 
