@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: factory-scope-approve
+description: On the v2 refunds sample with feature 001 waiting at the scope gate, "approve" records the user's yes on the scope, moves on to the design, and stops at the design gate for the lead without approving the design.
+tags: [factory, slow]
+context:
+  scaffold_script: scaffold.sh

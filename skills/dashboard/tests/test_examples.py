@@ -1,7 +1,12 @@
 """The example workspace in docs/factory/examples/ must load with the real code, so the examples
 the README points to can never go out of date without a test failing."""
 
+import json
+import os
+import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -9,9 +14,11 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parents[2]
 sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
 
-from chopchoplib import config, rules  # noqa: E402
+from chopchoplib import config, features, rules, stage  # noqa: E402
 
 EXAMPLE = PLUGIN / "docs" / "factory" / "examples" / "platform" / "_chopchop.example"
+EVALS = PLUGIN / "evals"
+GRADER_TYPES = {"file_exists", "regex", "llm", "tool_used"}
 
 
 class ExampleConfig(unittest.TestCase):
@@ -71,6 +78,70 @@ class ExampleRules(unittest.TestCase):
     def test_learned_rules_are_for_their_own_repo_only(self):
         m = rules.match(EXAMPLE, "payments-web", ["src/refund/controller/RefundController.java"])
         self.assertNotIn("learned:R1", [r["id"] for r in m["rules"]])
+
+
+def yaml_string(raw):
+    """A one-line YAML scalar: 'single' ('' is a quote), "double" (JSON-like escapes), or plain."""
+    raw = raw.strip()
+    if raw.startswith("'"):
+        return raw[1:-1].replace("''", "'")
+    if raw.startswith('"'):
+        return json.loads(raw)
+    return raw
+
+
+class EvalSuites(unittest.TestCase):
+    """Every eval suite has the same shape, and the factory scaffolds build what their graders expect.
+    The suites themselves run with `claude plugin eval` (real agents); this only checks the files."""
+
+    def test_every_suite_has_the_same_shape(self):
+        suites = sorted(p for p in EVALS.iterdir() if (p / "case.yaml").is_file())
+        self.assertTrue({"factory-triage-first", "factory-scope-approve", "factory-land-reply"} <= {p.name for p in suites})
+        for suite in suites:
+            case = (suite / "case.yaml").read_text(encoding="utf-8")
+            self.assertIn('schema_version: "1.1"', case, suite.name)
+            self.assertRegex(case, r"(?m)^name: %s$" % re.escape(suite.name))
+            self.assertRegex(case, r"(?m)^  scaffold_script: scaffold.sh$")
+            self.assertTrue(os.access(str(suite / "scaffold.sh"), os.X_OK), suite.name)
+            prompt = (suite / "prompt.md").read_text(encoding="utf-8")
+            self.assertRegex(prompt, r"\A---\nmax_turns: \d+\ntimeout_seconds: \d+\nruns: 1\nallowed_tools: \[", suite.name)
+            graders = sorted((suite / "graders").glob("*.md"))
+            self.assertTrue(graders, suite.name)
+            for g in graders:
+                head = g.read_text(encoding="utf-8").split("---")[1]
+                kind = re.search(r"(?m)^type: (\w+)$", head).group(1)
+                self.assertIn(kind, GRADER_TYPES, g)
+                if kind == "regex":
+                    re.compile(yaml_string(re.search(r"(?m)^pattern: (.*)$", head).group(1)))
+            for f in [suite / "case.yaml", suite / "prompt.md", suite / "scaffold.sh"] + graders:
+                self.assertIsNone(re.search("[\u2013\u2014]", f.read_text(encoding="utf-8")), f)
+
+    def stage_at(self, at):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for script, args in (("setup.py", ["--to", str(root)]), ("factory_stage.py", ["--at", at, "--root", str(root)])):
+            out = subprocess.run([sys.executable, str(EVALS / "sample-project" / script)] + args, capture_output=True,
+                                 text=True, cwd=str(root))
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        ws = root / "_chopchop"
+        self.assertEqual(config.load(ws).shape, "new")
+        return ws
+
+    def test_the_factory_scaffolds(self):
+        ws = self.stage_at("new")
+        self.assertEqual(features.all_features(ws), [])
+        ws = self.stage_at("scope-gate")
+        st = stage.read(features.resolve(ws, "1"))
+        self.assertEqual((st["layout"], st["stage"], st["gate"], st["waiting_on"]), (2, "triage", "scope", "you"))
+        self.assertTrue((ws / "features" / "001-PAY-120-refunds-for-card-payments" / "scope.md").is_file())
+        ws = self.stage_at("land")
+        f = features.resolve(ws, "1")
+        st = stage.read(f)
+        self.assertEqual((st["stage"], st["waiting_on"]), ("land", "chopchop"))
+        land = json.loads(f.layout.land_json.read_text(encoding="utf-8"))
+        self.assertEqual([c["state"] for c in land["comments"]], ["new"] * 5)
+        self.assertEqual(config.load(ws).land()["replies"], "ask")
 
 
 if __name__ == "__main__":
