@@ -1,0 +1,89 @@
+"""Land step 1: find the PRs, write land.json and land.md, catch up after a gap, watch."""
+
+import json
+import unittest
+
+from helpers import BASE, HEAD, URL, Base, check, inline
+
+
+class StartTest(Base):
+    def test_start_reads_the_pr_from_auto_json(self):
+        out = self.run_land("--start", "1")
+        land = self.land()
+        self.assertEqual(land["version"], 1)
+        self.assertEqual([p["id"] for p in land["prs"]], ["app#12"])
+        p = land["prs"][0]
+        self.assertEqual((p["state"], p["branch"], p["into"], p["order"]), ("draft", HEAD, BASE, 1))
+        self.assertIn("PRs:      app#12", out)
+        self.assertIn("Next:", out)
+        self.assertTrue((self.fpath / "land.md").is_file())
+        self.assertIn("app#12", (self.fpath / "land.md").read_text())
+        self.assertTrue(any(e["kind"] == "land" for e in self.events()))
+
+    def test_start_finds_the_pr_by_branch_when_nothing_wrote_it_down(self):
+        self.write_auto(None)
+        self.world["lists"][HEAD] = [{"number": 12, "url": URL, "state": "OPEN", "isDraft": True,
+                                      "headRefName": HEAD, "baseRefName": BASE}]
+        self.save_world()
+        self.run_land("--start", "1")
+        self.assertEqual(self.pr()["url"], URL)
+        self.assertTrue(any(c[:2] == ["pr", "list"] for c in self.calls()))
+
+    def test_no_pr_yet_is_opening(self):
+        self.write_auto(None)
+        out = self.run_land("--start", "1")
+        self.assertEqual(self.land()["state"], "opening")
+        self.assertIn("No PR is open yet", out)
+
+    def test_checks_running_waits(self):
+        self.set_pr(checks=[check("build", status="IN_PROGRESS")])
+        self.run_land("--start", "1")
+        land = self.land()
+        self.assertEqual((land["state"], land["waiting_on"]), ("waiting", "reviewers"))
+        self.assertEqual(land["prs"][0]["checks"][0]["state"], "running")
+
+    def test_catch_up_after_a_gap(self):
+        self.set_pr(checks=[check("build", status="IN_PROGRESS")])
+        self.run_land("--start", "1")
+        # the chat was closed: a check finished and a reviewer wrote a comment
+        self.set_pr(checks=[check("build")], threads=[inline(2001, "asha", "Reason can be empty.")])
+        out = self.run_land("--start", "1")
+        self.assertIn("Caught up since", out)
+        self.assertIn("check build passed", out)
+        self.assertIn("app#12:r2001: new comment from asha", out)
+        self.assertEqual(self.land()["comments"][0]["state"], "new")
+
+    def test_watch_quiet_then_merged(self):
+        self.set_pr(checks=[check("build", status="IN_PROGRESS")])
+        self.run_land("--start", "1")
+        out = self.run_land("--watch", "1", "--every", "0.05", "--for", "0.1", code=3)
+        self.assertIn("Quiet:", out)
+        self.set_pr(state="MERGED", checks=[check("build")])
+        out = self.run_land("--watch", "1", "--every", "0.05", "--for", "0.1", code=2)
+        self.assertEqual(self.land()["state"], "merged")
+        self.assertFalse(self.land()["watch"]["on"])
+
+    def test_watch_returns_when_a_check_finishes(self):
+        self.set_pr(checks=[check("build", status="IN_PROGRESS")])
+        self.run_land("--start", "1")
+        self.set_pr(checks=[check("build", "FAILURE", run=101)])
+        out = self.run_land("--watch", "1", "--every", "0.05", "--for", "5", code=0)
+        self.assertIn("check build failed", out)
+        self.assertIn("Next:     --fix-check app#12 build", out)
+
+    def test_gh_failing_three_times_stops_watch(self):
+        self.run_land("--start", "1")
+        (self.gh_home / "fail").write_text("")
+        self.run_land("--watch", "1", "--every", "0.05", "--for", "5", code=1)
+
+    def test_status_says_the_next_move(self):
+        self.run_land("--start", "1")
+        out = self.run_land("--status")
+        self.assertIn("State:", out)
+        self.assertIn("Next:", out)
+        data = json.loads(self.run_land("--status", "--json"))
+        self.assertEqual(data["land"]["prs"][0]["id"], "app#12")
+
+
+if __name__ == "__main__":
+    unittest.main()
