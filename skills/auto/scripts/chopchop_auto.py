@@ -42,6 +42,8 @@ import chopchop_code  # noqa: E402  (puts the tasks scripts on the path)
 import chopchop_tasks  # noqa: E402
 from codelib import profile  # noqa: E402
 from chopchoplib import designdoc, events, features, gitops, plain, review, stage  # noqa: E402
+from chopchoplib import layout  # noqa: E402
+from chopchoplib import rules as ruleslib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -160,8 +162,9 @@ def own_pending(path, ws):
 def known_risks(feature):
     """Risks the design already lists: section 10 of design.md, and the failure answers a person accepted."""
     out = []
+    fl = layout.feature(feature.path)
     try:
-        text = (feature.path / "design" / "design.md").read_text(encoding="utf-8")
+        text = fl.design.read_text(encoding="utf-8")
         _, body = features.parse_front_matter(text)
         out += ["Design risk: %s" % line for line in designdoc.bullets(designdoc.section_text(body, 10), 10, 300)
                 if line.strip().rstrip(".").lower() != "none"]
@@ -169,7 +172,7 @@ def known_risks(feature):
         pass
     try:
         from chopchoplib import diagrams
-        flow = json.loads((feature.path / "design" / "flow.json").read_text(encoding="utf-8"))
+        flow = json.loads(fl.flow.read_text(encoding="utf-8"))
         out += ["Flow message %s, %s: %s" % (r["n"], r["question"], r["answer"])
                 for r in diagrams.failures(flow) if r.get("state") == "risk"]
     except (OSError, ValueError, KeyError, AttributeError):
@@ -180,7 +183,7 @@ def known_risks(feature):
 def assumptions(feature):
     """The spec's assumptions: guesses a person should still confirm. Known, so not review findings."""
     try:
-        spec = json.loads((feature.path / "spec" / "spec.json").read_text(encoding="utf-8"))
+        spec = json.loads(layout.feature(feature.path).spec_json.read_text(encoding="utf-8"))
         return [str(a) for a in spec.get("assumptions") or []]
     except (OSError, ValueError, AttributeError):
         return []
@@ -485,6 +488,7 @@ def write_brief(run, tid, ctx, forbid=()):
         lines.append("- Profile (commands and rules): `%s`" % ctx["profile"]["path"])
     lines += ["- Check: `%s`" % run.verify_cmd(tid),
               "- Log a small drift from the task: `%s`" % log, ""]
+    lines += brief_rules(run, ctx)
     if ctx["changes"]:
         lines += ["## Changes that affect this task", ""]
         lines += ["- %s (from %s): %s" % (c["id"], c["task"] or "?", " / ".join(l for l in c["text"].splitlines() if l.strip()))
@@ -507,6 +511,29 @@ def write_brief(run, tid, ctx, forbid=()):
               "`blocked` is null, or one line on why the task cannot be built as written. Then stop."]
     (d / "brief.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return d / "brief.md"
+
+
+def brief_rules(run, ctx):
+    """The brief's part about review rules: the rules that match the task's files, the base review,
+    the policy documents and the knowledge paths. The builder reads them before it writes."""
+    files = ruleslib.files_for(ctx["repo_path"], ctx["touches"])
+    rc = ruleslib.context(run.ws, ctx["repo"], files, ctx["repo_path"])
+    rules_cmd = "python3 %s --rules <file> [<file> ...] --repo %s --workspace %s" % (
+        q(SKILLS / "review" / "scripts" / "chopchop_review.py"), q(ctx["repo_path"]), q(run.ws))
+    lines = ["## Review rules for your files", "",
+             "The reviewer checks these. Follow them while you write, so the review finds nothing.", ""]
+    lines += ruleslib.brief_lines(rc["match"])
+    lines += ["", "- A file not listed here may have rules too. Check it: `%s`" % rules_cmd,
+              "- The base review is always on: %s." % ", ".join(
+                  "%s %s" % (b["id"], b["text"].rstrip(".").lower()) for b in ruleslib.base()
+                  if b["id"] in ruleslib.base_on(rc["match"])), ""]
+    if rc["policy"]:
+        lines += ["## Policy documents", "", "Every reviewer follows these. Read them before you write.", ""]
+        lines += ["- `%s`" % p for p in rc["policy"]] + [""]
+    if rc["knowledge"]:
+        lines += ["## Knowledge", "", "The team's documents. Read what your task needs.", ""]
+        lines += ["- `%s`" % p for p in rc["knowledge"]] + [""]
+    return lines
 
 
 def cmd_next(args, ws):
@@ -592,7 +619,10 @@ def cmd_review(args, ws):
     task = run.task_file(tid)
     ctx = chopchop_code.context(ws, run.cfg, run.feature, task)
     t["round"] += 1
+    rc = ruleslib.context(ws, t["repo"], files, path)
     info = {"repo": t["repo"], "repo_path": str(path), "mode": "pending", "base": None, "files": files,
+            "rules": rc["match"], "policy": rc["policy"], "knowledge": rc["knowledge"],
+            "rule_problems": [x for x in rc["problems"] if "rules" in x],
             "round": t["round"], "task": review.task_rules(task), "task_file": str(task.path),
             "style": [s["path"] for s in ctx["style"] if s["exists"]],
             "guidelines": ctx["guidelines"]["path"] if ctx["guidelines"]["filled"] else None,
@@ -602,18 +632,72 @@ def cmd_review(args, ws):
             "risks": known_risks(run.feature), "assumptions": assumptions(run.feature),
             "decided": ["It stopped on: %s. A person decided: %s" % (x["stopped"].rstrip("."), x.get("note") or "go on.")
                         for x in t.get("retries") or []]}
-    pack = review.write_pack(run.dir(tid) / ("review-%d" % t["round"]), info, review.pending_diff(path, files))
-    t.update(state="reviewing", pack=str(pack))
+    model = run.state["options"].get("reviewer_model") or rc["agent"].get("model")
+    info.update(model=model, effort=rc["agent"].get("effort"))
+    extras = extra_reviewers(run, tid, t["round"], rc["reviewers"])
+    packs = review.write_round(run.dir(tid) / ("review-%d" % t["round"]), info, review.pending_diff(path, files), extras)
+    pack = Path(packs[0]["pack"])
+    t.update(state="reviewing", pack=str(pack), packs=packs)
     run.save()
-    model = run.state["options"].get("reviewer_model")
+    hit = ruleslib.matched(rc["match"])
+    events.log(run.feature, "rule", "%s round %d: %d team rule(s) match (%s), %d base checks on%s." % (
+        tid, t["round"], len(hit), ", ".join(r["id"] for r in hit) or "none", len(ruleslib.base_on(rc["match"])),
+        "; extra reviewers: %s" % ", ".join(x["name"] for x in extras) if extras else ""), task=tid, repo=t["repo"])
     data = {"task": tid, "round": t["round"], "pack": str(pack), "findings": str(pack.parent / review.FINDINGS),
-            "reviewer_model": model}
+            "reviewer_model": model, "packs": packs, "rules": [r["id"] for r in hit]}
     lines = ["Review:   %s round %d · %d files" % (tid, t["round"], len(files)),
              "Pack:     %s" % pack,
-             "Next:     start chopchop:code-reviewer with the pack%s. When it is back: --sort %s"
-             % (" (model: %s)" % model if model else "", tid)]
+             "Rules:    %d team rule%s (%s), %d base checks on" % (
+                 len(hit), "" if len(hit) == 1 else "s", ", ".join(r["id"] for r in hit) or "none",
+                 len(ruleslib.base_on(rc["match"])))]
+    lines += ["Problem:  %s" % " ".join(x.split()) for x in info["rule_problems"]]
+    for x in packs[1:]:
+        lines.append("Extra:    %s reviewer%s: %s" % (x["reviewer"], " (model: %s)" % x["model"] if x["model"] else "", x["pack"]))
+    if extras:
+        lines.append("Next:     start one chopchop:code-reviewer per pack%s (base and each extra, at the same time). "
+                     "When all are back: --sort %s" % (" (base model: %s)" % model if model else "", tid))
+    else:
+        lines.append("Next:     start chopchop:code-reviewer with the pack%s. When it is back: --sort %s"
+                     % (" (model: %s)" % model if model else "", tid))
     emit(args, data, lines)
     return 0
+
+
+def extra_reviewers(run, tid, round_no, reviewers):
+    """The extra reviewers of this round: all that match in round 1. In a later round only the ones
+    that asked for a fix in the round before, to check that fix."""
+    if round_no <= 1 or not reviewers:
+        return list(reviewers or [])
+    f = run.dir(tid) / ("review-%d" % (round_no - 1)) / review.SORTED
+    try:
+        prev = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    asked = {i.get("reviewer") for i in prev.get("fix") or []}
+    return [r for r in reviewers if r["name"] in asked]
+
+
+def task_report(run, tid, t, match):
+    """Write the task's review report (work/reviews/<TID>.json) from every round so far.
+    Then write lesson candidates for a rule broken in 3 or more tasks. Returns the report."""
+    rounds = []
+    for k in range(1, t["round"] + 1):
+        f = run.dir(tid) / ("review-%d" % k) / review.SORTED
+        if f.is_file():
+            try:
+                rounds.append(json.loads(f.read_text(encoding="utf-8")))
+            except ValueError:
+                continue
+    report = review.build_report(tid, t["repo"], rounds, match)
+    review.write_report(layout.feature(run.feature.path).review_report(tid), report)
+    try:
+        lessons = ruleslib.context(run.ws, t["repo"], []).get("lessons", "off")
+        for c in ruleslib.write_repeat_candidates(run.ws, run.feature.path, lessons):
+            events.log(run.feature, "lesson", "A lesson candidate: a rule broken in 3 or more tasks (%s)." % c.name,
+                       task=tid, repo=t["repo"])
+    except Exception:  # noqa: BLE001  a lesson candidate must never stop the build
+        pass
+    return report
 
 
 def write_fix(path, tid, round_no, fixes, parked, verify, note=None):
@@ -627,6 +711,9 @@ def write_fix(path, tid, round_no, fixes, parked, verify, note=None):
     if note:
         lines += [note, ""]
     lines += ["%d. %s" % (n, review.one_line(f)) for n, f in enumerate(fixes, 1)]
+    if any(f.get("rule") for f in fixes):
+        lines += ["", "An id in the brackets is the rule the item breaks (B1 to B18 is the base review). "
+                  "Your brief lists the team rules."]
     if parked:
         lines += ["", "## Parked, do not do", "", "These change the direction. The spec decides, so leave them.", ""]
         lines += ["- %s" % review.one_line(p) for p in parked]
@@ -655,17 +742,29 @@ def cmd_sort(args, ws):
     run = open_run(ws, args)
     tid, t = run.task(args.sort, ("reviewing",))
     folder = Path(t["pack"]).parent
-    info = json.loads((folder / review.PACK_JSON).read_text(encoding="utf-8"))
-    result = review.sort(review.load_findings(folder / review.FINDINGS), info.get("task"),
-                         [f["path"] for f in info.get("files", [])])
+    try:
+        info, found = review.load_round(folder)
+    except review.ReviewError as e:
+        raise UsageError(str(e))
+    result = review.sort(found, info.get("task"), [f["path"] for f in info.get("files", [])], info.get("rules"))
     (folder / review.SORTED).write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     seen = {(p.get("file"), p["what"]) for p in t["parked"]}
     for p in result["park"]:
         if (p.get("file"), p["what"]) not in seen:
             t["parked"].append(dict(p, round=t["round"]))
-    head = "Sorted:   %d fix, %d park, %d stop" % (len(result["fix"]), len(result["park"]), len(result["stop"]))
+    notes = result.get(review.NOTE) or []
+    have = set(t.setdefault("notes", []))
+    t["notes"] += [x for x in ("%s (should): %s" % (n["rule"], n["what"].strip().rstrip(".")) for n in notes) if x not in have]
+    report = task_report(run, tid, t, info.get("rules"))
+    head = "Sorted:   %d fix, %d park, %d stop%s" % (len(result["fix"]), len(result["park"]), len(result["stop"]),
+                                                    ", %d note" % len(notes) if notes else "")
     events.log(run.feature, "review", "%s review round %d sorted: %d fix, %d park, %d stop." % (
         tid, t["round"], len(result["fix"]), len(result["park"]), len(result["stop"])), task=tid, repo=t["repo"])
+    broken = [r["id"] for r in report["rules"] + report["base"] if r["result"] == "broken"]
+    if broken or notes:
+        events.log(run.feature, "rule", "%s round %d: broken %s%s." % (
+            tid, t["round"], ", ".join(broken) or "nothing", "; %d should note(s) for the PR" % len(notes) if notes else ""),
+            task=tid, repo=t["repo"])
     if result["stop"]:
         if not args.json:
             print(head)
@@ -975,13 +1074,14 @@ def earlier_pr(ws, name, branch):
 def review_notes(run, name):
     """Lines for the PR: an agent, not a person, checked the design and spec; and which PR to merge first."""
     f = run.feature
-    dpath, spath = f.path / "design" / "design.md", f.path / "spec" / "spec.md"
+    fl = layout.feature(f.path)
+    dpath, spath = fl.design, fl.spec
     d, s = features.read_front_matter(dpath), features.read_front_matter(spath)
     out = []
     # both must carry a fresh agent mark (stage.reviewed checks the words hash); a person's approval on both wins
     if stage.reviewed(d, dpath) and stage.reviewed(s, spath) and not (d.get("approved_by") and s.get("approved_by")):
         out.append("Design and spec reviewed by an agent, not a person.")
-    branch = (features.read_front_matter(f.path / "tasks" / "plan.md").get("stacked_on") or {}).get(name)
+    branch = (features.read_front_matter(fl.tasks_dir / "plan.md").get("stacked_on") or {}).get(name)
     if branch:
         url = earlier_pr(run.ws, name, branch)
         out.append("Merge after %s: this branch starts from %s, the earlier feature's build branch. The earlier PR must "

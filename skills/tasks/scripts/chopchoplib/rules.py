@@ -159,6 +159,7 @@ class RuleSet:
         self.skip = []       # {"glob", "source"}
         self.base_off = []   # base ids switched off in rules/all.yaml
         self.sources = []    # the rule files read, as shown in ids and messages
+        self.problems = []   # broken files left out (load with strict=False)
 
     def as_dict(self):
         return {"repo": self.repo, "rules": [dict(r) for r in self.rules], "skip": [dict(s) for s in self.skip],
@@ -308,8 +309,9 @@ def repo_path_of(ws, repo):
         return None
 
 
-def load(ws, repo, repo_path=None):
-    """The RuleSet for one repo. Raises RulesError("rules/all.yaml line 4: ...") on a broken file."""
+def load(ws, repo, repo_path=None, strict=True):
+    """The RuleSet for one repo. Raises RulesError("rules/all.yaml line 4: ...") on a broken file.
+    strict=False: a broken file is left out and its problems are in rs.problems."""
     w = layout.workspace(ws)
     rs = RuleSet(repo)
     problems = []
@@ -336,7 +338,8 @@ def load(ws, repo, repo_path=None):
         rs.rules += rules
         rs.skip += skip
         rs.base_off += [b for b in off if b not in rs.base_off]
-    if problems:
+    rs.problems = problems
+    if problems and strict:
         raise RulesError("\n".join(problems))
     return rs
 
@@ -449,7 +452,8 @@ def context(ws, repo, files, repo_path=None):
 
     Returns {"match", "policy", "knowledge", "reviewers", "lessons", "problems"}. A broken rule
     file or config is a problem line, never an exception: the review still runs on the base checks."""
-    out = {"match": None, "policy": [], "knowledge": [], "reviewers": [], "lessons": "off", "problems": []}
+    out = {"match": None, "policy": [], "knowledge": [], "reviewers": [], "lessons": "off", "problems": [],
+           "agent": {"model": None, "effort": None}}
     cfg = None
     if ws is not None:
         try:
@@ -469,11 +473,41 @@ def context(ws, repo, files, repo_path=None):
             out["knowledge"] = cfg.knowledge()
         out["reviewers"] = reviewers_for(cfg.reviewers(), repo, files)
         out["lessons"] = cfg.lessons()
-    try:
-        out["match"] = match(ws, repo, files, repo_path) if ws is not None else match_empty(repo, files)
-    except RulesError as e:
-        out["problems"].append(str(e))
+        out["agent"] = cfg.agent("code-reviewer", repo)
+    if ws is None:
         out["match"] = match_empty(repo, files)
+    else:
+        rs = load(ws, repo, repo_path, strict=False)
+        out["problems"] += rs.problems
+        out["match"] = match(ws, repo, files, ruleset=rs)
+    return out
+
+
+def files_for(repo_path, touches, limit=400):
+    """The repo files a task's `touches` name: a plain path as it is, a glob as the tracked files
+    it matches (at most `limit`). For the builder's brief, before any file is written."""
+    out = []
+    globs = []
+    for t in touches or []:
+        t = clean_path(t)
+        if not t:
+            continue
+        if any(c in t for c in "*?{"):
+            globs.append(t)
+        elif t not in out:
+            out.append(t)
+    if globs and repo_path is not None:
+        import subprocess
+        try:
+            res = subprocess.run(["git", "ls-files"], cwd=str(repo_path), capture_output=True, text=True, timeout=60)
+            tracked = res.stdout.splitlines() if res.returncode == 0 else []
+        except (OSError, subprocess.SubprocessError):
+            tracked = []
+        for f in tracked:
+            if len(out) >= limit:
+                break
+            if f not in out and any(glob_match(g, f) for g in globs):
+                out.append(f)
     return out
 
 
