@@ -869,6 +869,7 @@ def scope_blocks(state):
 
 def fill_scope(body, state):
     for name, content in scope_blocks(state).items():
+        content = plain.DASHES.sub(",", content)  # a person's answer may hold a long dash: the scope never does
         pat = block_re(name)
         if pat.search(body):
             body = pat.sub(lambda m, c=content: m.group(1) + "\n" + c + "\n" + m.group(3), body, count=1)

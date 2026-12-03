@@ -407,6 +407,14 @@ class Scope(Base):
         meta = features.read_front_matter(self.fl.scope)
         self.assertEqual((meta["status"], meta["version"], meta["changed_since_approval"]), ("approved", 2, False))
 
+    def test_a_long_dash_in_an_answer_does_not_reach_the_scope(self):
+        self.research()
+        run("--answer", "Q1", "--text", "No \u2014 only before it is sent", ws=self.ws)
+        run("--scope", ws=self.ws, code=1)
+        self.write_scope()
+        run("--scope", ws=self.ws)
+        self.assertNotRegex(self.fl.scope.read_text(encoding="utf-8"), "[\u2013\u2014]")
+
     def test_an_answer_after_approval_marks_the_scope_changed(self):
         self.approved_scope()
         run("--add-question", "--story", "PAY-121", "--text", "Can a customer ask twice for one order?",
