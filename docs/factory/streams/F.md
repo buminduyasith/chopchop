@@ -84,4 +84,4 @@ chopchop_check.py <n> --proof --no-run | --again
 
 ## Test results
 
-Every skill says OK: auto, check (47 tests, 20 new), code, comments, dashboard, design, diagram, groom, init, learn, list, review, run, spec, stories, tasks, update.
+Every skill says OK: auto, check (28 tests, 20 new), code, comments, dashboard, design, diagram, groom, init, learn, list, review, run, spec, stories, tasks, update.
