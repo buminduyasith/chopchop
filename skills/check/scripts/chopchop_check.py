@@ -4,6 +4,7 @@
 Usage
   chopchop_check.py --prepare [REF] [--req PATH ...] [--design PATH ...]   what to compare, as JSON
   chopchop_check.py --write findings.json [REF] [--out FILE]               write the report
+  chopchop_check.py REF --proof [--match results.json | --built] [--no-run]  prove a finished feature
 
 REF is a feature (number, epic key or part of the name). With a feature, requirements default
 to requirements/requirement.md and design to design/, and the report goes to
@@ -33,10 +34,12 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "features.py").is_file():
     sys.exit("Error: check needs the tasks skill next to it (%s not found)." % TASKS_SCRIPTS)
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import events, features, plain  # noqa: E402
+from chopchoplib import events, features, layout, plain  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 from chopchoplib.requirements import STORY_RE, requirement_items, section, split_items  # noqa: E402,F401
+
+import proofrun  # noqa: E402  (the --proof steps, next to this script)
 
 REPORT = "check.md"
 KINDS = {"conflict": "Conflicts", "missing": "Missing in the design", "extra": "Extra in the design",
@@ -49,6 +52,12 @@ TEXT_EXT = {".md", ".markdown", ".txt", ".rst", ".adoc", ".yaml", ".yml", ".json
 
 class UsageError(Exception):
     pass
+
+
+def report_path(feature):
+    """The design check report: check.md in v1 (layout.proof). In v2 proof.md is the proof, so work/check.md."""
+    fl = feature.layout
+    return fl.work / REPORT if fl.is_v2 else fl.proof
 
 
 # --------------------------------------------------------------------------- inputs
@@ -93,17 +102,21 @@ def resolve_inputs(ws, ref, req, design):
     feature = features.resolve(ws, ref) if ref is not None else None
     req_files, design_files = expand(req or []), expand(design or [])
     if feature:
-        if not req and feature.file.exists():
-            req_files = [feature.file]
-        if not design and (feature.path / "design").is_dir():
-            design_files = expand([feature.path / "design"])
-        if not design and (feature.path / "spec" / "spec.md").is_file():
-            design_files += expand([feature.path / "spec" / "spec.md"])
+        fl = feature.layout
+        if not req and fl.requirement.exists():
+            req_files = [fl.requirement]
+        if not design:
+            if fl.is_v2:  # design.md and options.md, then spec.md. Machine files are not a design
+                design_files = [p for p in (fl.design, fl.options, fl.spec) if p.is_file()]
+            else:
+                design_files = expand([fl.design_dir]) if fl.design_dir.is_dir() else []
+                if fl.spec.is_file():
+                    design_files += expand([fl.spec])
     if not req_files:
-        raise UsageError("No requirements to check. Give a feature that has requirements/requirement.md, "
+        raise UsageError("No requirements to check. Give a feature that has a requirement.md, "
                          "or --req <files or folder>.")
     if not design_files:
-        raise UsageError("No design to check. Give a feature that has design/, or --design <files or folder>.")
+        raise UsageError("No design to check. Give a feature that has a design, or --design <files or folder>.")
     return feature, req_files, design_files
 
 
@@ -299,10 +312,10 @@ def cmd_prepare(args, ws):
         else:
             other.append(outline(f))
     out = {"feature": feature.name if feature else None,
-           "report": str(feature.path / REPORT) if feature else args.out,
+           "report": str(report_path(feature)) if feature else args.out,
            "requirements": reqs, "requirement_files": other,
            "design": [outline(f) for f in design_files],
-           "previous": read_previous(feature.path / REPORT) if feature else (read_previous(args.out) if args.out else None)}
+           "previous": read_previous(report_path(feature)) if feature else (read_previous(args.out) if args.out else None)}
     if args.json:
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return 0
@@ -332,7 +345,7 @@ def cmd_write(args, ws):
         if f.name == "requirement.md" and STORY_RE.search(f.read_text(encoding="utf-8")):
             known += [r["id"] for r in requirement_items(f)]
     data = validate(data, known)
-    target = Path(args.out) if args.out else (feature.path / REPORT if feature else None)
+    target = Path(args.out) if args.out else (report_path(feature) if feature else None)
     base = Path(ws).parent if feature else Path.cwd()
     title = feature.name if feature else "design vs requirements"
     text, summary = render(title, req_files, design_files, data, read_previous(target) if target else None, base)
@@ -364,6 +377,21 @@ def cmd_write(args, ws):
     return 0
 
 
+def cmd_proof(args, ws):
+    if args.req or args.design or args.write or args.prepare:
+        raise UsageError("--proof works on a feature only. Leave out --req, --design, --prepare and --write.")
+    feature = features.resolve(ws, args.ref or "")
+    try:
+        out = proofrun.run(ws, feature, args)
+    except proofrun.ProofError as e:
+        raise UsageError(str(e))
+    if args.json:
+        print(json.dumps({k: v for k, v in out.items() if k != "lines"}, indent=2, ensure_ascii=False))
+    else:
+        print("\n".join(out["lines"]))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="chopchop_check.py", description=__doc__.split("\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -374,12 +402,21 @@ def main(argv=None):
     p.add_argument("--req", action="append", metavar="PATH", help="requirement files or folders (repeatable)")
     p.add_argument("--design", action="append", metavar="PATH", help="design or spec files or folders (repeatable)")
     p.add_argument("--out", help="where to write the report when there is no feature")
+    p.add_argument("--proof", action="store_true", help="prove a finished feature: spec match, tests, rules")
+    p.add_argument("--match", metavar="RESULTS_JSON", help="with --proof: the spec-checker's results")
+    p.add_argument("--built", action="store_true", help="with --proof: the builder is back, check and commit")
+    p.add_argument("--again", action="store_true", help="with --proof: start a new proof even if one is waiting")
+    p.add_argument("--no-run", dest="no_run", action="store_true", help="with --proof: do not run the test suites")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--workspace", help="path to the _chopchop folder")
     args = p.parse_args(argv)
     try:
+        if (args.match or args.built or args.again or args.no_run) and not args.proof:
+            raise UsageError("--match, --built, --again and --no-run go with --proof.")
+        if args.proof:
+            return cmd_proof(args, find_workspace(args.workspace))
         if args.prepare == bool(args.write):
-            raise UsageError("Use --prepare or --write <findings.json>.")
+            raise UsageError("Use --prepare or --write <findings.json>, or --proof for a finished feature.")
         ws = find_workspace(args.workspace)
         return (cmd_prepare if args.prepare else cmd_write)(args, ws)
     except (UsageError, ConfigError, FeatureError, ValueError, OSError) as e:
