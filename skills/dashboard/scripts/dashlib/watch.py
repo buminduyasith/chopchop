@@ -101,8 +101,21 @@ def scopes(workspace):
                             names.append("lists/" + p.name)
             except OSError:
                 pass
-        elif is_dir and e.name == "system":
-            out[("system", "")] = [e.path]
+        elif is_dir and e.name == "features":   # v2 feature folders
+            try:
+                with os.scandir(e.path) as inner:
+                    for p in sorted(inner, key=lambda x: x.name):
+                        fm = FOLDER_RE.match(p.name)
+                        if fm and p.is_dir(follow_symlinks=False):
+                            out.setdefault(("f", int(fm.group(1))), []).append(p.path)
+                            names.append("features/" + p.name)
+            except OSError:
+                pass
+        elif is_dir and e.name == "lessons":
+            out[("lessons", "")] = [e.path]
+            names.append(e.name)
+        elif is_dir and e.name in ("system", "notes"):   # the system map: system/ (v1) or notes/ (v2)
+            out.setdefault(("system", ""), []).append(e.path)
             names.append(e.name)
         elif not is_dir:
             try:
@@ -173,7 +186,8 @@ class Watcher(threading.Thread):
             "prs": sorted(k[1] for k in keys if k[0] == "pr"),
             "lists": sorted(k[1] for k in keys if k[0] == "l"),
             "system": any(k[0] == "system" for k in keys),
-            "home": home != home_before or any(set(now) ^ set(before)),
+            "lessons": any(k[0] == "lessons" for k in keys),
+            "home": home != home_before or any(set(now) ^ set(before)) or any(k[0] == "lessons" for k in keys),
             "ts": stamp(),
         }
 
