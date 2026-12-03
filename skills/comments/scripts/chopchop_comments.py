@@ -45,7 +45,7 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "events.py").is_file():
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import events, features, gitops, guidelines, review  # noqa: E402
+from chopchoplib import events, features, gitops, guidelines, layout, review  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -503,7 +503,7 @@ def read_code(path, pr, thread):
 
 
 def spec_rules(store):
-    data = storelib.read_json(store.root / "spec" / "spec.json")
+    data = storelib.read_json(layout.feature(store.root).spec_json) if store.feature else None
     rules = data.get("rules") if isinstance(data, dict) else None
     return rules if isinstance(rules, list) else []
 
@@ -711,13 +711,18 @@ def batch_of(store, bid):
 
 
 def profile_of(ws, repo):
-    f = Path(ws) / "repos" / ("%s.md" % repo)
+    f = layout.workspace(ws).repo_notes(repo)
     return (features.read_front_matter(f), f) if f.is_file() else ({}, None)
 
 
 def style_files(cfg, ws, repo, path):
-    raw = (cfg.get("repos") or {}).get(repo) if isinstance(cfg.get("repos"), dict) else None
-    raw = raw.get("style") if isinstance(raw, dict) else None
+    """The repo's style or knowledge files as listed in chopchop.yaml, as full paths that exist."""
+    c = config_of(ws)
+    raw = None
+    if c is not None and c.repos_listed() and repo in c.repos():
+        raw = c.repo(repo).listed_knowledge
+    elif isinstance(cfg.get("repos"), dict) and isinstance(cfg["repos"].get(repo), dict):
+        raw = cfg["repos"][repo].get("style")
     out = []
     for item in (raw if isinstance(raw, list) else [raw] if raw else []):
         p = Path(str(item)).expanduser()
