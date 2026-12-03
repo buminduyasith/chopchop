@@ -522,6 +522,8 @@ class WalkthroughTest(Walk):
         self.step_build()
         self.step_proof()
         self.step_land()
+        self.step_lessons()
+        self.step_second_feature()
 
     # ----- 0. no workspace: the factory says init, init writes the new shape
 
@@ -935,3 +937,51 @@ class WalkthroughTest(Walk):
         self.assertIn("review_fix", signals)
         self.assertIn("answered_question", signals)
         self.at("done", "chopchop", "lessons")
+
+    # ----- 10. lessons: the retro sorts the candidates, one proposal taken, the rest dropped
+
+    def step_lessons(self):
+        inbox = layout.workspace(self.ws).lessons_inbox
+        cands = [json.loads(f.read_text()) for f in sorted(inbox.glob("*.json"))]
+        out = self.run_script("lessons", "--retro", "1", "--json")
+        pack = json.loads(out)
+        fix = next(c for c in cands if c["signal"] == "review_fix")
+        others = [c for c in cands if c["id"] != fix["id"]]
+        proposals = {"proposals": [{"candidates": [fix["id"]], "lands_in": "rules/learned.yaml", "repo": "api",
+                                    "for": "src/**/*.py", "rule": "A refund reason is stripped and checked for empty text.",
+                                    "text": None, "evidence": ["api/src/refund.py:3"],
+                                    "why": "A reviewer found an empty reason let through."}],
+                     "dropped": [{"candidate": c["id"], "why": "Not a lesson for the code."} for c in others]}
+        path = pack.get("write") or pack.get("output") or self.write_json("proposals.json", {})
+        Path(path).write_text(json.dumps(proposals))
+        self.run_script("lessons", "--retro", "1", "--write", path)
+        self.at("done", "you", "lessons")
+        out = self.run_script("lessons", "--take", fix["id"], "--by", "Asha", "--why", "We keep missing it.")
+        self.assertIn("learned.yaml", out)
+        learned = layout.workspace(self.ws).rules_learned.read_text()
+        self.assertIn("A refund reason is stripped", learned)
+        self.assertIn("Asha", layout.workspace(self.ws).lessons_log.read_text())
+        st = self.where()
+        self.assertEqual((st["stage"], st["waiting_on"], st["next"]), ("done", None, None))
+        self.assertEqual(self.checkouts(), self.before)
+
+    # ----- 11. a second feature: its rules now include the learned one
+
+    def step_second_feature(self):
+        self.run_script("groom", "--idea", "Let support change a refund reason later.", "--title", "Change reason",
+                        "--name", "change-reason")
+        second = features.resolve(self.ws, "2")
+        self.assertTrue(second.layout.is_v2)
+        from chopchoplib import rules
+        match = rules.match(self.ws, "api", ["src/refund.py"], repo_path=self.repos["api"])
+        learned = [r for r in match["rules"] if r["source"].endswith("learned.yaml")]
+        self.assertEqual([r["files"] for r in learned], [["src/refund.py"]])
+        self.assertIn("learned:R", "\n".join(rules.brief_lines(match)))
+        out = self.run_script("review", "--rules", "src/refund.py", "--repo", str(self.repos["api"]))
+        self.assertIn("A refund reason is stripped", out)
+        self.assertNotIn("A refund reason is stripped",
+                         self.run_script("review", "--rules", "src/page.py", "--repo", str(self.repos["web"])))
+        listed = self.factory("--list")
+        self.assertIn("001", listed)
+        self.assertIn("002", listed)
+        self.assertEqual(self.checkouts(), self.before)
