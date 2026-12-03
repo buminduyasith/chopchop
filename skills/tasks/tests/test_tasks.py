@@ -448,7 +448,7 @@ class SharedCopyTest(unittest.TestCase):
         other = HERE.parents[1] / "stories" / "scripts" / "chopchoplib"
         if not other.is_dir():
             self.skipTest("stories is not next to this skill")
-        for name in ("config.py", "features.py"):
+        for name in ("config.py", "features.py", "layout.py"):
             mine = (HERE.parent / "scripts" / "chopchoplib" / name).read_text()
             self.assertEqual(mine, (other / name).read_text(), "%s differs from stories" % name)
 
