@@ -1142,6 +1142,146 @@ def cmd_decide(args, ctx):
     return 0
 
 
+# --------------------------------------------------------------------------- the base moved, someone else pushed
+
+
+def unmerged(path):
+    code, out, _ = git(path, "diff", "--name-only", "--diff-filter=U")
+    return out.splitlines() if code == 0 else []
+
+
+def merging(path):
+    return git(path, "rev-parse", "-q", "--verify", "MERGE_HEAD")[0] == 0
+
+
+def conflict_brief(ctx, p, path, files, what, note=None):
+    """Write the builder brief for a merge that needs a person's hands: conflicts, or checks that fail after it."""
+    folder = ctx.dir / "merge"
+    folder.mkdir(parents=True, exist_ok=True)
+    brief = folder / ("%s.md" % p["repo"])
+    out = ["# Finish a merge: %s into %s" % (what, p["id"]), "",
+           "Work in `%s`, on branch `%s`. A merge is in progress there. Do not commit, push, rebase or abort it: "
+           "chopchop does the rest." % (path, p["branch"]), ""]
+    if files:
+        out += ["## Conflicts", "", "Each file below has conflict marks (<<<<<<<, =======, >>>>>>>). Keep what both "
+                "sides meant: the base's change and this PR's change. Remove every mark.", ""]
+        out += ["- `%s`" % f for f in files]
+        out += ["", "Read both sides with `git diff`, `git log --merge -p <file>` and `git show MERGE_HEAD`.", ""]
+    if note:
+        out += ["## The local checks fail after the merge", "", "```text", note, "```", ""]
+    out += ["## Then", "", "Run the local checks:"]
+    out += ["- `%s`" % cmd for cmd in check_cmds(ctx, p["repo"]).values()] or ["- the repo's own test command"]
+    out += ["", "Say in one line what you kept from each side.", ""]
+    brief.write_text("\n".join(out), encoding="utf-8")
+    p["merging"] = True
+    p["merge_brief"] = str(brief)
+    return brief
+
+
+def start_merge(ctx, args, p, path, ref, what):
+    """Merge ref into the PR branch. Clean and green: commit and push. Else a brief for the builder."""
+    code, out, err = git(path, "merge", "--no-edit", "--no-ff", ref)
+    files = unmerged(path)
+    if code != 0 and not files:
+        git(path, "merge", "--abort")
+        raise UsageError("git could not merge %s into %s: %s" % (ref, p["branch"], (err or out).splitlines()[-1:]))
+    if files:
+        brief = conflict_brief(ctx, p, path, files, what)
+        ctx.log("land", "%s: %d conflict(s) after merging %s." % (p["id"], len(files), what), repo=p["repo"], pr=p["id"])
+        ctx.save()
+        emit(args, {"conflicts": files, "brief": str(brief)},
+             ["Conflict: %s" % ", ".join(files), "Brief:    %s" % brief,
+              "Next:     start one chopchop:builder: \"Finish the merge in %s.\" Then --merge-done %s"
+              % (brief, p["repo"])])
+        return 0
+    ok, text = run_checks(ctx, p["repo"], path)
+    if not ok:
+        brief = conflict_brief(ctx, p, path, [], what, text)
+        ctx.save()
+        emit(args, {"ok": False, "brief": str(brief)}, ["Local:    %s" % text, "Brief:    %s" % brief,
+             "Next:     start one chopchop:builder: \"Finish the merge in %s.\" Then --merge-done %s"
+             % (brief, p["repo"])])
+        return 0
+    push(ctx, p, path)
+    p.update(merging=False, conflicts=False, behind_base=False, foreign=[])
+    ctx.log("land", "%s: merged %s in and pushed." % (p["id"], what), repo=p["repo"], pr=p["id"])
+    ctx.save()
+    emit(args, {"ok": True}, ["Merged:   %s into %s. %s Pushed." % (what, p["branch"], text)] + next_lines(ctx.land))
+    return 0
+
+
+def clean_start(ctx, p):
+    path = workpath(ctx, p)
+    if merging(path):
+        raise UsageError("A merge is already in progress in %s. Finish it: --merge-done %s" % (path, p["repo"]))
+    if dirty(path, ctx.ws):
+        raise UsageError("%s has changes nobody committed. A person must look first." % path)
+    return path
+
+
+def cmd_sync(args, ctx):
+    """Someone else pushed to the PR branch: pull their commits in. Never overwrite them."""
+    p = need_pr(ctx, args.sync)
+    path = clean_start(ctx, p)
+    git(path, "fetch", "-q", "origin", p["branch"], check=True)
+    remote = "refs/remotes/origin/%s" % p["branch"]
+    count = len(p.get("foreign") or [])
+    if git(path, "merge-base", "--is-ancestor", "HEAD", remote)[0] == 0:
+        git(path, "merge", "--ff-only", "-q", remote, check=True)
+        p["foreign"] = []
+        ctx.log("land", "%s: pulled in %d commit(s) from someone else." % (p["id"], count), repo=p["repo"], pr=p["id"])
+        ctx.save()
+        emit(args, {"ok": True}, ["Pulled:   %d commit(s) from someone else into %s. Carry on from them." % (
+            count, p["branch"])] + next_lines(ctx.land))
+        return 0
+    return start_merge(ctx, args, p, path, remote, "the new commits on %s" % p["branch"])
+
+
+def cmd_merge_base(args, ctx):
+    """The base moved (conflicts, or the branch must be up to date): merge the base in. Never rebase or force."""
+    p = need_pr(ctx, args.merge_base)
+    path = clean_start(ctx, p)
+    git(path, "fetch", "-q", "origin", p["into"], check=True)
+    return start_merge(ctx, args, p, path, "refs/remotes/origin/%s" % p["into"], "the base %s" % p["into"])
+
+
+def cmd_merge_done(args, ctx):
+    p = need_pr(ctx, args.merge_done)
+    path = workpath(ctx, p)
+    left = unmerged(path)
+    files = dirty(path, ctx.ws)
+    marked = []
+    for f in files:
+        try:
+            text = (Path(path) / f).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if re.search(r"^(<<<<<<< |>>>>>>> |=======$)", text, re.M):
+            marked.append(f)
+    if marked:
+        raise UsageError("Conflict marks are still in: %s. Send this to the same builder." % ", ".join(marked))
+    ok, text = run_checks(ctx, p["repo"], path)
+    if not ok:
+        emit(args, {"ok": False, "output": text}, ["Local:    %s" % text,
+             "Next:     send this output to the same builder, then --merge-done %s again." % p["repo"]])
+        return 2
+    if files or left:
+        git(path, "add", "-A", "--", *(files or left), check=True)
+    if merging(path):
+        git(path, "commit", "-q", "--no-edit", check=True)
+    elif files:
+        git(path, "commit", "-q", "-m", args.message or "fix: make the checks pass after the merge", check=True)
+    sha = git(path, "rev-parse", "--short", "HEAD")[1]
+    push(ctx, p, path)
+    p.update(merging=False, conflicts=False, behind_base=False, foreign=[])
+    p.pop("merge_brief", None)
+    ctx.log("land", "%s: the merge is done in %s and pushed." % (p["id"], sha), repo=p["repo"], pr=p["id"])
+    ctx.save()
+    emit(args, {"ok": True, "commit": sha}, ["Merged:   %s on %s. %s Pushed." % (sha, p["branch"], text)]
+         + next_lines(ctx.land))
+    return 0
+
+
 # --------------------------------------------------------------------------- main
 
 
@@ -1169,6 +1309,9 @@ def build_parser():
     p.add_argument("--yes", action="store_true", help="with --post: the user said yes to these replies")
     p.add_argument("--decide", nargs=2, metavar=("ID", "CALL"), help="the user's call on a comment: post, reply, fix, skip")
     p.add_argument("--text", help="with --decide reply: the user's own words. With --decide fix: what to fix")
+    p.add_argument("--sync", metavar="REPO", help="pull in commits someone else pushed to the PR branch")
+    p.add_argument("--merge-base", metavar="REPO", help="merge the PR's base into its branch (no rebase, no force)")
+    p.add_argument("--merge-done", metavar="REPO", help="after the builder fixed the merge: checks, commit, push")
     p.add_argument("--file", metavar="FILE", help="with --check-done: the answer file, when not the one the brief named")
     p.add_argument("--every", type=float, default=60, metavar="SECONDS", help="with --watch: seconds between looks")
     p.add_argument("--for", dest="for_", type=float, default=1800, metavar="SECONDS", help="with --watch: give up after")
@@ -1215,7 +1358,8 @@ def main(argv=None):
 
 EXTRA = {"ready": cmd_ready, "fix-check": cmd_fix_check, "check-done": cmd_check_done, "pack": cmd_pack,
          "triage": cmd_triage, "fix-group": cmd_fix_group, "commit-group": cmd_commit_group, "post": cmd_post,
-         "decide": cmd_decide}
+         "decide": cmd_decide, "sync": cmd_sync, "merge-base": cmd_merge_base, "merge-done": cmd_merge_done}
+
 
 
 if __name__ == "__main__":
