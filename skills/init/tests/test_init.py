@@ -292,7 +292,7 @@ class PluginTest(unittest.TestCase):
             self.assertNotIn("\u2014", text, name)  # no em-dashes
             self.assertNotIn("\u2013", text, name)  # no en-dashes
         agents = sorted(p.stem for p in (root / "agents").glob("*.md"))
-        self.assertEqual(agents, ["architect", "builder", "code-reviewer", "explorer", "groomer", "reviewer", "triager"])
+        self.assertEqual(agents, ["architect", "builder", "code-reviewer", "explorer", "groomer", "reviewer", "spec-checker", "triager"])
         for name in agents:
             text = (root / "agents" / (name + ".md")).read_text()
             self.assertTrue(text.startswith("---\nname: %s\ndescription: " % name), name)

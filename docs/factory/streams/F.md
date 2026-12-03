@@ -77,3 +77,11 @@ chopchop_check.py <n> --proof --no-run | --again
 - The `auto` skill's `pr_text` (stream B) does not call `proof.pr_section` yet; B said it would.
 - The factory skill (A) must run `--proof` after the build; it comes from `stage.proof_view`.
 - Go test output (`go test`) is not counted (no total in its normal output): it shows as `null`.
+
+## Edits outside my files
+
+- `skills/init/tests/test_init.py`: one line, the list of agents now has `spec-checker` (CONTRACTS 1 allows a one-line fix to keep tests green).
+
+## Test results
+
+Every skill says OK: auto, check (47 tests, 20 new), code, comments, dashboard, design, diagram, groom, init, learn, list, review, run, spec, stories, tasks, update.
