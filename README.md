@@ -1,46 +1,29 @@
 # chopchop
 
-A Claude Code plugin that takes a feature from a Jira key, or a one-line idea, to merged PRs.
-People decide what to build and approve it. Agents read the code, build, review, test and fix.
+A Claude Code plugin that takes a feature from a tracker key, or an idea in plain words, to pull
+requests that are green, reviewed and ready for a person to merge.
+People say yes at three gates. Agents read the code, build, review, test, fix and stay with the PR.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
-  <img alt="How chopchop works: start from a Jira key or an idea; 1 groom, agents check the stories against the code and ask you a few questions; 2 brief, you approve; 3 design, the lead approves; 4 spec, you approve; 5 tasks; 6 a build loop where fresh agents build, review, fix, test and commit each task; 7 review, every PR comment explained, and a person merges. A live dashboard shows it all." src="docs/images/how-it-works-light.svg" width="100%">
-</picture>
-
-Start with one command, from a tracker key or from an idea:
-
-```bash
-/chopchop:run PAY-120
-/chopchop:run let customers ask for a refund
+```text
+/chopchop:factory PAY-120
+/chopchop:factory let customers ask for a refund
 ```
 
-- **One command.** `/chopchop:run` finds the next step and does it. It stops only where a person
-  must decide.
-- **Three yeses.** You approve the brief. The lead approves the design. You approve the spec.
-- **Agents do the loop.** Each task gets a fresh agent to build it and another to review it,
-  then fixes, tests and one commit. One PR per repo.
-- **A live dashboard.** Every feature, every document and every task, updated as it happens.
-- **Review comments explained.** Each PR comment in simple English: real problem or false
-  alarm, the fix, what it touches, and a reply you can send.
-- **Markdown only, simple English, a Summary on top of every file.**
-
-chopchop holds no logins and talks to no tracker or git host by itself. It uses what your
-team already has in the session: a connected tool (an MCP server), a CLI that is already
-logged in, or a file you give it. If there is nothing, it asks you.
+chopchop holds no logins and talks to no tracker or git host by itself. It uses what your team
+already has in the session: a connected tool (an MCP server), a CLI that is already logged in
+(like `gh`), or a file you give it. If there is nothing, it asks you.
 
 ## Install
 
-In Claude Code:
+For one project (everyone who opens it gets chopchop), from a shell in that project:
 
 ```bash
-/plugin marketplace add buminduyasith/chopchop
-/plugin install chopchop@chopchop
+claude plugin marketplace add buminduyasith/chopchop
+claude plugin install chopchop@chopchop --scope project
 ```
 
-From a shell: `claude plugin marketplace add buminduyasith/chopchop`, then
-`claude plugin install chopchop@chopchop`. Add `--scope project` to share it with everyone
-who opens a repo.
+Or in Claude Code: `/plugin marketplace add buminduyasith/chopchop`, then
+`/plugin install chopchop@chopchop`. Leave out `--scope project` to install it only for you.
 
 ### Update
 
@@ -50,241 +33,274 @@ who opens a repo.
 | `/chopchop:update --version 0.10.1` | Installs that release and stays on it. |
 | `/chopchop:update --auto on` | Lets Claude Code update chopchop by itself from now on. |
 
-## Quick start
+## `/chopchop:factory`: the one command
+
+The first time, it sets chopchop up for your folder (it asks a few questions and writes
+`_chopchop/chopchop.yaml`). It starts the live dashboard by itself and says its link.
 
 | You type | What happens |
 | --- | --- |
-| `/chopchop:init` | Once per team. Asks where to keep files, the base branch, the repos and their code style. |
-| `/chopchop:run PAY-120` | Gets the stories, checks them against the code, asks you a few questions, writes the brief. Then it waits for your yes. |
-| `approve` | The design gets written. It waits for the lead. |
-| `approve Asha` | The spec gets written. It waits for your yes. |
-| `approve` | Tasks are cut and the build loop runs. One PR per repo at the end. |
-| `/chopchop:comments` | When reviewers comment: every comment explained, grouped and planned. |
-| `/chopchop:run` | Any time, in any chat: carries on from where things stood. |
+| a tracker key or link, or an idea in words | A new feature starts and goes as far as it can. |
+| nothing, or a feature (`1`, `PAY-120`, `refunds`) | It carries on from where things stood. |
+| `approve`, "looks good", `approve Asha` | A yes at the open gate. For the design: who approved it. |
+| notes on a document ("make the limit 14 days") | Feedback at the open gate. The document is written again, then it asks again. |
+| "the story changed" | It reads the tracker again, shows what changed, and opens again only what the change touches. |
+| "where are we", `--list` | Every feature: where it is and who it waits for. |
+| "drop it" | The feature is marked dropped. Branches and PRs are kept. It never closes a PR. |
+| `--auto` | No interview: guesses become listed assumptions. The gates still need their person. |
 
-Everything is saved in files, so you can close the chat at any point.
+Everything is saved in files. You can close the chat at any point: `/chopchop:factory` carries on.
 
-## The steps
+## The line and the three gates
 
-| Step | What happens | Who says yes |
-| --- | --- | --- |
-| **Groom** | Agents check each story against the real code: does it fit, what it touches, what it clashes with, the work nobody wrote down. Then a short interview: a few questions with answers to pick. What you do not know becomes a ready-to-paste list for the BA. | |
-| **Brief** | What we build, in simple English, on one page. | you |
-| **Design** | For the lead, a 10 minute read: the parts, the main flow, the real choices, the risks. Every claim cites the code. | the lead |
-| **Spec** | For the agents: the rules with examples, every file, the code to copy, every test by name. | you |
-| **Tasks** | Small tasks, one repo each, in waves. | |
-| **Build** | Per task: a fresh agent builds, another reviews, fixes are made, checks run, one commit. | |
-| **Review** | PR comments are explained, grouped by cause, fixed together and answered. | reviewers merge |
+```text
+intake -> triage -> design -> spec -> build -> land
+            you      lead     you             reviewers approve, a person merges
+```
 
-**Jira stories or your own idea?** Stories from the tracker are **locked**: chopchop never
-changes what the BA wrote, and every idea it has becomes a question. Your own idea is **open**:
-it suggests better ways and you pick.
+| Station | What happens | Gate | Main file |
+| --- | --- | --- | --- |
+| Intake | The epic and its stories, or your idea, are copied into one file. The tracker is read once. | | `requirement.md` |
+| Triage | Agents check every story against the code. Each gets a verdict: fits, gap (work nobody wrote down), extra, clash or unclear. Then a few short questions, each with answers to pick and an "ask the BA" choice. The scope, in plain English. | **scope**: you | `scope.md` |
+| Design | The real choices, a pick for each, two diagrams. A 10 minute read for the lead. | **design**: the lead | `design.md` |
+| Spec | Every file, every test by name, the work packages. | **spec**: you | `spec.md` |
+| Build | Task by task: tests first, then code, checks, a review by a fresh agent, fixes, one commit. Then the proof. | | commits, `proof.md` |
+| Land | It opens one PR per repo, watches it, fixes failing checks and handles review comments. | | `land.md` |
 
-## Commands
+- Triage is done when no story clashes and nothing is unclear. Questions only the BA can answer
+  become a list you can paste.
+- **Small work** (triage says `small`) gets a short design and a short spec, and the developer
+  says yes at the design gate instead of the lead.
+- Who says yes at each gate is set in the config: `you`, `lead`, `agent` (an agent review passes
+  it) or `none`.
+- **Stories from the tracker are locked**: chopchop never changes what the BA wrote, and every
+  idea it has becomes a question. **Your own idea is open**: it suggests better ways and you pick.
 
-### `/chopchop:run`
+## Where everything lives
 
-| You type | What it does |
-| --- | --- |
-| `PAY-120`, a tracker link, or an idea in words | Starts the feature and takes it as far as it can go. |
-| a feature (`1`, `PAY-120`, `refunds`) | Carries on with that feature. |
-| (nothing) | Carries on. With several features, it lists them and who each waits for. |
-| `approve`, `approve Asha` | Your yes at a gate. For the design: who approved it. |
-| notes ("change the limit to 14 days") | Changes the document at the open gate, then asks again. |
-| `--auto` | No interview and no design questions. Guesses become listed assumptions. The three yeses still need a person. |
-| `--list` | Every feature: the step it is on and who it waits for. |
+Keep your repos in one folder. chopchop keeps all it makes in `_chopchop/` next to them. Open
+Claude Code in that folder, or inside any of the repos. With only one repo, `_chopchop/` sits
+inside the repo and is kept out of git.
 
-### `/chopchop:dashboard`
+```text
+platform/
+  docs/                           the team's shared documents. chopchop only reads them
+  payments-api/                   repos. chopchop only adds branches
+    docs/                         the repo's own documents. Read here too
+  _chopchop/                      everything chopchop makes. Can be its own git repo
+    chopchop.yaml                 the one config file
+    rules/
+      all.yaml                    the team's review rules for every repo
+      <repo>.yaml                 rules for one repo
+      learned.yaml                rules it learned. Each one says where it came from
+    notes/                        chopchop's own notes, not the team's documents
+      system-map.md               the map it made of the code (and system-map.json)
+      <repo>.md                   how each repo codes and tests
+      learned.md                  facts it learned from answers
+    lessons/
+      inbox/                      lesson candidates, one small JSON file each
+      log.md                      every lesson taken or dropped, and why
+    features/
+      001-PAY-120-refund-reason/
+        requirement.md
+        scope.md
+        design.md
+        spec.md
+        tasks/
+        proof.md
+        land.md
+        work/                     machine files and agent notes
+    .worktrees/                   a git worktree per feature and repo, while it is in flight
+```
 
-| You type | What it does |
-| --- | --- |
-| (nothing) | Starts the dashboard and opens it. `run` starts it for you. |
-| `--stop` | Stops it. |
-| `--status` | Says if it runs, and where. |
+- Your team's documents are never copied in. The config points to them.
+- Each feature is built in its own git worktree, on one branch per repo
+  (`feature/{key}-{slug}`, the same name in every repo). Your own checkout is never touched, and
+  two features can be in flight at once.
+- Every file a person reads is Markdown, in simple English, with a Summary on top.
 
-- **Home:** one card per feature: a "Your turn" pill when it waits on you, one plain sentence on where it
-  stands, its 8 steps as small bars, "6 of 6 tasks built", and its Summary. Filter by text, step, or who it
-  waits for.
-- **A feature:** the title and one sentence such as "Built and pushed. It's waiting for you to open the pull
-  requests", then a progress card ("Step 7 of 8 · Review" with 8 bars), then what you do next.
-- **Your turn:** when you must act, a card with numbered steps and any command in a bar with a Copy button.
-- **Pull requests:** while a feature is in review, one row per repo with its state and a button: "Open pull
-  request", or "Create pull request" when the branch is only pushed (it opens your git host's create page with
-  the branches filled in; GitHub, GitLab, Bitbucket and Azure DevOps).
-- **Tabs:** Overview, Brief, Design, Spec, Files, Tasks, Review and Activity. A check marks an approved document.
-  **Compare** shows the design and the spec side by side, each the full height of the window.
-- **Files:** for the tech spec, every file it will add, change or delete, as a folder tree per repo, like your
-  editor's file explorer: green A for new, amber M for changed, red D for deleted. Click a file to see why it
-  changes and which task changes it.
-- **Diagrams:** each in its own card, drawn in the page's colours. **See full view** shows the whole diagram
-  fitted to the window, with zoom and drag.
-- **Code:** coloured like VS Code.
-- **Tasks:** a board. Click a task to read it, with its diagrams.
-- **Live:** it updates by itself when a file changes.
-- **Looks:** dark by default with a light toggle, Lexend and JetBrains Mono, and contrast checked in both
-  themes. The rules are in `docs/ui-style-guide.md`.
+## The config file
 
-It runs on your machine only (`127.0.0.1`), reads the `_chopchop` folder, and never changes
-anything. It loads two fonts from Google Fonts and, only on pages that need them, the diagram and code
-colour scripts from a pinned link. No file from your workspace is ever sent anywhere.
+`_chopchop/chopchop.yaml`. The smallest one:
 
-### `/chopchop:comments`
+```yaml
+project:
+  base_branch: dev          # PRs go here. Only a person merges into it.
+repos:
+  payments-api:
+    path: ../payments-api   # relative to this file
+```
 
-| You type | What it does |
-| --- | --- |
-| (nothing), or a feature | Finds the feature's PRs, reads every review comment, and explains each. |
-| a PR link | The same for one PR, even with no chopchop feature. |
-| `--fix` | Fixes the comments you chose, one group at a time, with a review before each commit. |
-| `--watch` | Keeps listening until the PRs are merged, and explains new comments as they come. |
-| `--replies` | Shows the reply drafts. It posts them only after your yes. |
+Everything else has a default: the gates (`scope: you, design: lead, spec: you`), drafts for new
+PRs, replies posted by themselves, lessons that wait for your yes, two review rounds per task,
+three tries per failing check. Your documents, per project and per repo, are listed under
+`knowledge`; with nothing listed chopchop reads `docs/` next to the repos and each repo's `docs/`,
+README, CLAUDE.md and AGENTS.md.
 
-For each comment you see:
+The full example, with every part explained, is
+[`docs/factory/examples/platform/_chopchop.example/chopchop.yaml`](docs/factory/examples/platform/_chopchop.example/chopchop.yaml).
+A wrong key or value stops every command with its line and how to fix it.
+
+## Review rules
+
+Two layers. Every matching rule applies, and a script (not the model) decides which rules match
+the changed files.
+
+**The base review** ships with chopchop and is always on, for any language:
 
 | | |
 | --- | --- |
-| **In plain words** | what the reviewer means |
-| **Verdict** | a real problem, a false alarm, fair but not for this PR, a question |
-| **Why** | what in the code makes chopchop think so |
-| **Priority** | high, medium, low |
-| **Similar** | other comments with the same cause, in any PR or repo. They are fixed together, so one fix never undoes another. |
-| **Fix and impact** | what would change, and what else it touches |
-| **Reply** | a short, polite reply, ready to send |
+| Does it work | B1 it does what the task says. B2 empty, zero, huge and missing values. B3 errors are handled, not hidden. B4 a second click, a retry, two things at once. |
+| Is it safe | B5 no secrets in code or logs. B6 input is checked where it comes in. B7 who may call it is checked. B8 no injection. B9 personal data stays out of logs. |
+| Data | B10 a data change can run twice, or be undone. B11 nothing that worked is removed without saying so. |
+| Tests | B12 each test can fail and checks a real value. B13 the failure cases are tested. |
+| Fit | B14 it looks like the code next to it. B15 no dead code or leftovers. B16 only the task's files changed. |
+| Promises | B17 a public API or event keeps its shape, or the change is called out. |
+| Waste | B18 nothing clearly wasteful, like a query inside a loop. |
 
-Everything is on the dashboard's Review tab and in `comments.md`.
+**Your team's rules** live in `_chopchop/rules/`:
 
-### The single steps
+```yaml
+rules:
+  - for: "**/*.java"            # a glob. Quote it. ** crosses folders
+    rule: New methods check required parameters for null.
+    level: must                 # must (the default) blocks the commit. should is a note in the PR
+skip:
+  - "**/generated/**"           # never reviewed
+base:
+  off: [B18]                    # only in all.yaml: switch off one base check
+```
 
-`run` uses these. Each also works on its own.
+- Each rule has a stable id (`all:R1`, `payments-api:R2`, `learned:R1`). Every finding names its
+  rule, and the review report of each task lists every rule, the files it matched and the result.
+- The builder gets the rules for the files it will touch before it writes a line.
+- Extra reviewers (`review.reviewers`, like a security reviewer for `**/auth/**`) each run one more
+  review pass with their own policy document.
+
+## Proof
+
+Before the PRs open, a fresh agent compares the finished change with the spec, item by item:
+built, partly or missing. Missing items go back to the build once. `proof.md` gives the numbers
+(new tests, all tests, rules checked and broken, the spec match) and what was not proved. Each PR
+gets a short "Proof" part with the same numbers.
+
+## Landing the PR
+
+chopchop opens one PR per repo into the base branch, as a draft, and marks it ready when the checks
+pass. The PRs of one feature link to each other and say the merge order. Then it stays with them:
+
+| When | What chopchop does |
+| --- | --- |
+| A check fails | Reads the log, finds the cause, fixes it on the same branch, runs the local checks, pushes. At most 3 tries, then it tells you what it found. |
+| A check is flaky | Runs it once more and says so in the PR. |
+| A review comment comes | Collects the facts (code, spec, tests, rules, history), gives a verdict, acts and replies. |
+| The base branch moved and conflicts | Merges the base in, fixes the conflicts, runs the checks, pushes. Never a force-push. |
+| Someone else pushed | Pulls it in and carries on from it. |
+| All green, approved, nothing open | Tells you: ready to merge. **A person merges, always.** |
+| Merged | Marks the feature done, removes its worktrees, writes the lessons. |
+
+A comment is a claim, not an order. Each gets one verdict: **fix** (fix, push, reply with the
+commit), **part** (fix what belongs here, list the rest as a follow-up), **decline** (reply with
+the reason and the proof), **answer** (a question, answered with file and line), **to you** (it
+changes the plan, or it is about security, money or lost data, or the reviewer said no twice:
+chopchop posts nothing and shows you the facts and a suggested reply), or **none** (praise, or out
+of date).
+
+How replies are written:
+
+- The decision comes first: "Fixed in 1a2b3c4.", "Fixed in part.", "Not changing this.", or the answer.
+- Then one reason with proof: a commit, a file and line, a test name, or a part of the spec.
+- At most three sentences, in simple English.
+- Never thanks, praise, "great catch", "good point", "done!" or sorry.
+- It pushes back at most once on one comment. After that the comment comes to you.
+
+`land.replies` says what it may post without asking: `all` (the default), `fixed` (only fix
+replies), or `ask` (nothing without your yes).
+
+## The learning loop
+
+Each run writes small lesson candidates as it goes: a review comment that was a real fix, a
+decline the reviewer accepted, a check that failed in CI after passing here, the same finding in
+three tasks, a change asked for at a gate, a question you answered. After the PRs are merged a
+retro agent groups them, drops duplicates, checks each against the code, and proposes small,
+exact lessons: a review rule for `rules/learned.yaml`, or a line in chopchop's notes.
+
+- With `learning.lessons: ask` (the default) each lesson waits for your yes or no, in chat or on
+  the dashboard. `auto` takes them at once. `off` collects nothing.
+- A yes writes the lesson. `lessons/log.md` keeps every yes and no, with the why.
+- A learned rule that matched nothing in the last 10 features, or caused declined findings, is put
+  up for removal.
+- chopchop never edits your team's own documents. When a lesson belongs there, it says so.
+- Numbers per feature (review comments per PR, fix rounds per task, CI failures after local
+  passes, questions asked, hours to ready) are kept so you can see the trend.
+
+## The dashboard
+
+It starts by itself with `/chopchop:factory` and runs on your machine only (`127.0.0.1`).
+
+- **Home:** one waiting list across features: every gate, every review comment for you, every
+  stopped task, PRs ready to merge, every lesson. Each says what to do and what to type, with a
+  Copy button. Below it, one card per feature.
+- **A feature:** the line on top (six stations, the one it is on, who it waits for), then what you
+  do next. Tabs: Scope (each story's verdict and the questions), Design, Spec, Build (the task
+  board, each task's review report with every rule it was checked against), Proof, Land (each PR,
+  each check, each comment with its verdict and reply), Activity, and Compare (design and spec side
+  by side). Select text in a document to leave a note.
+- **Lessons:** the proposals with yes and no buttons, the log, and the numbers over time. A yes or
+  a no runs the lessons script; the page itself writes nothing.
+- **Live:** it updates by itself when a file changes. Dark by default, with a light toggle.
+
+It loads two fonts from Google Fonts and, only on pages that need them, the diagram and code
+colour scripts from a pinned link. No file from your workspace is ever sent anywhere.
+
+## Old folders and old config
+
+Nothing you made with an older chopchop breaks.
+
+- Old feature folders (straight in `_chopchop/`, with `requirements/`, `design/`, `spec/` and
+  `brief.md`) keep working, with their old steps (groom, brief, design, spec, tasks, build, review)
+  and their old names on the dashboard.
+- The old config (`team`, `base_branch`, `repos` with `style`, `guidelines.md`, `agents` with
+  `max`, `model` and `effort`, `auto`, `branches`) is still read. Odd values are warnings, never
+  errors.
+- Init can move an old workspace to the new layout, with a backup. Until then it stays as it is.
+
+## Other commands
 
 | Command | What it does |
 | --- | --- |
-| `/chopchop:init` | Sets up `_chopchop/chopchop.yaml`. Safe to run again. |
-| `/chopchop:learn` | Maps every repo: APIs, events, tables, owners, patterns, how they connect. Later runs read only what changed. |
-| `/chopchop:groom <key, link, idea or feature>` | Research, interview, BA questions, the brief. `--auto` asks nothing. |
-| `/chopchop:stories PAY-120` | Only copies an epic and its stories in. `-rs 1` fetches again and explains what changed. |
-| `/chopchop:design <feature>` | Writes `design.md`. `"lead's notes"` changes it. `--pick 2=B` changes one choice. `--approve "Asha"` records the lead's yes. |
-| `/chopchop:spec <feature>` | Writes `spec.md` and `spec.json`. `--approve "Name"` records your yes. `--status` shows what is planned, built and proved. |
-| `/chopchop:check <feature>` | Compares the design with the requirements: conflicts, gaps, extras, questions. |
-| `/chopchop:tasks <feature>` | Cuts the spec into tasks and makes the feature branch after your yes. |
-| `/chopchop:auto <feature>` | The build loop. `--resume` carries on. `--status` shows the run. `--retry T02` restarts a stopped task. `--wave` pauses after each wave. |
-| `/chopchop:list "<message>"` | One message becomes a feature list in plain words. You approve the list, and that is the only yes. Then for each feature fresh agents write the design and spec, a separate reviewer checks them, and the build loop opens the PRs. `--status` shows where each feature stands. |
-| `/chopchop:code T02` | One task by hand, up to an open PR. |
-| `/chopchop:review` | A fresh review of your pending changes, in any git repo. `--fix` applies the safe fixes. |
-| `/chopchop:diagram` | Draws or fixes the design's two pictures. |
-| `/chopchop:update` | Updates the plugin. |
+| `/chopchop:run` | Still works: the older name of `/chopchop:factory`, kept for one release. |
+| `/chopchop:list "<message>"` | Unchanged. One message becomes a feature list in plain words. You approve the list, and that is the only yes. Then for each feature fresh agents write the design and spec, a separate reviewer checks them, and the build loop opens the PRs. |
+| `/chopchop:update` | Updates the plugin (see above). |
 
-### The build loop
-
-For each task, in order:
-
-1. **Pick** the next task whose earlier tasks are done.
-2. **Build** it with a fresh agent: tests first, then the code.
-3. **Check** it: build, lint and tests.
-4. **Review** the change with a second fresh agent that did not write it.
-5. **Sort** the findings into fix now, park, or stop.
-6. **Fix** what is in scope, at most 2 rounds.
-7. **Commit** it, then go to the next task.
-
-- **Fresh context every task.** Each task gets a new builder and a new reviewer. The chat keeps
-  a few lines per task, and the run lives in `work/auto.json`, so a new chat carries on.
-- **Review before commit.** The reviewer reads the pending change and has not seen how it was
-  made.
-- **The spec decides.** Each finding is sorted. Fix now: bugs, lint, names, missing tests,
-  style rules. Park: another approach, a changed contract, a new library. Parked ideas are
-  never applied: they go in the PR text for the lead. Stop: something a person must decide.
-- **Few PRs.** One build branch per repo, one commit per task, one PR per repo into the
-  feature branch. A reviewer can go commit by commit.
-- **It stops and asks** when the spec would have to change, a check keeps failing, or a task
-  cannot be built as written.
-
-## Rules for every file
-
-1. **Markdown only.** The dashboard shows it nicely. A code block is only for real code, coloured like VS Code.
-   Trees, lists, messages and quotes are never put in a grey box.
-2. **A Summary first.** Every file starts with a few short lines: what, why, where it stands.
-3. **Simple English.** Short sentences, everyday words, no long dashes. The same goes for
-   chopchop's replies and questions.
-
-## The `_chopchop` folder
-
-- `_chopchop/`
-  - `chopchop.yaml`: team settings (no secrets), written by `/chopchop:init`
-  - `team-decisions.md`: decisions every feature follows (optional)
-  - `system/`: `system-map.json` and `system-map.md`, the whole system, from `/chopchop:learn`
-  - `guidelines.md`: code rules for every repo, written by your team. Init adds it with
-    placeholders only, and it is ignored until you write real rules in it. The spec writer and
-    the developer agents follow it; a repo's own style file wins when they disagree
-  - `styles/payments-web.md`: a code style written from the code (optional)
-  - `repos/payments-api.md`: how to build, test and open PRs in that repo
-  - `lists/`: one folder per feature list, `001-refund-extras/` with `list.md` (you approve it) and `list.json`
-  - `001-PAY-120-refunds/`: one folder per feature
-    - `requirements/`
-      - `requirement.md`: the stories as the BA wrote them, or your idea as you said it
-      - `grooming.md`: what the code says, every question and its answer
-      - `brief.md`: what we build, in simple English (you approve it)
-    - `design/`: `design.md` (the lead approves it), `options.md`, the two pictures
-    - `spec/`: `spec.md` (you approve it) and `spec.json`
-    - `tasks/`: `T01-*.md`, `plan.md`, `status.md`, `changelog.md`
-    - `comments.md`: the PR review report
-    - `check.md`: design against requirements
-    - `work/`: answers, helper reports, the build run, the activity log
-
-## `chopchop.yaml`
-
-```yaml
-team: payments
-base_branch: dev                      # feature branches are cut from it; only people merge back
-
-repos:                                # path is relative to the folder that holds _chopchop/
-  payments-api:
-    path: ../payments-api
-    style: docs/code-style.md         # relative to the repo, to _chopchop/, or absolute; a list works too
-  payments-web: ../payments-web       # no style: follows the existing code
-
-branches:
-  feature: "feature/{key}-{slug}"     # {key} = epic key, or the feature number
-  task: "feature/{key}/{task}-{slug}"
-  build: "feature/{key}/build"        # the build loop: one per repo, one commit per task
-
-auto:                                 # the build loop (all optional)
-  rounds: 2                           # review rounds per task, 1 to 3
-  pr: draft                           # draft, ready, or push (you open the PRs)
-  pause: wave                         # leave out to run to the end; wave pauses after each wave
-  reviewer_model: sonnet              # leave out to use the same model as the builder
-
-dashboard:                            # all optional
-  auto: true                          # false: /chopchop:run does not start it
-  open: true                          # false: do not open the browser
-  port: 4747
-
-agents:                               # helpers (subagents); asked once
-  max: 3                              # most at the same time; 0 = none
-  model: inherit                      # inherit, sonnet, opus, haiku or fable
-  effort: inherit                     # inherit, low, medium, high, xhigh or max
-```
+The other skills (stories, groom, learn, design, diagram, spec, tasks, auto, code, review, check,
+comments, land, lessons, dashboard, init) are helpers. They are hidden from the slash menu, and
+the factory starts each one at its station.
 
 ## Safety rules
 
 - People decide at the gates. chopchop never approves a document by itself.
-- It pushes only branches it created, with your own git login. Never the base branch or main.
-  Never force-push.
-- It never merges a PR, and never resolves merge conflicts, stashes or discards your changes.
-- It posts a reply on a PR only after your yes.
+- It pushes only branches it made, with your own git login. Never the base branch, never a
+  force-push.
+- It never merges a PR, never closes one, and never touches your own checkout.
+- It posts review replies by itself only as `land.replies` allows. A comment about security,
+  money or lost data is never declined without you.
 - In locked mode it never changes what the BA wrote.
-- It never asks for, stores or sets up logins, tokens or tools.
-- The dashboard listens on your machine only. It writes one file: your review notes, in `work/.dashboard-notes.json`.
+- It never asks for, stores or prints logins or tokens.
+- The dashboard listens on your machine only. It writes your review notes
+  (`work/.dashboard-notes.json`); a lesson yes or no is written by the lessons script.
 
 ## Without the plugin
 
 Copy the folders in `skills/` into a repo's `.claude/skills/`, and `agents/` into
-`.claude/agents/` (`update` is only for the plugin). Every other skill needs `tasks` next to
-it. Every script also runs without an agent, for example:
+`.claude/agents/` (`update` is only for the plugin). Every other skill needs `tasks` next to it.
+Every script also runs without an agent, for example:
 
 ```sh
-python3 skills/run/scripts/chopchop_run.py --list
-python3 skills/groom/scripts/chopchop_groom.py --status 1
+python3 skills/factory/scripts/chopchop_factory.py --list
+python3 skills/factory/scripts/chopchop_factory.py --where 1
 python3 skills/dashboard/scripts/chopchop_dashboard.py --start
-python3 skills/comments/scripts/chopchop_comments.py --status 1
+python3 skills/lessons/scripts/chopchop_lessons.py --trend
 ```
 
 ## Try it on the sample
@@ -294,7 +310,7 @@ python3 evals/sample-project/setup.py --to /tmp/refunds
 cd /tmp/refunds && claude
 ```
 
-Then type `/chopchop:run PAY-120`. The sample has 4 small repos and a few traps: two error
+Then type `/chopchop:factory PAY-120`. The sample has 4 small repos and a few traps: two error
 styles, a ledger service nobody mentions, and code that changed after it was cited.
 
 ## Develop
@@ -302,16 +318,14 @@ styles, a ledger service nobody mentions, and code that changed after it was cit
 ```sh
 claude --plugin-dir .                 # try local changes; /reload-plugins after each edit
 claude plugin validate . --strict
-for s in stories tasks code init check update learn design diagram spec review auto groom run dashboard comments list; do
-  (cd skills/$s && python3 -m unittest discover -s tests)
-done
+for s in skills/*/; do (cd $s && python3 -m unittest discover -s tests 2>&1 | tail -1); done
 claude plugin eval . --scaffold       # agent evals on the sample project (slow: real runs)
 ```
 
-Standard library only, Python 3.8+. The tests use local git repos, so no account is needed.
-The plan behind version 2 is in `docs/v2-spec.md`, the trial runs in `docs/v2-trials.md`, the
-dashboard's look in `docs/ui-style-guide.md`, and the picture above comes from
-`docs/images/make_how_it_works.py` (run it again after changing the steps).
+Standard library only, Python 3.8+. The tests use local git repos and a fake `gh`, so no account
+is needed. The factory plan is in `docs/factory/PLAN.md` and how its parts fit in
+`docs/factory/CONTRACTS.md`. `docs/HANDOFF.md` is the guide for the next developer, and the
+dashboard's look is in `docs/ui-style-guide.md`.
 
 To release: set the new `version` in `.claude-plugin/plugin.json` and the same tag as `ref` in
 `.claude-plugin/marketplace.json` (`"ref": "v0.10.2"` for 0.10.2), commit, push, then create
