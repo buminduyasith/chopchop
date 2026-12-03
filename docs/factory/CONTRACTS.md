@@ -1,5 +1,38 @@
 # Factory: contracts between the streams
 
+## Changes after the streams merged (integration, I2)
+
+2026-12-03. Streams B to H are merged on `feature/factory`. This file now says what was built.
+What changed against the text below it:
+
+- **`stale_rule` is a lesson signal** (stream G, section 5.5). A learned rule that matched nothing
+  in the last 10 features, or caused more declined than fixed findings, is put up for removal: a
+  lesson with `feature: null`, file number `000`, `proposal.remove: true`, `proposal.rule_id`,
+  that goes straight to `proposed`.
+- **Learned rules keep a fixed id.** `lessons.take` writes each rule to `rules/learned.yaml` with
+  `id: R<n>`, one more than any id the file ever had. A removed rule's id is never used again.
+  `rules.load` keeps a written id (`learned:R7`), as section 5.2 allows for every file.
+- **Review report** (section 5.3): a broken `should` rule is a finding in group `note`, and only
+  rules that matched a file are listed.
+- **Land state** (section 5.4) has more keys than listed (`next`, `groups`, `me`, per PR
+  `merge_state` and `foreign`, per comment `thread`, `risk`, `posted` ...). Readers may ignore
+  them. See `streams/E.md`. The report is `land.md` in v2 and `work/land.md` in v1.
+- **Proof** (section 5.6): a v1 proof goes to `work/proof.md` (`check.md` stays the design
+  check); in v2 the design check goes to `work/check.md`. Extra keys: `rules.fixed`,
+  `rules.note_lines`, `tests_ran`, `fixes`. `spec_match` is null when `proof.spec_match` is off.
+- **Triage** (section 5.1): a question for the BA starts as `state: to_ba`. Working fields
+  (`size_why`, `hashes`, `feedback`, `idea` ...) are listed in `streams/C.md`.
+- **Stage hooks** (section 6.3): `lessons_view` returns counts by state
+  (`{candidate, proposed, taken, dropped}`); `stage.read()` waits on you at `done` while a
+  proposal of the feature is open.
+- **The dashboard** reads all of it: `/api/features` rows have `line` (`after: "lessons"` when a
+  done feature waits for lessons) and `waiting` kinds `gate`, `comment`, `task`, `merge`, `turn`,
+  `lesson`. A yes or no on a lesson runs `chopchop_lessons.py --take|--drop ID --workspace WS --by NAME`.
+- **Config**: `review.reviewers` is a map by name (`{security: {policy, for, repos, agent}}`);
+  `cfg.reviewers()` gives the list of section 3.
+- **The example workspace is tested.** `skills/dashboard/tests/test_examples.py` loads
+  `examples/platform/_chopchop.example/` with `config.load()` and `rules.load()`.
+
 ## Changes since milestone 1 (dfe2f3f)
 
 2026-12-03, stream A milestone 2. Names from milestone 1 are unchanged. What changed:
@@ -231,6 +264,8 @@ A stream edits only its own files. Where a file is shared, the functions are spl
 | F proof | Skill `check`, a new `chopchoplib/proof.py`, a new spec match agent (`agents/spec-checker.md`). |
 | G learning | A new skill `lessons`, a new `chopchoplib/lessons.py`, a new `agents/retro.md`. |
 | H dashboard | Skill `dashboard` (with `dashlib/` and `assets/`). |
+| I1 core fixes | The core scripts after the merge (see `streams/I1.md`). |
+| I2 integration | Skill `dashboard`, `README.md`, `docs/` (not `streams/I1.md`), `evals/`, the description in `.claude-plugin/plugin.json`. |
 | Orchestrator | `README.md`, `.claude-plugin/*`, `docs/` other than this file, `evals/` it did not hand out, `CLAUDE.md`. |
 
 New evals go in `evals/<stream-name>-*`, owned by the stream that adds them.
@@ -317,7 +352,8 @@ rules.pr_notes(reports) -> [str]         # the broken `should` rules of review r
 
 Ids: `<file>:R<n>`, n counted from 1 in file order. `<file>` is `all`, the repo name, `learned`,
 or `<repo>.local` for `<repo>/.chopchop/rules.yaml`. A rule may carry `id: R7` to keep its id
-when rules above it are removed. `rules` lists every rule that applies to this repo; `files` is
+when rules above it are removed. Learned rules always carry one (`lessons.take` writes it, and
+never uses an id twice). `rules` lists every rule that applies to this repo; `files` is
 the given files it matched, and may be empty. Learned rules for another repo are left out.
 `brief_lines` shows only rules with files. Findings name a rule id or a base id.
 
@@ -338,8 +374,8 @@ the given files it matched, and may be empty. Learned rules for another repo are
 ```
 
 `verdict`: `clean`, `fixed`, `stopped`. Rule `result`: `pass`, `broken`, `note` (a broken `should`),
-`off`. Finding `group`: `fix`, `park`, `stop` (as `review.py` today). `state`: `open`, `fixed`,
-`parked`, `note`.
+`off`. Finding `group`: `fix`, `park`, `stop`, `note` (a broken `should` rule). `state`: `open`,
+`fixed`, `parked`, `note`. Only rules that matched a file of the task are listed.
 
 ### 5.4 Land state (E writes, A and H read): `layout.land_json`
 
@@ -384,12 +420,19 @@ File name `<YYYYMMDD-HHMMSS>-<feature number>-<n>.json`, like `20261203-120500-0
 ```
 
 - `signal`: `review_fix` (verdict fix or part), `decline_accepted`, `ci_after_local`,
-  `repeat_finding`, `gate_change`, `answered_question`.
+  `repeat_finding`, `gate_change`, `answered_question`, `stale_rule` (a learned rule put up for
+  removal).
+- A `stale_rule` lesson has `feature: null` (file number `000`), `proposal.remove: true` and
+  `proposal.rule_id` (like `learned:R3`), and starts as `proposed`. A yes removes the rule, a no
+  keeps it. At most one open removal per rule.
+- A proposal made by the retro may also carry `proposal.evidence` (`repo/path:line`), `merged`,
+  `sources` and `retro`.
 - `lands_in`: `rules/learned.yaml`, `notes/learned.md`, `notes/<repo>.md`, `config` (a suggestion
   shown to the user), `team_docs` (chopchop says so, never edits them).
 - `state`: `candidate` (written by a run), `proposed` (the retro agent checked it), `taken`, `dropped`.
 - Writers: E (`review_fix`, `decline_accepted`, `ci_after_local`), D (`repeat_finding`),
-  A (`gate_change`), C (`answered_question`). Nothing is written when `cfg.lessons()` is `off`.
+  A (`gate_change`), C (`answered_question`), G (`stale_rule`). Nothing is written when
+  `cfg.lessons()` is `off`. `lessons.write_candidate()` checks the shape; use it when you can.
 
 ### 5.6 Proof data (F writes, A and H read): `layout.proof_data`
 
@@ -406,7 +449,8 @@ File name `<YYYYMMDD-HHMMSS>-<feature number>-<n>.json`, like `20261203-120500-0
 ```
 
 `state`: `running`, `back` (missing items went back to the build), `done`. Item `kind`: `rule`,
-`file`, `test`, `journey`, `contract`. `result`: `built`, `partly`, `missing`.
+`file`, `test`, `journey`, `contract`. `result`: `built`, `partly`, `missing`. Item ids: the
+spec's own (`R-1`, `C-1`, `J1`), `file:<repo>/<path>`, `test:<repo>/<name>`.
 
 ### 5.7 Feature numbers (G writes from the other files): `layout.numbers`
 
@@ -474,7 +518,7 @@ None while its file does not exist. A station is on when its code is installed
 | --- | --- | --- | --- | --- |
 | proof (F) | `proof_view(fl, cfg)` | `fl.proof_data` | `state == "done"`, or `cfg.proof()["spec_match"]` is false | `{"skill": "check", "args": "<n> --proof"}`, who chopchop |
 | land (E) | `land_view(fl)` | `fl.land_json` | `state == "merged"` | `{"skill": "land", "args": "<n>"}`. `waiting_on` and `waiting` come from the file's `waiting_on` and `text` |
-| lessons (G) | `lessons_view(ws, fl, cfg)` | `lessons/inbox/*.json` with this `feature` and `state` `proposed` | none left, or `cfg.lessons()` is not `ask` | at `done`: `{"skill": "lessons", "args": "<n>"}`, who you |
+| lessons (G) | `lessons_view(ws, fl, cfg)`: counts `{candidate, proposed, taken, dropped}` | `lessons/inbox/*.json` with this `feature` | `proposed` is 0, or `cfg.lessons()` is not `ask` | at `done`: `{"skill": "lessons", "args": "<n>"}`, who you |
 
 Order after build: all tasks committed -> proof (when the reader says it is not passed) -> land
 (when `land.json` exists; else today's `prs` logic from `auto.json` and `work/comments/`) ->
@@ -487,3 +531,5 @@ The factory script asks `stage.read()` and runs `next`; it never decides a step 
 - A milestone 2 (done): A's scripts move to the API, `init` writes the new shape and moves v1
   to v2, `skills/factory/`, the stage readers of section 6.3, helper skills hidden.
 - Other streams start from milestone 1 and move their own scripts.
+- Streams B to H (done): merged on `feature/factory` (344e9f3). Notes in `streams/<letter>.md`.
+- Integration (I1 core fixes, I2 dashboard, docs and evals): after the merge.
