@@ -189,7 +189,10 @@ class Ctx:
         return None
 
     def save(self):
+        was = self.land.get("state")
         state.decide(self.land, self.opts())
+        if self.land["state"] != was and self.land["state"] in ("ready", "to_you", "stopped"):
+            self.log("land", self.land["text"])
         state.save(self.fl.land_json, self.land)
         self.report.parent.mkdir(parents=True, exist_ok=True)
         self.report.write_text(report.render(self.land, self.title()), encoding="utf-8")
@@ -435,9 +438,54 @@ def on_merged(ctx):
     ctx.log("done", "Every PR of %s is merged.%s" % (ctx.feature.name, " %d lesson candidate(s)." % n if n else ""))
 
 
+def glob_for(path):
+    """A glob for the folder of a file: src/refund/Service.java -> src/refund/**."""
+    folder = str(path or "").rsplit("/", 1)[0] if "/" in str(path or "") else ""
+    return (folder + "/**") if folder else "**/*"
+
+
+def lesson_candidates(ctx):
+    """(signal, source, proposal) for each thing worth learning from: CONTRACTS 5.5, the land signals."""
+    out, land = [], ctx.land
+    repo_of = {p["id"]: p["repo"] for p in land["prs"]}
+    for c in land["comments"]:
+        src = {"kind": "comment", "ref": c["id"], "url": c.get("url"), "text": c.get("body")}
+        repo = repo_of.get(c["pr"])
+        if c.get("verdict") in ("fix", "part") and c.get("commit"):
+            out.append(("review_fix", src, {"lands_in": "rules/learned.yaml", "repo": repo, "for": glob_for(c.get("file")),
+                                            "rule": c.get("fix") or c.get("why"), "text": None}))
+        elif c.get("verdict") == "decline" and c["state"] == "replied":
+            out.append(("decline_accepted", src, {"lands_in": "notes/learned.md", "repo": repo, "for": None,
+                                                  "rule": None, "text": c.get("why")}))
+    for p in land["prs"]:
+        for c in p["checks"]:
+            if c.get("commit"):
+                out.append(("ci_after_local", {"kind": "check", "ref": "%s:%s" % (p["id"], c["name"]), "url": c.get("url"),
+                                               "text": c.get("cause")},
+                            {"lands_in": "config", "repo": p["repo"], "for": None, "rule": None,
+                             "text": "CI check %s failed after the local checks passed: %s Add a local check that "
+                                     "catches it." % (c["name"], c.get("cause") or "")}))
+    return out
+
+
 def write_lessons(ctx):
-    """Lesson candidates (CONTRACTS 5.5) from what land saw. Returns how many were written."""
-    return 0
+    """Write the lesson candidates to lessons/inbox/ unless learning.lessons is off. Returns how many."""
+    if ctx.cfg.lessons() == "off":
+        return 0
+    from datetime import datetime
+    stamp = datetime.now()
+    inbox = ctx.wsl.lessons_inbox
+    n = 0
+    for signal_name, source, proposal in lesson_candidates(ctx):
+        n += 1
+        lid = "%s-%03d-%d" % (stamp.strftime("%Y%m%d-%H%M%S"), ctx.feature.number, n)
+        data = {"version": 1, "id": lid, "created": stamp.strftime("%Y-%m-%dT%H:%M:%S"), "feature": ctx.feature.name,
+                "signal": signal_name, "source": source, "proposal": proposal, "state": "candidate", "why": None,
+                "decided_by": None, "decided": None}
+        inbox.mkdir(parents=True, exist_ok=True)
+        (inbox / (lid + ".json")).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        ctx.log("lesson", "Lesson candidate %s (%s)." % (lid, signal_name))
+    return n
 
 
 # --------------------------------------------------------------------------- commands
