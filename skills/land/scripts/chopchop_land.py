@@ -109,8 +109,10 @@ def current_branch(path):
 
 def dirty(path, ws=None):
     """Changed files in a repo, leaving out the chopchop workspace when it lives inside it."""
-    code, out, _ = git(path, "status", "--porcelain", "--untracked-files=all")
-    files = [line[3:].strip().strip('"') for line in out.splitlines() if line.strip()] if code == 0 else []
+    code, out, _ = git(path, "diff", "--name-only", "--no-renames", "HEAD")
+    files = out.splitlines() if code == 0 else []
+    code, out, _ = git(path, "ls-files", "--others", "--exclude-standard")
+    files = [f for f in dict.fromkeys(files + (out.splitlines() if code == 0 else [])) if f.strip()]
     if ws is not None:
         try:
             inside = Path(ws).resolve().relative_to(Path(path).resolve()).as_posix().rstrip("/") + "/"
@@ -370,6 +372,8 @@ def refresh(ctx):
         for line in state.merge_checks(p, gh.checks(view)):
             out.append(line)
             ctx.log("check", line, repo=p["repo"], pr=p["id"])
+            if line.endswith("passed when run again."):
+                update_pr_text(ctx, p)
         out += git_look(ctx, p)
         fresh = state.merge_threads(land, p["id"], read_threads(ctx, p), land.get("me"), settle_seconds(ctx))
         for line in fresh:
@@ -379,6 +383,20 @@ def refresh(ctx):
     if land["prs"] and all(p["state"] == "merged" for p in land["prs"]):
         on_merged(ctx)
     return [l for l in out if l]
+
+
+def update_pr_text(ctx, p):
+    """Put land's part (flaky checks, follow-ups) into the PR text. The rest of the text stays as it is."""
+    body = gh.pr_body(p["url"])
+    new = report.with_block(body, report.pr_block(ctx.land, p))
+    if new.strip() == body.strip():
+        return False
+    ctx.dir.mkdir(parents=True, exist_ok=True)
+    tmp = ctx.dir / ("pr-%s.md" % re.sub(r"[^A-Za-z0-9]+", "-", p["id"]))
+    tmp.write_text(new, encoding="utf-8")
+    gh.pr_edit_body(p["url"], tmp)
+    ctx.log("land", "%s: the PR text is updated." % p["id"], repo=p["repo"], pr=p["id"])
+    return True
 
 
 def settle_seconds(ctx):
@@ -525,6 +543,214 @@ def cmd_watch(args, ref):
         signal.signal(signal.SIGTERM, old)
 
 
+# --------------------------------------------------------------------------- commit, push, local checks
+
+
+def need_pr(ctx, pid):
+    p = state.pr(ctx.land, pid) or state.pr_of_repo(ctx.land, pid)
+    if p is None:
+        raise UsageError("'%s' is not a PR of %s. PRs: %s." % (pid, ctx.feature.name,
+                                                             ", ".join(x["id"] for x in ctx.land["prs"]) or "none"))
+    return p
+
+
+def need_check(p, name):
+    c = next((c for c in p["checks"] if c["name"] == name), None)
+    if c is None:
+        raise UsageError("%s has no check named '%s'. Checks: %s." % (p["id"], name,
+                                                                     ", ".join(x["name"] for x in p["checks"]) or "none"))
+    return c
+
+
+def workpath(ctx, p):
+    """The checkout to work in for a PR, on the PR's own branch. Raises UsageError when it is not safe."""
+    path = ctx.workdir(p["repo"])
+    if path is None or not gitops.is_repo(path):
+        raise UsageError("chopchop does not know where %s is checked out. Add it to chopchop.yaml under repos."
+                         % p["repo"])
+    branch = p.get("branch")
+    if not branch or branch == p.get("into") or branch.lower() in gitops.PROTECTED:
+        raise UsageError("'%s' is the base or a protected branch. chopchop never commits or pushes there." % branch)
+    on = current_branch(path)
+    if on != branch:
+        raise UsageError("%s is on '%s', not on the PR branch '%s'. A person must check it out (or use the "
+                         "feature's worktree)." % (path, on, branch))
+    return Path(path)
+
+
+def run_checks(ctx, repo, path):
+    """(ok, text): every local check of the repo, from chopchop.yaml. No checks set counts as ok."""
+    import subprocess
+    try:
+        cmds = dict(ctx.cfg.repo(repo).checks or {})
+    except configlib.ConfigError:
+        cmds = {}
+    if not cmds:
+        return True, "No local checks are set for %s in chopchop.yaml." % repo
+    for name, cmd in cmds.items():
+        try:
+            out = subprocess.run(cmd, shell=True, cwd=str(path), capture_output=True, text=True, timeout=3600)
+        except (OSError, subprocess.SubprocessError) as e:
+            return False, "%s could not run: %s" % (name, e)
+        if out.returncode != 0:
+            tail = "\n".join(((out.stdout or "") + (out.stderr or "")).strip().splitlines()[-40:])
+            return False, "Local check %s (%s) failed:\n%s" % (name, cmd, gh.scrub(tail))
+    return True, "Local checks pass: %s." % ", ".join(cmds)
+
+
+def push(ctx, p, path):
+    """Push the PR branch. Never forced. A refused push means someone else pushed: pull them in first."""
+    code, out, err = git(path, "push", "origin", "HEAD:refs/heads/%s" % p["branch"])
+    if code != 0:
+        raise UsageError("The push of %s was refused (%s). Someone else may have pushed: run --sync %s first. "
+                         "chopchop never force-pushes." % (p["branch"], (err or out).splitlines()[-1:] or "", p["repo"]))
+    ctx.log("push", "Pushed %s." % p["branch"], repo=p["repo"], pr=p["id"])
+
+
+def commit_push(ctx, p, path, subject, files=None):
+    """Commit what changed in the PR's checkout (never the chopchop workspace), push it, and return the short sha."""
+    files = files if files is not None else dirty(path, ctx.ws)
+    if not files:
+        raise UsageError("Nothing changed in %s. The builder made no change to commit." % path)
+    paths = list(files)
+    git(path, "add", "-A", "--", *paths, check=True)
+    git(path, "commit", "-q", "-m", subject, check=True)
+    sha = git(path, "rev-parse", "--short", "HEAD")[1]
+    ctx.log("commit", "%s %s" % (sha, subject), repo=p["repo"], pr=p["id"])
+    push(ctx, p, path)
+    return sha
+
+
+# --------------------------------------------------------------------------- checks
+
+
+def cmd_ready(args, ctx):
+    p = need_pr(ctx, args.ready)
+    if p["state"] != "draft":
+        raise UsageError("%s is not a draft (it is %s)." % (p["id"], p["state"]))
+    bad = [c["name"] for c in p["checks"] if c["state"] not in ("pass", "flaky")]
+    if not p["checks"] or bad:
+        raise UsageError("%s is not green yet: %s." % (p["id"], ", ".join(bad) or "no checks have run"))
+    gh.pr_ready(p["url"])
+    p["state"] = "open"
+    ctx.log("land", "%s is ready for review. Every check passes." % p["id"], repo=p["repo"], pr=p["id"])
+    ctx.save()
+    emit(args, {"pr": p}, ["Ready:    %s is marked ready for review." % p["id"]] + next_lines(ctx.land))
+    return 0
+
+
+def stop_check(ctx, p, c, why):
+    c["stopped"] = True
+    c.pop("brief", None)
+    ctx.log("stop", "%s: check %s stopped. %s" % (p["id"], c["name"], why), repo=p["repo"], pr=p["id"])
+
+
+def cmd_fix_check(args, ctx):
+    p = need_pr(ctx, args.fix_check[0])
+    c = need_check(p, args.fix_check[1])
+    if c["state"] != "fail":
+        raise UsageError("Check %s of %s is %s, not failing." % (c["name"], p["id"], c["state"]))
+    limit = ctx.cfg.limit("check_tries")
+    if c["tries"] >= limit:
+        stop_check(ctx, p, c, "It failed after %d tries." % c["tries"])
+        ctx.save()
+        emit(args, {"check": c}, ["Stopped:  check %s of %s failed %d times (limits.check_tries is %d)." % (
+            c["name"], p["id"], c["tries"], limit), "Found:    %s" % (c.get("cause") or "no cause yet.")]
+            + next_lines(ctx.land))
+        return 0
+    path = workpath(ctx, p)
+    try:
+        log = gh.failed_log(slug_of(p["url"]), c.get("url"))
+    except gh.GhError as e:
+        log = "gh could not give the log: %s" % e
+    c["tries"] += 1
+    c["acted"] = c.get("url")
+    folder = ctx.dir / "checks"
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = "%s-%s-%d" % (p["repo"], re.sub(r"[^A-Za-z0-9._-]+", "-", c["name"]).strip("-"), c["tries"])
+    brief, answer = folder / (stem + ".md"), folder / (stem + ".answer.json")
+    try:
+        cmds = dict(ctx.cfg.repo(p["repo"]).checks or {})
+    except configlib.ConfigError:
+        cmds = {}
+    lines = ["# Fix a failing check: %s on %s" % (c["name"], p["id"]), "",
+             "Work in `%s`, on branch `%s`. It is checked out. Stay on it. Do not commit or push: chopchop does." % (
+                 path, p["branch"]), "",
+             "Try %d of %d for this check. Link: %s" % (c["tries"], limit, c.get("url") or "none"), "",
+             "## 1. The cause first", "",
+             "Read the log below. Say the cause in one sentence before you change anything.", "",
+             "- A code cause: a test, the build, lint or types fail because of this change. Fix it in the code.",
+             "  Keep the fix small and inside this PR. Never turn a test off and never weaken it to make it pass.",
+             "- No code cause: the network, a timeout, a runner that died, a test that passes and fails with no",
+             "  change. Change nothing.", "",
+             "## 2. The fix", "",
+             "Fix the cause, not the sign of it. Then run the local checks:", ""]
+    lines += ["- `%s`" % cmd for cmd in cmds.values()] or ["- the repo's own test command"]
+    lines += ["", "## 3. Answer", "", "Write `%s`:" % answer, "", "```json",
+              '{"cause": "one sentence", "kind": "code or flaky or infra", "subject": "the commit subject, in the repo\'s style"}',
+              "```", "", "## The log (the failed steps)", "", "```text"]
+    lines += (log or "No log: this check is not a GitHub Actions run. Read it at the link above.").splitlines()[-200:]
+    lines += ["```", ""]
+    brief.write_text("\n".join(lines), encoding="utf-8")
+    c["brief"], c["answer"] = str(brief), str(answer)
+    ctx.log("check", "%s: check %s failed. Try %d of %d." % (p["id"], c["name"], c["tries"], limit),
+            repo=p["repo"], pr=p["id"])
+    ctx.save()
+    emit(args, {"check": c, "brief": str(brief), "answer": str(answer)},
+         ["Brief:    %s" % brief, "Answer:   %s" % answer,
+          "Next:     start one chopchop:builder: \"Fix the failing check in %s.\" Then --check-done %s %s"
+          % (brief, p["id"], state.q(c["name"]))])
+    return 0
+
+
+def cmd_check_done(args, ctx):
+    p = need_pr(ctx, args.check_done[0])
+    c = need_check(p, args.check_done[1])
+    path = Path(args.file or c.get("answer") or "")
+    answer = read_json(path) if str(path) else None
+    if not isinstance(answer, dict) or not str(answer.get("cause") or "").strip():
+        raise UsageError("No answer with a cause at %s. The builder writes {\"cause\", \"kind\", \"subject\"} there."
+                         % path)
+    kind = str(answer.get("kind") or "code").lower()
+    c["cause"] = " ".join(str(answer["cause"]).split())
+    work = workpath(ctx, p)
+    lines = ["Cause:    %s" % c["cause"]]
+    if kind in ("flaky", "infra"):
+        if dirty(work, ctx.ws):
+            raise UsageError("The builder says there is no code cause, but files changed in %s. Undo them first." % work)
+        if c.get("rerun"):
+            stop_check(ctx, p, c, "It failed again with no code cause.")
+            lines.append("Stopped:  it failed again after one more run, with no code cause. The user decides.")
+        elif gh.rerun(slug_of(p["url"]), c.get("url")):
+            c.update(rerun=True, state="running")
+            c.pop("brief", None)
+            ctx.log("check", "%s: check %s runs one more time (no code cause)." % (p["id"], c["name"]),
+                    repo=p["repo"], pr=p["id"])
+            lines.append("Rerun:    check %s runs one more time." % c["name"])
+        else:
+            stop_check(ctx, p, c, "No code cause, and gh cannot run it again.")
+            lines.append("Stopped:  no code cause and gh cannot run it again. The user decides.")
+    else:
+        ok, text = run_checks(ctx, p["repo"], work)
+        if not ok:
+            c["local_fails"] = int(c.get("local_fails") or 0) + 1
+            ctx.save()
+            emit(args, {"ok": False, "output": text}, ["Local:    %s" % text,
+                 "Next:     send this output to the same builder, then --check-done %s %s again."
+                 % (p["id"], state.q(c["name"]))])
+            return 2
+        subject = str(answer.get("subject") or "").strip() or "fix: make the %s check pass" % c["name"]
+        sha = commit_push(ctx, p, work, subject)
+        c.update(commit=sha, state="running")
+        c.pop("brief", None)
+        ctx.log("fix", "%s: check %s fixed in %s. %s" % (p["id"], c["name"], sha, c["cause"]),
+                repo=p["repo"], pr=p["id"])
+        lines += ["Local:    %s" % text, "Pushed:   %s on %s." % (sha, p["branch"])]
+    ctx.save()
+    emit(args, {"check": c}, lines + next_lines(ctx.land))
+    return 0
+
+
 # --------------------------------------------------------------------------- main
 
 
@@ -539,6 +765,11 @@ def build_parser():
     for name in REF_ACTIONS:
         p.add_argument("--" + name, nargs="?", const="", metavar="REF")
     p.add_argument("--watch", nargs="?", const="", metavar="REF", help="look until something needs a move")
+    p.add_argument("--ready", metavar="PR", help="mark a green draft PR ready for review")
+    p.add_argument("--fix-check", nargs=2, metavar=("PR", "CHECK"), help="write the builder brief for a failing check")
+    p.add_argument("--check-done", nargs=2, metavar=("PR", "CHECK"),
+                   help="take the builder's answer: run it again (no code cause), or check, commit and push")
+    p.add_argument("--file", metavar="FILE", help="with --check-done: the answer file, when not the one the brief named")
     p.add_argument("--every", type=float, default=60, metavar="SECONDS", help="with --watch: seconds between looks")
     p.add_argument("--for", dest="for_", type=float, default=1800, metavar="SECONDS", help="with --watch: give up after")
     p.add_argument("--settle", type=int, default=None, metavar="SECONDS",
@@ -582,7 +813,7 @@ def main(argv=None):
         return 130
 
 
-EXTRA = {}  # more commands register here (checks, comments, base and other commits)
+EXTRA = {"ready": cmd_ready, "fix-check": cmd_fix_check, "check-done": cmd_check_done}
 
 
 if __name__ == "__main__":

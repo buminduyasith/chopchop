@@ -1,0 +1,135 @@
+"""Land step 2: CI checks. Draft to ready, a failing check fixed and pushed, the tries limit, a flaky check."""
+
+import json
+import os
+import unittest
+
+from helpers import HEAD, Base, check, git
+
+
+class ChecksTest(Base):
+    def answer(self, cause, kind="code", subject="fix: refuse an empty reason"):
+        c = self.pr()["checks"][0]
+        with open(c["answer"], "w") as fh:
+            json.dump({"cause": cause, "kind": kind, "subject": subject}, fh)
+
+    def remote_head(self):
+        return git(self.root / "app.git", "rev-parse", "--short", HEAD)
+
+    def test_draft_becomes_ready_when_every_check_passes(self):
+        self.set_pr(draft=True, checks=[check("build"), check("lint", run=200)])
+        out = self.run_land("--start", "1")
+        self.assertIn("Next:     --ready app#12", out)
+        out = self.run_land("--ready", "app#12")
+        self.assertIn("marked ready", out)
+        self.assertIn(["pr", "ready", "https://github.com/acme/app/pull/12"], self.calls())
+        self.assertEqual(self.pr()["state"], "open")
+        self.assertFalse(self.load_world()["prs"]["acme/app#12"]["view"]["isDraft"])
+
+    def test_ready_refuses_a_red_draft(self):
+        self.set_pr(draft=True, checks=[check("build", "FAILURE")])
+        self.run_land("--start", "1")
+        out = self.run_land("--ready", "app#12", code=2)
+        self.assertIn("not green", out)
+
+    def test_a_failing_check_is_fixed_and_pushed(self):
+        self.world["logs"]["101"] = "FAIL test_refuses_empty_reason\nAssertionError: '' was taken"
+        self.set_pr(checks=[check("build", "FAILURE", run=101)])
+        self.run_land("--start", "1")
+        out = self.run_land("--fix-check", "app#12", "build")
+        c = self.pr()["checks"][0]
+        self.assertEqual(c["tries"], 1)
+        with open(c["brief"]) as fh:
+            brief = fh.read()
+        self.assertIn("The cause first", brief)
+        self.assertIn("test_refuses_empty_reason", brief)
+        self.assertIn(["run", "view", "101", "--log-failed", "--job", "1", "--repo", "acme/app"], self.calls())
+        self.assertIn("--check-done app#12 build", out)
+        # the builder fixed the code and wrote its answer
+        (self.repo / "src" / "refund.py").write_text("def refund(reason):\n    assert reason\n    return reason\n")
+        self.answer("The refund took an empty reason.")
+        out = self.run_land("--check-done", "app#12", "build")
+        c = self.pr()["checks"][0]
+        self.assertEqual(c["state"], "running")
+        self.assertEqual(c["cause"], "The refund took an empty reason.")
+        self.assertEqual(c["commit"], self.remote_head())
+        self.assertIn("fix: refuse an empty reason", git(self.repo, "log", "-1", "--format=%s"))
+        self.assertIn("Pushed:", out)
+        kinds = [e["kind"] for e in self.events()]
+        self.assertIn("commit", kinds)
+        self.assertIn("push", kinds)
+        # the new run passes: it is a plain pass, not flaky
+        self.set_pr(checks=[check("build", run=102)])
+        self.run_land("--refresh")
+        self.assertEqual(self.pr()["checks"][0]["state"], "pass")
+
+    def test_local_checks_must_pass_before_a_push(self):
+        self.set_pr(checks=[check("build", "FAILURE", run=101)])
+        self.run_land("--start", "1")
+        self.run_land("--fix-check", "app#12", "build")
+        (self.repo / "src" / "refund.py").write_text("def refund(reason):\n    return reason or None\n")
+        self.answer("A null reason.")
+        before = self.remote_head()
+        os.environ["LAND_FAIL"] = "1"
+        out = self.run_land("--check-done", "app#12", "build", code=2)
+        self.assertIn("Local check test", out)
+        self.assertEqual(self.remote_head(), before)
+
+    def test_the_tries_limit_stops_and_tells_the_user(self):
+        self.set_pr(checks=[check("build", "FAILURE", run=101)])
+        self.run_land("--start", "1")
+        for n in range(3):
+            self.run_land("--fix-check", "app#12", "build")
+            (self.repo / "src" / "refund.py").write_text("def refund(reason):\n    return reason  # try %d\n" % n)
+            self.answer("A missing import.", subject="fix: try %d" % n)
+            self.run_land("--check-done", "app#12", "build")
+            self.set_pr(checks=[check("build", "FAILURE", run=110 + n)])
+            self.run_land("--refresh")
+        land = self.land()
+        self.assertEqual((land["state"], land["waiting_on"]), ("stopped", "you"))
+        self.assertIn("failed after 3 tries", land["text"])
+        self.assertIn("A missing import.", land["text"])
+        out = self.run_land("--fix-check", "app#12", "build")
+        self.assertIn("Stopped:", out)
+        self.assertTrue(self.pr()["checks"][0]["stopped"])
+
+    def test_a_flaky_check_runs_one_more_time_and_is_noted(self):
+        self.set_pr(checks=[check("build", "FAILURE", run=101)])
+        self.run_land("--start", "1")
+        self.run_land("--fix-check", "app#12", "build")
+        self.answer("The runner lost its network.", kind="flaky")
+        out = self.run_land("--check-done", "app#12", "build")
+        self.assertIn("runs one more time", out)
+        self.assertIn(["run", "rerun", "101", "--failed", "--repo", "acme/app"], self.calls())
+        self.set_pr(checks=[check("build", run=101, job=2)])
+        self.run_land("--refresh")
+        self.assertEqual(self.pr()["checks"][0]["state"], "flaky")
+        body = self.load_world()["prs"]["acme/app#12"]["body"]
+        self.assertIn("Refund.", body)
+        self.assertIn("`build` failed once with no code cause and passed when run again.", body)
+
+    def test_a_second_failure_with_no_code_cause_stops(self):
+        self.set_pr(checks=[check("build", "FAILURE", run=101)])
+        self.run_land("--start", "1")
+        self.run_land("--fix-check", "app#12", "build")
+        self.answer("Timeout.", kind="infra")
+        self.run_land("--check-done", "app#12", "build")
+        self.set_pr(checks=[check("build", "FAILURE", run=101, job=3)])
+        self.run_land("--refresh")
+        self.run_land("--fix-check", "app#12", "build")
+        self.answer("Timeout again.", kind="infra")
+        out = self.run_land("--check-done", "app#12", "build")
+        self.assertIn("Stopped:", out)
+        self.assertEqual(self.land()["state"], "stopped")
+
+    def test_fix_checks_off_leaves_it_to_the_user(self):
+        cfg = (self.ws / "chopchop.yaml").read_text() + "land:\n  fix_checks: false\n"
+        (self.ws / "chopchop.yaml").write_text(cfg)
+        self.set_pr(checks=[check("build", "FAILURE", run=101)])
+        self.run_land("--start", "1")
+        self.assertEqual(self.land()["waiting_on"], "you")
+        self.assertIn("fix_checks is off", self.land()["text"])
+
+
+if __name__ == "__main__":
+    unittest.main()

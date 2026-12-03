@@ -216,8 +216,8 @@ def decide(land, opts, at=None):
         for c in p["checks"]:
             if c["state"] != "fail":
                 continue
-            if c.get("stopped"):
-                yours.append(("stopped", "%s: check %s failed %d times. Found: %s" % (
+            if c.get("stopped") or (c["tries"] >= int(opts.get("check_tries") or 3) and not c.get("brief")):
+                yours.append(("stopped", "%s: check %s failed after %d tries. Found: %s" % (
                     p["id"], c["name"], c["tries"], c.get("cause") or "no cause yet.")))
             elif not opts.get("fix_checks", True):
                 yours.append(("to_you", "%s: check %s failed. land.fix_checks is off." % (p["id"], c["name"])))
