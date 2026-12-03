@@ -29,16 +29,10 @@ station while you work.
 
 ## What the user typed
 
-| You see | Do |
-| --- | --- |
-| a tracker key or link, an idea, a feature, or nothing | Step 1. |
-| the same, with `--auto` | Step 1. Pass `--auto` to groom, design and spec, and do not ask "Start?" before the build. The gates still need their owner. |
-| `approve`, `approve Asha`, "looks good", "go ahead" at a gate | Step 3. |
-| notes on a document ("change the limit to 14 days", the lead's notes) | Feedback at the open gate. First record them: `--feedback <number> <gate> --note "..." --by "<name>"`, one `--note` per change (it also keeps each as a lesson candidate). Then give the notes to that document's skill (groom for the scope, design, spec), then step 1. |
-| "the story changed" | Start the `stories` skill with the feature number to read the tracker again. Show the user what changed. Then step 1: only the documents the change touches are written again. |
-| "drop it" | Ask why in one short question if they did not say. Then `--drop <number> --why "<reason>" --by "<name>"`. Say the branches and PRs are kept. Stop. |
-| `--list`, "where are we", "what is waiting" | `--list`, show its lines, stop. |
-| `stop`, `pause` | Stop after the station that is running. Say how to carry on: `/chopchop:factory`. |
+Always start with step 1 and pass the user's words as they are. The script says what they mean
+on its `Kind:` line, so "where are we" or "drop it" never starts a new feature. With `--auto` in
+the words: pass `--auto` to groom, design and spec, and do not ask "Start?" before the build.
+The gates still need their owner.
 
 ## 1. Where are we
 
@@ -52,12 +46,22 @@ It starts the dashboard by itself and prints its link. Say the link once, the fi
 
 | Kind | Do |
 | --- | --- |
-| `setup` | Start the `init` skill. Then run step 1 again with the same words. |
+| `setup` | There is no workspace yet. Start the `init` skill now, without asking first. Then run step 1 again with the same words. |
 | `empty` | Ask: "What should we build? Give me a tracker key or say the idea in a sentence." |
 | `list` or `choose` | Show the lines. Ask which one. Then `--where <number>`. |
 | `new epic` | Start the `groom` skill with the key or link. Then step 1 again with the new feature. |
 | `new idea` | Start the `groom` skill with the idea, word for word. Then step 1 again. |
 | `feature` | Step 2. |
+| `approve` | A yes at the open gate: step 3. The `By:` line is the name they gave. |
+| `changed` | The story changed. Start the `groom` skill with `<number> the story changed`: it reads the tracker again, shows what changed and opens only the stories that changed. Show the changes in one line each. Then step 1. |
+| `status` | Show the lines (or run `--list` when there is more than one feature) and stop. |
+| `drop` | Ask why in one short question if they did not say. Then `--drop <number> --why "<reason>" --by "<name>"`. Say the branches and PRs are kept. Stop. |
+| `stop` | Stop after the station that is running. Say how to carry on: `/chopchop:factory`. |
+
+Notes on a document ("change the limit to 14 days", the lead's notes) are feedback at the open
+gate. First record them: `--feedback <number> <gate> --note "..." --by "<name>"`, one `--note`
+per change (it also keeps each as a lesson candidate). Then give the notes to that document's
+skill (groom for the scope, design, spec), then step 1.
 
 ## 2. Do the next station, and the next
 
@@ -90,10 +94,10 @@ What each station's skill is given:
 | intake, triage | `groom` | the key, link, idea or feature number (and `--auto`) |
 | design | `design` | the feature number (and `--auto`). It reads the scope and the triage answers. |
 | spec | `spec` | the feature number (and `--auto`) |
-| build | `tasks`, then `auto` | the feature number, or `--resume` when the line says so. Say yes to the tasks skill's feature branch only if the user already said to go without questions. Otherwise ask once. |
+| build | `tasks`, then `auto` | the feature number, or `--resume` when the line says so. Say yes to the tasks skill's feature branch only if the user already said to go without questions. Otherwise ask once. When the build loop says the proof comes next, come back here: do not open the PRs yet. |
 | proof | `check` | the words on the `Next:` line (like `1 --proof`) |
-| land | `land`, or `comments` while there is no land skill | the feature number |
-| done | `lessons` when the line says lessons wait | the feature number |
+| land | `land` | the feature number. When it says no PR is open yet, run the build loop's `--finish --feature <number>` (the auto skill, step 4) and start land again. |
+| done | `lessons` when the line names it | the feature number. It sorts the lesson candidates (the retro), then asks the user yes or no. |
 
 Never do a station's work yourself, and never skip one. If a skill stops with an error or a
 question for the user, stop too and pass it on in plain words.

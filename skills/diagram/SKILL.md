@@ -1,6 +1,6 @@
 ---
 name: diagram
-description: Draw a feature's two design diagrams well, the same way every time. The high-level design shows the parts, the repo each lives in and what talks to what (a structure, never steps). The main flow shows the numbered messages in time order, with a failure answer for each. Writes design/architecture.json and design/flow.json, checks the layout (no line through a box, no shared cells, no part inside another repo's group, no step numbers on the structure), and writes them as Mermaid for design.md. The dashboard draws the same two files as pictures. Use when the design skill reaches its write step, or when the user asks to draw, fix, redo or explain an architecture diagram, a high-level design, a sequence diagram or a flow diagram.
+description: Draw a feature's two design diagrams well, the same way every time. The high-level design shows the parts, the repo each lives in and what talks to what (a structure, never steps). The main flow shows the numbered messages in time order, with a failure answer for each. Writes architecture.json and flow.json (in design/, or work/design/ in new features), checks the layout (no line through a box, no shared cells, no part inside another repo's group, no step numbers on the structure), and writes them as Mermaid for design.md. The dashboard draws the same two files as pictures. Use when the design skill reaches its write step, or when the user asks to draw, fix, redo or explain an architecture diagram, a high-level design, a sequence diagram or a flow diagram.
 argument-hint: "[feature] [--arch FILE] [--flow FILE]"
 user-invocable: false
 ---
@@ -18,8 +18,8 @@ SVG or in Mermaid: the dashboard and design.md must show the same thing.
 
 | Picture | File | Answers | Looks like |
 | --- | --- | --- | --- |
-| High-level design | `design/architecture.json` | What parts are there, which repo owns each, what talks to what | Boxes grouped by repo, labeled lines, no numbers |
-| Main flow | `design/flow.json` | In what order things happen, and what happens when each step goes wrong | A sequence: lanes, numbered arrows, replies dashed |
+| High-level design | `architecture.json` | What parts are there, which repo owns each, what talks to what | Boxes grouped by repo, labeled lines, no numbers |
+| Main flow | `flow.json` | In what order things happen, and what happens when each step goes wrong | A sequence: lanes, numbered arrows, replies dashed |
 
 If you catch yourself numbering the lines of the high-level design, stop: that is the flow.
 The high-level design is a map of the parts. The flow is the trip through them.

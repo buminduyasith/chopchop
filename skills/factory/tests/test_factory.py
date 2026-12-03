@@ -278,5 +278,35 @@ class GateLessonTest(Base):
         self.assertIn("Give the notes", run("--feedback", "1", "spec", ws=self.ws, code=2))
 
 
+class IntentTest(Base):
+    """What a person types that is not a feature, a key or an idea never starts a new idea."""
+
+    def test_words_people_say(self):
+        self.scope(approved=False)
+        self.triage()
+        cases = {"approve": ("approve", None), "approve Asha": ("approve", "Asha"),
+                 "Approved by Lee Chan": ("approve", "Lee Chan"), "looks good": ("approve", None),
+                 "the story changed": ("changed", None), "the stories were updated": ("changed", None),
+                 "where are we": ("status", None), "what is next?": ("status", None),
+                 "drop it": ("drop", None), "stop": ("stop", None)}
+        for text, (intent, by) in cases.items():
+            d = self.where(text)
+            self.assertEqual((d["kind"], d["intent"], d["by"]), (intent, intent, by), text)
+            self.assertEqual(d["number"], 1, text)  # the only feature
+        out = run("--where", "approve Asha", "--no-dashboard", ws=self.ws)
+        self.assertIn("Kind:     approve", out)
+        self.assertIn("By:       Asha", out)
+        self.assertIn("Gate:     you must approve the scope", out)
+
+    def test_ideas_that_start_like_an_intent_are_ideas(self):
+        for text in ("Approve refunds automatically under 10 dollars", "Status page for orders",
+                     "Drop support for old browsers", "Notify the customer when the ticket was updated by support"):
+            self.assertEqual(self.where(text)["kind"], "idea", text)
+
+    def test_a_number_picks_the_feature(self):
+        d = self.where("drop 1")
+        self.assertEqual((d["kind"], d["number"]), ("drop", 1))
+
+
 if __name__ == "__main__":
     unittest.main()

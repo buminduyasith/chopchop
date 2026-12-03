@@ -193,7 +193,7 @@ again with the stories skill (`-rs <feature>`), and check the changed stories ag
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_groom.py --brief <feature>
 ```
 
-The first run starts `requirements/brief.md` from the template. Write each part from the
+The first run starts the brief (`requirements/brief.md` in these older features) from the template. Write each part from the
 requirement, `grooming.md` and the answers:
 
 - **Summary**: 3 to 5 short lines. What, for whom, why, what done looks like.
