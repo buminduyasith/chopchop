@@ -1,7 +1,7 @@
 ---
 name: groom
-description: Get a feature ready before anyone designs it. Takes a tracker epic (a Jira key or link) or a plain idea, checks every story against the real code with helper agents, then interviews the developer with a few short questions, each with answers to pick and an "ask the BA" choice. Questions the developer cannot answer become a ready-to-paste list for the BA. Ends with brief.md: what we build, in simple English, for a person to approve. Use when the user runs groom, gives an epic or an idea to start, says prepare for grooming, check the stories against the code, what should I ask in grooming, brings answers from the BA, or wants the brief. --auto asks nothing.
-argument-hint: "<epic id, link or idea> [--auto] [--locked|--open] | <feature> (to carry on, or with the BA's answers) | --approve \"Name\""
+description: Get a feature ready before anyone designs it. Takes a tracker epic (a Jira key or link) or a plain idea, checks every story against the real code with helper agents, then interviews the developer with a few short questions, each with answers to pick and an "ask the BA" choice. Questions the developer cannot answer become a ready-to-paste list for the BA. Ends with brief.md: what we build, in simple English, for a person to approve. New features get triage instead: each story is fits, gap, extra, clash or unclear, with proof, and the result is scope.md for a person to approve. Use when the user runs groom, gives an epic or an idea to start, says prepare for grooming, check the stories against the code, what should I ask in grooming, brings answers from the BA, or wants the brief. --auto asks nothing.
+argument-hint: "<epic id, link or idea> [--auto] [--locked|--open] | <feature> (to carry on, or with the BA's answers) | --approve \"Name\" | notes on the scope | the story changed"
 ---
 
 # Groom
@@ -26,6 +26,46 @@ sentences. Everyday words. No long dashes.
 | `--auto` | No questions. See "--auto". |
 | `--locked` or `--open` | `--mode locked` or `--mode open`, then go on. |
 | `--approve "Name"` | Step 7. |
+| notes on the scope, or "the story changed" (new features) | "New features: triage" below. |
+
+## New features: triage
+
+`--prepare` says `Feature: ... (triage)` and `"layout": 2` for a feature in `_chopchop/features/`.
+Then follow this part, not steps 2 to 7. Older features keep steps 2 to 7. The script holds the
+state and prints `Next:` after every command: do that next. You never read code and never write
+the documents yourself: the `chopchop:groomer` agent does.
+
+1. **Load.** `--prepare <feature> --json`. No system map: follow the learn skill first.
+   `tracker_changes` not empty: go to "The story changed" below.
+2. **Check.** Say "Checking N stories against <repos>." Start one `chopchop:groomer` per repo the
+   stories could touch, at most `helpers.max` at once, with `model` and `effort` from
+   `helpers.calls.groomer` (leave out a null). Each gets: job `triage`, the repo name and path,
+   `files.requirement`, the mode, `questions_mode`, the system map, its `knowledge` paths, the
+   stories in `recheck` when there are any, and the output `<files.reports>/<repo>.json`. Then
+   `--findings <files.reports>`: the script merges the reports, checks the verdicts and writes
+   `work/triage.md`. Exit 2 lists what to fix: send it back to the groomer of that repo.
+3. **Ask.** Say the verdicts in 3 to 5 short lines first. With `questions_mode: decide` nobody is
+   asked: the script took each guess as an assumption. Else `--questions dev --json` and ask
+   `this_round` in **one** question-tool call: the text, the why as description, the options
+   (the guess first, "(Recommended)") and always **"Not sure, ask the BA"**. Save the round with
+   `--answers <file>` (`[{"id": "Q1", "text": "...", "by": "dev"}, {"id": "Q2", "ask": "ba"}]`, an
+   answer that cuts the story adds `"verdict": "extra"`), then `--round`. An answer moves its
+   story; a new doubt is `--add-question --story <id>`. At most 3 rounds.
+4. **The BA.** `--questions ba` prints the list. Show it as a numbered list, never in a code
+   block. The feature waits: triage is done only when no story is clash or unclear. Answers come
+   back with `--answers` and `"by": "ba"`. "Go on with your best guess": `--answer Qn --assume`.
+5. **Scope.** `--scope` starts `scope.md` (it refuses while a story is open). Start one
+   `chopchop:groomer` with job `scope`, the scope path and the triage paths. It writes the file
+   and runs `--scope` until it says `ready for approval`.
+6. **Approve.** Tell the user: where `scope.md` is, its Summary, what is in and out in one line
+   each, the size, and what was assumed. "Read it and say **approve**." On a yes:
+   `--approve "<name>"` (their name, or `git config user.name`). Never approve by yourself.
+7. **Notes on the scope.** `--feedback "<their words>" --by "<name>"`, then a groomer (job
+   `scope`) writes it again with the notes, and `--scope`. Ask for the approval again.
+
+**The story changed.** Sync it with the stories skill (`-rs <feature>`, then `--ingest`). Then
+`--changed`: it shows what is different, opens only those stories again, and reopens the gate.
+Show the changes in one line each, then step 2 for the stories in `recheck`.
 
 ## The two modes
 

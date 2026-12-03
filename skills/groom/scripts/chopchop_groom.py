@@ -17,6 +17,14 @@ Usage
   chopchop_groom.py --approve "Name" [--note "..."] [REF]   a person approves the brief
   chopchop_groom.py --status [REF] [--json]
 
+New (v2) features run triage instead (see triage.py): every story gets a verdict (fits, gap,
+extra, clash, unclear), and the result is scope.md. The same commands work, plus:
+  chopchop_groom.py --findings DIR|FILE [REF]          the groomer reports (a folder of them is merged)
+  chopchop_groom.py --answer Q3 --text "..." [--verdict fits|extra]   the answer keeps the story, or cuts it
+  chopchop_groom.py --scope [REF]                      start scope.md, or check it (--brief does the same)
+  chopchop_groom.py --feedback "notes" [--by Name] [REF]   notes on the scope: it is written again
+  chopchop_groom.py --changed [REF]                    the stories changed in the tracker: open them again
+
 REF is a feature (number, epic key or part of the name). With one feature it can be left out.
 
 Files, in _chopchop/<feature>/:
@@ -48,10 +56,15 @@ if not (TASKS / "scripts" / "chopchoplib" / "stage.py").is_file():
     sys.exit("Error: groom needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import events, features, helpers, plain  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib import events, features, helpers, layout, plain  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 from chopchoplib.requirements import requirement_items  # noqa: E402
+
+sys.path.insert(0, str(HERE))
+import triage_cli  # noqa: E402  the commands for new (v2) features
+from triage import Inputs, UsageError  # noqa: E402
 
 STORIES_SCRIPT = SKILLS / "stories" / "scripts" / "chopchop_stories.py"
 TEMPLATE = HERE.parent / "templates" / "brief.md"
@@ -69,25 +82,22 @@ BRIEF_BLOCKS = ["answers", "assumptions", "open"]
 BRIEF_BUDGET = 700
 
 
-class UsageError(Exception):
-    pass
-
-
-class Inputs(Exception):
-    """An input file is broken: exit 2."""
 
 
 # --------------------------------------------------------------------------- places
 
 
 class Paths:
+    """The files of one feature, from the layout module. v1 names: grooming is the triage notes, brief is the scope."""
+
     def __init__(self, feature):
+        fl = feature.layout
         self.feature = feature
-        self.requirement = feature.file
-        self.grooming = feature.path / "requirements" / "grooming.md"
-        self.brief = feature.path / "requirements" / "brief.md"
-        self.work = feature.path / "work" / "groom"
-        self.state = self.work / "groom.json"
+        self.requirement = fl.requirement
+        self.grooming = fl.triage_notes
+        self.brief = fl.scope
+        self.work = fl.triage_dir
+        self.state = fl.triage_json
         self.findings = self.work / "findings.json"
         self.reports = self.work / "reports"
 
@@ -147,16 +157,23 @@ def requirement_ids(paths):
     return items, stories, paths.feature.epic
 
 
-def repo_dirs(cfg, ws):
-    out = {}
-    repos = cfg.get("repos") if isinstance(cfg.get("repos"), dict) else {}
-    for name, value in repos.items():
-        raw = value.get("path") if isinstance(value, dict) else value
-        if not raw:
-            continue
-        p = Path(str(raw)).expanduser()
-        out[name] = str(p if p.is_absolute() else (Path(ws).parent / p).resolve())
-    return out
+def repo_dirs(cfg):
+    """{name: absolute path} of the repos listed in chopchop.yaml."""
+    if not cfg.repos_listed():
+        return {}
+    return {name: str(r.path) for name, r in cfg.repos().items()}
+
+
+def helper_calls(cfg):
+    """How many groomer agents at once, and the model and effort of each call."""
+    if cfg.shape == "old":
+        s = helpers.settings(cfg.raw)
+        return {"ask": not s["set"], "max": cfg.limit("helpers_at_once"), "calls": {"groomer": cfg.agent("explorer")},
+                "line": helpers.describe(s)}
+    call = cfg.agent("groomer")
+    line = "They run on %s, %s." % (call["model"] or "the same model as this chat",
+                                    "effort " + call["effort"] if call["effort"] else "the default effort")
+    return {"ask": False, "max": cfg.limit("helpers_at_once"), "calls": {"groomer": call}, "line": line}
 
 
 # --------------------------------------------------------------------------- questions
@@ -420,11 +437,15 @@ def cmd_idea(args, ws):
         raise UsageError("Could not create the feature: %s" % (out.stderr.strip() or out.stdout.strip()))
     report = json.loads(out.stdout)
     feature, paths = get(ws, report["number"])
-    state = load_state(paths)
-    state["mode"] = "open"
-    state["idea"] = {"text": text, "title": title}
-    save_state(paths, state)
-    events.log(feature, "groom", "Started from an idea: %s" % title)
+    if feature.layout.is_v2:
+        triage_cli.start_idea(feature, text, title)
+        paths.requirement = feature.layout.requirement
+    else:
+        state = load_state(paths)
+        state["mode"] = "open"
+        state["idea"] = {"text": text, "title": title}
+        save_state(paths, state)
+        events.log(feature, "groom", "Started from an idea: %s" % title)
     emit(args, {"feature": feature.name, "number": feature.number, "epic": feature.epic, "file": str(paths.requirement),
                 "mode": "open"},
          ["Feature:  %s  (new, from an idea)" % feature.name, "File:     %s" % paths.requirement,
@@ -460,8 +481,7 @@ def cmd_rules(args, ws):
             ac = "\n".join("- %s" % a for a in ac)
         stories.append({"id": rid, "title": str(r["title"]).strip(), "type": "Rule", "provider": "idea", "parent": epic,
                         "description": str(r.get("description") or "").strip(), "acceptance_criteria": ac or None})
-    state = load_state(paths)
-    idea = state.get("idea") or {}
+    idea = triage_cli.idea_of(feature) if feature.layout.is_v2 else (load_state(paths).get("idea") or {})
     data = {"epic": {"id": epic, "title": idea.get("title") or feature.meta.get("title") or feature.slug,
                      "description": idea.get("text") or "", "provider": "idea", "type": "Idea"}, "stories": stories}
     if not data["epic"]["description"]:
@@ -490,9 +510,8 @@ def prepare(ws, cfg, ref):
     feature, paths = get(ws, ref)
     state = load_state(paths)
     items, stories, epic = requirement_ids(paths)
-    s = helpers.settings(cfg)
-    repos = repo_dirs(cfg, ws)
-    system_md = Path(ws) / "system" / "system-map.md"
+    repos = repo_dirs(cfg)
+    system_md = layout.workspace(ws).system_map_md
     c = counts(state)
     brief_meta = features.read_front_matter(paths.brief) if paths.brief.is_file() else None
     return {
@@ -502,8 +521,7 @@ def prepare(ws, cfg, ref):
         "rounds_left": max(0, MAX_ROUNDS - int(state.get("rounds", 0))), "per_round": MAX_PER_ROUND,
         "requirement": {"exists": paths.requirement.is_file(), "stories": stories, "items": items},
         "repos": repos, "system_map": {"exists": system_md.is_file(), "md": str(system_md)},
-        "helpers": {"ask": not s["set"], "max": s["max"], "calls": {"groomer": helpers.for_role(s, "explorer")},
-                    "line": helpers.describe(s)},
+        "helpers": helper_calls(cfg),
         "researched": state.get("researched"), "counts": c,
         "brief": {"exists": paths.brief.is_file(), "status": (brief_meta or {}).get("status")},
         "files": paths.as_dict(), "template": str(TEMPLATE),
@@ -511,7 +529,7 @@ def prepare(ws, cfg, ref):
 
 
 def cmd_prepare(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     d = prepare(ws, cfg, args.ref)
     c = d["counts"]
     lines = ["Feature:  %s" % d["feature"],
@@ -1023,6 +1041,10 @@ def build_parser():
     p.add_argument("--blocking", action="store_true", help="with --add-question: must be answered before the brief")
     p.add_argument("--round", action="store_true", help="count one interview round")
     p.add_argument("--brief", action="store_true")
+    p.add_argument("--scope", action="store_true", help="v2: start scope.md, or check it")
+    p.add_argument("--verdict", help="v2, with --answer: fits (keep the story) or extra (the answer cuts it)")
+    p.add_argument("--feedback", metavar="NOTES", help="v2: a person's notes on the scope")
+    p.add_argument("--changed", action="store_true", help="v2: the stories changed in the tracker")
     p.add_argument("--approve", metavar="NAME")
     p.add_argument("--note", action="append", help="with --approve: a note; can repeat")
     p.add_argument("--status", action="store_true")
@@ -1037,14 +1059,22 @@ def main(argv=None):
     try:
         if args.idea:
             return cmd_idea(args, ws)
+        if args.rules:
+            return cmd_rules(args, ws)
+        feature = features.resolve(ws, args.ref or "")
+        if feature.layout.is_v2:
+            return triage_cli.run(args, ws, feature, configlib.load(ws))
+        if args.feedback is not None or args.changed or args.verdict:
+            raise UsageError("--feedback, --changed and --verdict are for new (v2) features. For %s: edit the "
+                             "brief and run --brief, or sync the stories again and run --findings." % feature.name)
+        if args.scope:
+            args.brief = True
         if args.prepare:
             return cmd_prepare(args, ws)
         if args.mode:
             return cmd_mode(args, ws)
         if args.findings:
             return cmd_findings(args, ws)
-        if args.rules:
-            return cmd_rules(args, ws)
         if args.answers:
             return cmd_answers(args, ws)
         if args.answer:
