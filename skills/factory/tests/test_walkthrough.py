@@ -492,6 +492,7 @@ class WalkthroughTest(Walk):
         self.step_spec()
         self.step_tasks()
         self.step_build()
+        self.step_proof()
 
     # ----- 0. no workspace: the factory says init, init writes the new shape
 
@@ -737,4 +738,46 @@ class WalkthroughTest(Walk):
         self.reviewers("T02", [])
         self.auto("--sort", "T02")
         self.auto("--commit", "T02")
-        self.assertIn("nothing", self.auto("--next"))
+        out = self.auto("--next")
+        self.assertIn("The proof comes before the PRs", out)
+        self.at("proof", "chopchop", "check", "1 --proof")
+
+    # ----- 8. proof: the spec match finds one item missing, one extra build round builds it
+
+    def checker(self, missing=()):
+        """What the chopchop:spec-checker does: a result for every spec item."""
+        from chopchoplib import proof
+        items = proof.spec_items(json.loads(self.fl().spec_json.read_text()))
+        out = []
+        for it in items:
+            gone = it["id"] in missing
+            out.append({"id": it["id"], "result": "missing" if gone else "built",
+                        "where": None if gone else "api/src/refund.py:1",
+                        "note": "No test refuses a short reason." if gone else None})
+        return self.write_json("results-%d.json" % len(list(Path(self.tmp.name).glob("results-*.json"))),
+                               {"items": out})
+
+    def step_proof(self):
+        from chopchoplib import proof
+        out = self.run_script("check", "1", "--proof", name="chopchop_check.py")
+        self.assertIn("chopchop:spec-checker", out)
+        missing = "test:api/test_short_reason_is_refused"
+        out = self.run_script("check", "1", "--proof", "--match", self.checker([missing]), name="chopchop_check.py")
+        self.assertIn("went back to the build", out)
+        self.at("proof", "chopchop", "check", "1 --proof")
+        st = proof.load_state(self.feature())
+        tree = layout.workspace(self.ws).worktree(self.feature(), "api")
+        self.assertEqual(Path(st["fix"]["api"]["where"]) if st["fix"]["api"].get("where") else tree, tree)
+        (tree / "tests" / "test_refund.py").write_text(API_TEST_MORE)
+        Path(st["fix"]["api"]["report"]).write_text(json.dumps({
+            "task": "proof", "ok": True, "blocked": None, "files": ["tests/test_refund.py"],
+            "tests": ["test_short_reason_is_refused"], "notes": "The missing test.", "commit": "test the short reason"}))
+        out = self.run_script("check", "1", "--proof", "--built", name="chopchop_check.py")
+        self.assertIn("Commit:   api", out)
+        self.assertEqual(git(tree, "log", "-1", "--format=%s"), "test: test the short reason")
+        self.run_script("check", "1", "--proof", "--match", self.checker(), name="chopchop_check.py")
+        data = json.loads(self.fl().proof_data.read_text())
+        self.assertEqual((data["state"], data["spec_match"]["rounds"], data["spec_match"]["missing"]), ("done", 2, 0))
+        self.assertEqual(data["tests"]["failed"], 0)
+        self.assertTrue(self.fl().proof.is_file())
+        self.at("land", "chopchop", "land")

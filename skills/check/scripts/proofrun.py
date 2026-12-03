@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 
 from chopchoplib import config as configlib
-from chopchoplib import events, layout, plain, proof, review
+from chopchoplib import events, gitops, layout, plain, proof, review
 from chopchoplib import tasks as tasklib
 
 
@@ -355,6 +355,9 @@ def built(ws, cfg, feature, args):
                 if not subject:
                     subject = ("fix: build what the spec match found missing" if proof.commit_style(path)
                                else "Build what the spec match found missing")
+                else:  # the builder's words, in this repo's form (conventional or not), as the build loop does
+                    kind = "test" if all("test" in x["path"].lower() for x in pending) else "fix"
+                    subject = gitops.fit_subject(subject, gitops.commit_style(path), kind)
                 proof.git(path, "add", "-A", "--", *[x["path"] for x in pending])
                 code, out, err = proof.git(path, "commit", "-q", "-m", subject)
                 if code != 0:

@@ -623,8 +623,9 @@ def cmd_next(args, ws):
         skipped = [(x, st["tasks"][x]) for x in st["queue"] if st["tasks"][x]["state"] == "skipped"]
         lines = ["Next:     nothing left to build."]
         lines += ["Skipped:  %s: %s" % (x, t["why"]) for x, t in skipped]
-        lines.append("Then:     --finish")
-        emit(args, {"next": None, "skipped": [x for x, _ in skipped]}, lines)
+        then = next_step(run)
+        lines.append("Then:     %s" % then)
+        emit(args, {"next": None, "then": then, "skipped": [x for x, _ in skipped]}, lines)
         return 0
     t = st["tasks"][tid]
     r = run.repo(t)
@@ -1573,6 +1574,15 @@ def cmd_pr(args, ws):
 # --------------------------------------------------------------------------- status
 
 
+def proof_first(run):
+    """True when the proof station must run before the PRs open: a v2 feature, the proof installed and on, and
+    the proof not done yet (chopchoplib/stage.py decides, so the factory and this script agree)."""
+    try:
+        return stage.read(run.feature)["stage"] == "proof"
+    except Exception:  # noqa: BLE001  never block the run on a status read
+        return False
+
+
 def next_step(run):
     st = run.state
     cur = st.get("current")
@@ -1595,6 +1605,9 @@ def next_step(run):
     unpushed = [n for n, r in st["repos"].items() if not r.get("pushed") and not r.get("paused") and any(
         t["repo"] == n and t["state"] == "committed" for t in st["tasks"].values())]
     if unpushed and not st.get("finished"):
+        if st.get("git_model") == worktrees.WORKTREE and proof_first(run):
+            return ("nothing to build. The proof comes before the PRs: back to /chopchop:factory, which runs "
+                    "the check skill with `%d --proof`. The land station runs --finish after it." % run.feature.number)
         return "--finish"
     no_pr = [n for n, r in st["repos"].items() if r.get("pushed") and not r.get("pr")]
     if no_pr and st["options"]["pr"] != "push":
