@@ -14,7 +14,9 @@ FILE = "events.jsonl"
 KEEP = 2000  # lines kept when the file is trimmed
 
 KINDS = ["groom", "question", "answer", "brief", "design", "spec", "tasks", "approve", "run", "build",
-         "review", "fix", "commit", "stop", "push", "pr", "comment", "triage", "reply", "merge", "done", "note", "list"]
+         "review", "fix", "commit", "stop", "push", "pr", "comment", "triage", "reply", "merge", "done", "note", "list",
+         # the factory line (CONTRACTS.md): intake, scope gate, worktrees, rules, proof, land, CI checks, lessons
+         "intake", "scope", "worktree", "rule", "proof", "land", "check", "lesson", "drop"]
 
 
 def _folder(feature):
