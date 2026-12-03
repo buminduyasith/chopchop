@@ -48,8 +48,8 @@ For the other blocks, tell the user each fix in one line and stop:
 - Uncommitted files: ask them to commit or stash. Never do it for them.
 - No feature branch: `/chopchop:tasks --branch`, then `--create`.
 
-Otherwise show the plan in a few lines: the order, the build branch per repo, and where the
-PRs go. Ask once: "Start?". That one yes covers the whole run: building, committing on the
+Otherwise show the plan in a few lines: the order, the branch and folder per repo, and where
+the PRs go. Ask once: "Start?". That one yes covers the whole run: building, committing on the
 build branches, pushing them and opening the PRs. If the user already said to go without
 questions, do not ask.
 
@@ -59,8 +59,16 @@ questions, do not ask.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --start <ref> [same options] [--step]
 ```
 
-It creates or resumes one build branch per repo from the latest feature branch. Pass `--step`
-or `--wave` here when the user asked for it. The plan's `Pause:` line says which one is on.
+Two git models. The plan's `Repo:` lines say which one the feature uses:
+
+- **Worktree** (new features): every task is committed on the feature branch, in the feature's
+  worktree of each repo (`_chopchop/.worktrees/<feature>/<repo>`). The user's own checkout is
+  never touched, so their uncommitted files do not block the run. `--start` makes or resumes the
+  worktrees and brings in what others pushed to the feature branch.
+- **Build branch** (older features, and runs that started that way): one build branch per repo,
+  cut from the latest feature branch, in the user's checkout.
+
+Pass `--step` or `--wave` here when the user asked for it. The plan's `Pause:` line says which one is on.
 
 ## 3. The loop
 
@@ -132,17 +140,23 @@ review pack, so the reviewer does not raise it again.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --finish
 ```
 
-It pushes each build branch and writes a PR file per repo (title on the first line). For each
-pushed repo, open the PR from the build branch into the feature branch, as a draft when the
-script says draft, with that title and text. Use the way `/chopchop:code` does: the profile's
+**Worktree model:** it pushes the feature branch of each repo and opens one PR per repo into
+the base branch (`land.pr_into`) with `gh`, as a draft when `land.open_as` is `draft`. The PR
+text follows the repo's PR template when there is one, links the other PRs of the feature and
+says the merge order. When `gh` cannot open one, the script says so: open it as below, then
+`--pr`. Then hand over to landing. A person merges, always.
+
+**Build branch model:** it pushes each build branch and writes a PR file per repo (title on the
+first line). For each pushed repo, open the PR from the build branch into the feature branch, as
+a draft when the script says draft, with that title and text. Use the way `/chopchop:code` does: the profile's
 `pr:` line, a connected tool that opens PRs, or a CLI that is installed and logged in. Then:
 
 ```
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --pr <repo> <url>
 ```
 
-No way to open it: ask the user to open it from `<build branch>` into `<feature branch>` and
-send the link. Never ask for a token.
+No way to open it: ask the user to open it from the branch the script names into the branch it
+names, and send the link. Never ask for a token.
 
 ## 5. Reply
 
@@ -167,8 +181,8 @@ auto:
 
 ## Safety rules
 
-- Push only the build branches. Never the feature branch, the base branch or main. Never
-  force-push. Never merge a PR.
+- Push only the run's own branch: the build branch, or in the worktree model the feature
+  branch. Never the base branch or main. Never force-push. Never merge or close a PR.
 - Never resolve merge conflicts. Never stash, reset or discard changes.
 - Never ask for, store or set up logins or tokens.
 - Change statuses only through the scripts. Done is always set by a person.
