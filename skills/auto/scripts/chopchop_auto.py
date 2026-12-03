@@ -516,8 +516,7 @@ def write_brief(run, tid, ctx, forbid=()):
 def brief_rules(run, ctx):
     """The brief's part about review rules: the rules that match the task's files, the base review,
     the policy documents and the knowledge paths. The builder reads them before it writes."""
-    files = ruleslib.files_for(ctx["repo_path"], ctx["touches"])
-    rc = ruleslib.context(run.ws, ctx["repo"], files, ctx["repo_path"])
+    rc = ruleslib.context(run.ws, ctx["repo"], [], ctx["repo_path"], touches=ctx["touches"])
     rules_cmd = "python3 %s --rules <file> [<file> ...] --repo %s --workspace %s" % (
         q(SKILLS / "review" / "scripts" / "chopchop_review.py"), q(ctx["repo_path"]), q(run.ws))
     lines = ["## Review rules for your files", "",
@@ -525,7 +524,7 @@ def brief_rules(run, ctx):
     lines += ruleslib.brief_lines(rc["match"])
     lines += ["", "- A file not listed here may have rules too. Check it: `%s`" % rules_cmd,
               "- The base review is always on: %s." % ", ".join(
-                  "%s %s" % (b["id"], b["text"].rstrip(".").lower()) for b in ruleslib.base()
+                  "%s %s" % (b["id"], b["text"][0].lower() + b["text"][1:].rstrip(".")) for b in ruleslib.base()
                   if b["id"] in ruleslib.base_on(rc["match"])), ""]
     if rc["policy"]:
         lines += ["## Policy documents", "", "Every reviewer follows these. Read them before you write.", ""]

@@ -448,11 +448,13 @@ def reviewers_for(reviewers, repo, files):
 # --------------------------------------------------------------------------- the review setup
 
 
-def context(ws, repo, files, repo_path=None):
+def context(ws, repo, files, repo_path=None, touches=None):
     """Everything about rules a builder or a reviewer needs, without failing.
 
-    Returns {"match", "policy", "knowledge", "reviewers", "lessons", "problems"}. A broken rule
-    file or config is a problem line, never an exception: the review still runs on the base checks."""
+    files: the changed files. touches: a task's planned files and globs, for the builder's brief
+    (a glob shows as itself in the rule's files). Returns {"match", "policy", "knowledge",
+    "reviewers", "lessons", "agent", "problems"}. A broken rule file or config is a problem line,
+    never an exception: the review still runs on the base checks."""
     out = {"match": None, "policy": [], "knowledge": [], "reviewers": [], "lessons": "off", "problems": [],
            "agent": {"model": None, "effort": None}}
     cfg = None
@@ -472,15 +474,71 @@ def context(ws, repo, files, repo_path=None):
             out["knowledge"] = cfg.knowledge(repo)
         except Exception:  # noqa: BLE001  a repo the config does not list
             out["knowledge"] = cfg.knowledge()
-        out["reviewers"] = reviewers_for(cfg.reviewers(), repo, files)
         out["lessons"] = cfg.lessons()
         out["agent"] = cfg.agent("code-reviewer", repo)
-    if ws is None:
-        out["match"] = match_empty(repo, files)
-    else:
+    rs = RuleSet(repo)
+    if ws is not None:
         rs = load(ws, repo, repo_path, strict=False)
         out["problems"] += rs.problems
-        out["match"] = match(ws, repo, files, ruleset=rs)
+    origin = {}
+    if touches is not None:  # before the build: the task's planned files, and a probe for a glob
+        files = list(files) + [f for f in files_for(repo_path, touches) if f not in files]
+        origin = probes(touches, [r["for"] for r in rs.rules])
+        files += [p for p in origin if p not in files]
+    out["match"] = match(ws, repo, files, ruleset=rs)
+    if origin:
+        for r in out["match"]["rules"]:
+            r["files"] = _unique(origin.get(f, f) for f in r["files"])
+        out["match"]["skipped"] = _unique(origin.get(f, f) for f in out["match"]["skipped"])
+    if cfg is not None:
+        out["reviewers"] = reviewers_for(cfg.reviewers(), repo, files)
+        for r in out["reviewers"]:
+            r["files"] = _unique(origin.get(f, f) for f in r["files"])
+    return out
+
+
+def _unique(items):
+    out = []
+    for x in items:
+        if x not in out:
+            out.append(x)
+    return out
+
+
+def _concrete(glob):
+    """One path a glob matches: braces take their first choice, wildcards become x."""
+    g = _expand_braces(glob)[0]
+    g = g.replace("**/", "").replace("**", "x").replace("*", "x").replace("?", "x")
+    return clean_path(g) or "x"
+
+
+def probes(touches, rule_globs):
+    """{probe path: touch glob}. A task's touches may be globs for files that do not exist yet.
+    A probe is a path the touch glob matches, once as it is (src/api/** -> src/api/x) and once
+    with the file name of each rule glob (src/api/x.java for **/*.java), so a rule for those
+    files shows up in the brief before the files are written."""
+    out = {}
+    names = []
+    for g in rule_globs:
+        for one in (g if isinstance(g, list) else [g]):
+            for e in _expand_braces(str(one)):
+                last = e.rstrip("/").split("/")[-1]
+                if last and last not in ("**", "*"):
+                    names.append(_concrete(last))
+    for t in touches or []:
+        t = clean_path(t)
+        if not any(c in t for c in "*?{"):
+            continue
+        for alt in _expand_braces(t):
+            base = _concrete(alt)
+            out.setdefault(base, t)
+            last = alt.split("/")[-1]
+            if any(c in last for c in "*?"):
+                folder = base.rsplit("/", 1)[0] if "/" in base else ""
+                for n in names:
+                    p = "%s/%s" % (folder, n) if folder else n
+                    if glob_match(alt, p):
+                        out.setdefault(p, t)
     return out
 
 
