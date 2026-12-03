@@ -1276,7 +1276,8 @@ def pr_text(run, name, done):
 
     template = gitops.pr_template(Path(st["repos"][name]["path"]))
     if template:
-        parts = {"summary": [summary.strip(), "", intro], "links": links or [], "testing": testing}
+        points = [l for l in summary.strip().splitlines() if not l.startswith("#")]  # no heading in a heading
+        parts = {"summary": [l for l in points if l.strip()] + ["", intro], "links": links or [], "testing": testing}
         placed = {TEMPLATE_HEADS["links"], TEMPLATE_HEADS["testing"]}
         body = fill_template(template.read_text(encoding="utf-8"), parts, [x for x in sections if x[0] not in placed])
         return title, "# %s\n\n%s" % (title, body)
