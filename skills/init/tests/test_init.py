@@ -283,7 +283,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(market["plugins"][0]["source"], {"source": "github", "repo": "buminduyasith/chopchop",
                                                           "ref": "v%s" % manifest["version"]})
         names = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
-        self.assertEqual(names, ["auto", "check", "code", "comments", "dashboard", "design", "diagram", "groom", "init", "learn",
+        self.assertEqual(names, ["auto", "check", "code", "comments", "dashboard", "design", "diagram", "groom", "init", "learn", "lessons",
                                  "list", "review", "run", "spec", "stories", "tasks", "update"])
         for name in names:
             text = (SKILLS / name / "SKILL.md").read_text()
@@ -292,7 +292,7 @@ class PluginTest(unittest.TestCase):
             self.assertNotIn("\u2014", text, name)  # no em-dashes
             self.assertNotIn("\u2013", text, name)  # no en-dashes
         agents = sorted(p.stem for p in (root / "agents").glob("*.md"))
-        self.assertEqual(agents, ["architect", "builder", "code-reviewer", "explorer", "groomer", "reviewer", "triager"])
+        self.assertEqual(agents, ["architect", "builder", "code-reviewer", "explorer", "groomer", "retro", "reviewer", "triager"])
         for name in agents:
             text = (root / "agents" / (name + ".md")).read_text()
             self.assertTrue(text.startswith("---\nname: %s\ndescription: " % name), name)

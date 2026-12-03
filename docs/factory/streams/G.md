@@ -92,6 +92,17 @@ CLI: `chopchop_lessons.py [FEATURE] | --retro F [--write FILE] | --take ID... [-
 - D: learned rules now carry `id: R<n>`. Your `rules.load` should keep that id (CONTRACTS 5.2
   already allows it).
 
+## Edits in another stream's file
+
+- `skills/init/tests/test_init.py` (A): added `"lessons"` to the list of skill folders and
+  `"retro"` to the list of agents in `test_manifest_and_skills`, so the test stays green. Other
+  new skills and agents (for example `land`, `spec-checker`) touch the same two lines: merge by
+  keeping every name, sorted.
+
+## Tests
+
+Every skill's tests pass on this branch (`for s in skills/*/; ...`), lessons 40 tests.
+
 ## Not done
 
 - No eval in `evals/`. The retro agent was not run against a real feature.
