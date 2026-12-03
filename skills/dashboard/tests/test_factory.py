@@ -395,5 +395,170 @@ class StationPages(unittest.TestCase):
         self.assertIn("The proof runs once every task is built", empty)
 
 
+# --------------------------------------------------------------------------- 5. lessons with yes and no
+
+
+FAKE_SCRIPT = r'''
+import json, os, sys
+out = os.environ["FAKE_OUT"]
+with open(out, "w") as fh:
+    json.dump({"argv": sys.argv[1:], "home": os.environ.get("CHOPCHOP_HOME"), "cwd": os.getcwd()}, fh)
+if os.environ.get("FAKE_FAIL"):
+    sys.stderr.write("No lesson with that id.\n")
+    sys.exit(2)
+print("Lesson taken. Written to rules/learned.yaml.")
+'''
+
+
+class Lessons(Base):
+    def fake(self, fail=False):
+        script = Path(self.tmp.name) / "fake_lessons.py"
+        script.write_text(FAKE_SCRIPT, encoding="utf-8")
+        out = Path(self.tmp.name) / "fake_out.json"
+        env = {"FAKE_OUT": str(out)}
+        if fail:
+            env["FAKE_FAIL"] = "1"
+        return script, out, mock.patch.dict("os.environ", env)
+
+    def test_lessons_page_data(self):
+        d = data.lessons(self.ws)
+        self.assertEqual(d["mode"], "ask")
+        self.assertEqual([x["id"] for x in d["proposals"]], [fx.LESSON])
+        self.assertEqual(len(d["candidates"]), 1)
+        self.assertIn("taken: a rule", d["log"]["raw"])
+        self.assertEqual([(r["number"], r["hours_to_ready"]) for r in d["trend"]], [(2, 6.5)])
+        p = d["proposals"][0]
+        self.assertEqual(p["proposal"]["lands_in"], "rules/learned.yaml")
+        self.assertIn("--take %s" % fx.LESSON, p["commands"]["take"])
+        self.assertIn("--drop %s --why" % fx.LESSON, p["commands"]["drop"])
+
+    def test_take_and_drop_call_the_lessons_script(self):
+        script, out, env = self.fake()
+        with env:
+            done = factory.decide(self.ws, fx.LESSON, "take", script=script)
+            self.assertTrue(done["ok"])
+            self.assertIn("Lesson taken", done["said"])
+            seen = json.loads(out.read_text())
+            self.assertEqual(seen["argv"], ["--take", fx.LESSON])
+            self.assertEqual(Path(seen["home"]), self.ws.resolve())
+            factory.decide(self.ws, fx.LESSON, "drop", "Too  broad,\n the rule.", script=script)
+            self.assertEqual(json.loads(out.read_text())["argv"], ["--drop", fx.LESSON, "--why", "Too broad, the rule."])
+
+    def test_without_the_script_it_gives_the_command(self):
+        with mock.patch.object(factory, "lessons_script", return_value=None):
+            with self.assertRaises(factory.LessonError) as e:
+                factory.decide(self.ws, fx.LESSON, "take")
+            d = data.lessons(self.ws)
+        self.assertEqual(e.exception.status, 409)
+        self.assertIn("--take %s" % fx.LESSON, e.exception.command)
+        self.assertFalse(d["script"])
+        self.assertIn("Run the command in Claude Code", d["how"])
+
+    def test_refusals(self):
+        script, out, env = self.fake()
+        for lid, action, why in (("../x", "take", None), (fx.LESSON, "eat", None), (fx.LESSON, "drop", "  ")):
+            with self.assertRaises(factory.LessonError) as e:
+                factory.decide(self.ws, lid, action, why, script=script)
+            self.assertEqual(e.exception.status, 400)
+        self.assertFalse(out.exists())
+
+    def test_a_script_that_says_no(self):
+        script, out, env = self.fake(fail=True)
+        with env, self.assertRaises(factory.LessonError) as e:
+            factory.decide(self.ws, fx.LESSON, "take", script=script)
+        self.assertEqual(e.exception.status, 409)
+        self.assertIn("No lesson with that id", str(e.exception))
+
+
+class LessonsAuto(Base):
+    mode = "auto"
+
+    def test_auto_mode_shows_no_proposals_to_decide(self):
+        self.assertEqual(data.lessons(self.ws)["proposals"], [])
+        self.assertFalse([w for w in data.home(self.ws)["waiting"] if w["kind"] == "lesson"])
+
+
+class LessonsHttp(Base):
+    def setUp(self):
+        Base.setUp(self)
+        self.server = chopchop_dashboard.open_server(self.ws, 0)
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.close()
+        Base.tearDown(self)
+
+    def call(self, path, payload=None, origin=None):
+        req = urllib.request.Request(self.server.url + path, method="POST" if payload is not None else "GET",
+                                     data=json.dumps(payload).encode() if payload is not None else None,
+                                     headers={"Content-Type": "application/json", **({"Origin": origin} if origin else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read().decode())
+
+    def test_get_and_post(self):
+        status, body = self.call("/api/lessons")
+        self.assertEqual((status, body["proposals"][0]["id"]), (200, fx.LESSON))
+        self.assertEqual(self.call("/api/lessons/" + fx.LESSON)[0], 405)
+        with mock.patch.object(factory, "lessons_script", return_value=None):
+            status, body = self.call("/api/lessons/" + fx.LESSON, {"action": "take"})
+        self.assertEqual(status, 409)
+        self.assertIn("--take " + fx.LESSON, body["error"])
+        script = Path(self.tmp.name) / "fake_lessons.py"
+        script.write_text(FAKE_SCRIPT, encoding="utf-8")
+        with mock.patch.object(factory, "lessons_script", return_value=script), \
+                mock.patch.dict("os.environ", {"FAKE_OUT": str(Path(self.tmp.name) / "o.json")}):
+            self.assertEqual(self.call("/api/lessons/" + fx.LESSON, {"action": "take"}, origin="http://evil.example")[0], 403)
+            status, body = self.call("/api/lessons/" + fx.LESSON, {"action": "take"}, origin=self.server.url)
+        self.assertEqual((status, body["ok"]), (200, True))
+        self.assertEqual(self.call("/api/lessons/" + fx.LESSON, {"action": "drop", "why": ""})[0], 400)
+
+
+LESSON_FUNCS = DOM_FUNCS + ["ext", "icon", "commandBar", "copyButton", "lessonCard", "decideLesson"]
+LESSON_CONSTS = DOM_CONSTS + ["ICONS", "LESSON_SIGNAL", "LANDS_IN"]
+
+
+@unittest.skipUnless(NODE, "needs node to run the page functions")
+class LessonsPage(unittest.TestCase):
+    def setUp(self):
+        self.row = factory.lesson_row(fx.lesson(), fx.LESSON)
+
+    def test_without_the_script_the_card_shows_the_commands(self):
+        got = run_page(LESSON_FUNCS, LESSON_CONSTS,
+                       "const S = {lessonMsg: {}, lessonBusy: {}, lessonWhy: {}};"
+                       "console.log(JSON.stringify(txt(lessonCard(%s, false))));" % json.dumps(self.row))
+        self.assertIn("--take " + fx.LESSON, got)
+        self.assertIn("Run one of these in Claude Code", got)
+        self.assertNotIn("Yes, keep it", got)
+
+    def test_with_the_script_yes_and_no_post_to_the_dashboard(self):
+        got = run_page(LESSON_FUNCS, LESSON_CONSTS,
+                       "const S = {lessonMsg: {}, lessonBusy: {}, lessonWhy: {}}; const posts = [];"
+                       "function redraw() {} function loadHome() {} async function loadLessons() {}"
+                       "async function apiPost(path, body) { posts.push([path, body]); return {ok: true, said: 'done'}; }"
+                       "(async function () {"
+                       "  const card = txt(lessonCard(%s, true));"
+                       "  await decideLesson('%s', 'drop');"
+                       "  const noWhy = S.lessonMsg['%s'].error;"
+                       "  S.lessonWhy['%s'] = 'Too broad';"
+                       "  await decideLesson('%s', 'drop');"
+                       "  await decideLesson('%s', 'take');"
+                       "  console.log(JSON.stringify([card, noWhy, posts, S.lessonMsg['%s']]));"
+                       "})();" % ((json.dumps(self.row),) + (fx.LESSON,) * 6))
+        card, no_why, posts, msg = got
+        self.assertIn("Yes, keep it", card)
+        self.assertIn("No, drop it", card)
+        self.assertIn("A refund reason is checked for empty text.", card)
+        self.assertIn("Say why", no_why)
+        self.assertEqual(posts, [["/api/lessons/" + fx.LESSON, {"action": "drop", "why": "Too broad"}],
+                                 ["/api/lessons/" + fx.LESSON, {"action": "take", "why": ""}]])
+        self.assertIn("Taken", msg["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
