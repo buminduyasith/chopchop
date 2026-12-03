@@ -2146,7 +2146,7 @@ function scopeView(f) {
   const c = sc.counts || {};
   const head = el("section", { class: "card" }, cardHead("list", "Stories", sc.size ? el("span", { class: "tag more" }, "Size: " + sc.size) : null));
   head.append(el("p", { class: "lede" }, sc.ready ? "Ready: no clash and no unclear story is open."
-    : "Not ready yet: " + plural((c.clash || 0) + (c.unclear || 0), "story", "stories") + " still need an answer."));
+    : "Not ready yet: " + plural((c.clash || 0) + (c.unclear || 0), "story", "stories") + ((c.clash || 0) + (c.unclear || 0) === 1 ? " still needs" : " still need") + " an answer."));
   head.append(el("div", { class: "nums" }, numBox(c.fits || 0, "fit"), numBox(c.gap || 0, "added"), numBox(c.extra || 0, "cut"),
                  numBox(c.clash || 0, "clash"), numBox(c.unclear || 0, "unclear")));
   const list = el("ul", { class: "rows" });
