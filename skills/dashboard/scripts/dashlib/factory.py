@@ -155,9 +155,12 @@ def line(row, fl, cfg=None, size=None, proof=None):
         out.append(item)
     build = out[STATION_IDS.index("build")]
     build["parts"] = build_parts(stage, build["state"], proof)
+    # A done feature can still wait on a person: the lessons of its retro wait for a yes or a no.
+    after = "lessons" if done and who and (row.get("next") or {}).get("skill") == "lessons" else None
     return {"stations": out, "at": None if done else station, "factory": is_factory(fl, row),
-            "waiting_on": None if done else who, "waiting_who": row.get("waiting_who") if not done else None,
-            "part": BUILD_PART.get(stage) if station == "build" else None}
+            "waiting_on": who if not done or after else None,
+            "waiting_who": row.get("waiting_who") if not done or after else None,
+            "part": BUILD_PART.get(stage) if station == "build" else None, "after": after}
 
 
 def build_parts(stage, state, proof):
@@ -408,7 +411,9 @@ def lesson_row(data, name):
             "source": {"kind": text(src.get("kind")), "ref": text(src.get("ref")), "url": safe_url(src.get("url")),
                        "text": text(src.get("text"))},
             "proposal": {"lands_in": text(prop.get("lands_in")), "repo": text(prop.get("repo")), "for": text(prop.get("for")),
-                         "rule": text(prop.get("rule")), "text": text(prop.get("text"))},
+                         "rule": text(prop.get("rule")), "text": text(prop.get("text")),
+                         "remove": bool(prop.get("remove")), "rule_id": text(prop.get("rule_id")),
+                         "evidence": strs(prop.get("evidence"))},
             "valid": bool(LESSON_ID.match(lid or "")), "commands": lesson_commands(lid)}
 
 
@@ -480,7 +485,21 @@ class LessonError(Exception):
         self.command = command
 
 
-def decide(ws, lid, action, why=None, script=None, timeout=60):
+def who_decides(ws, by=None):
+    """The name logged with a yes or a no: the one the page sent, else git's user.name of the project, else "dashboard"."""
+    by = " ".join(str(by or "").split())[:80]
+    if by:
+        return by
+    try:
+        out = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, timeout=5,
+                             cwd=str(Path(ws).resolve().parent), stdin=subprocess.DEVNULL)
+        name = out.stdout.strip() if out.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        name = ""
+    return name[:80] or "dashboard"
+
+
+def decide(ws, lid, action, why=None, script=None, timeout=60, by=None):
     """Say yes (take) or no (drop) to one lesson by calling the lessons script. The dashboard writes nothing itself.
 
     Without the script it raises LessonError with the command to run in Claude Code."""
@@ -496,8 +515,10 @@ def decide(ws, lid, action, why=None, script=None, timeout=60):
     cmd = lesson_commands(lid)[action].replace("<why>", why.replace('"', "'"))
     if not script:
         raise LessonError("The lessons skill is not installed here. Run this in Claude Code: " + cmd, 409, cmd)
-    argv = [sys.executable, str(script), "--" + action, lid] + (["--why", why] if action == "drop" else [])
-    env = dict(os.environ, CHOPCHOP_HOME=str(Path(ws).resolve()))
+    ws_abs = str(Path(ws).resolve())
+    argv = [sys.executable, str(script), "--" + action, lid, "--workspace", ws_abs, "--by", who_decides(ws, by)]
+    argv += ["--why", why] if why else []
+    env = dict(os.environ, CHOPCHOP_HOME=ws_abs)
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, cwd=str(Path(ws).resolve().parent),
                               env=env, stdin=subprocess.DEVNULL)
@@ -513,8 +534,9 @@ def decide(ws, lid, action, why=None, script=None, timeout=60):
 
 
 def waiting(ws, rows, cfg=None, lands=None):
-    """Everything that waits for a person, across features: a gate, a comment for you, a stopped task, a lesson.
-    Each item says what to say or do. `lands` maps a feature number to its land_view (read here when missing)."""
+    """Everything that waits for a person, across features: a gate, a comment for you, a stopped task, PRs to merge,
+    a lesson. Each item says what to do (`do`) and what to say in Claude Code (`say`).
+    `lands` maps a feature number to its land_view (read here when missing)."""
     ws = Path(ws)
     out = []
     by_folder = {}
@@ -528,7 +550,7 @@ def waiting(ws, rows, cfg=None, lands=None):
         at = (r.get("line") or {}).get("at") or STAGE_STATION.get(r.get("stage"))
         who = r.get("waiting_on")
         stopped = ((r.get("auto") or {}).get("stopped") or []) if isinstance(r.get("auto"), dict) else []
-        if r.get("stage") == "done":
+        if r.get("stage") in ("done", "dropped"):
             continue
         land = (lands or {}).get(n)
         if land is None and r.get("path"):
@@ -541,37 +563,73 @@ def waiting(ws, rows, cfg=None, lands=None):
                             do="Read the facts and the suggested reply. Then tell chopchop: post it, or what to say instead.",
                             say=cmd))
         if stopped and who == "you":
-            out.append(dict(base, kind="task", who="you", at="build", text="%s stopped. %s" % (", ".join(stopped), r.get("waiting") or ""),
-                            link="tasks", do="Read why it stopped, then tell chopchop how to go on.", say=cmd))
+            why = stop_reasons(r, stopped)
+            sentence = r.get("waiting") or "%s stopped." % ", ".join(stopped)
+            out.append(dict(base, kind="task", who="you", at="build", text=sentence + (" Why: %s" % why if why else ""),
+                            link="tasks/" + stopped[0] if len(stopped) == 1 else "tasks",
+                            do="Read why it stopped, then tell chopchop how to go on: retry it, change the task, or skip it.",
+                            say=cmd))
         elif who in ("you", "lead", "ba") and at in GATE_OF and not to_you:
             nxt = r.get("next") or {}
+            gate = r.get("gate")
+            say = nxt.get("say") or cmd
+            if gate and who == "lead":
+                say = "%s, approved by <the lead's name>" % say
+            elif not gate and at == "triage":
+                say = cmd
             out.append(dict(base, kind="gate", who=who, at=at, text=r.get("waiting") or "",
                             link="doc/" + ({"triage": "brief", "design": "design", "spec": "spec"}[at]),
-                            do=gate_do(at, who, r.get("stage"), r.get("layout") == 2), say=nxt.get("say") or cmd))
+                            do=gate_do(at, who, r.get("stage"), r.get("layout") == 2, gate), say=say))
+        elif at == "land" and who == "you" and not to_you and (land or {}).get("state") == "ready":
+            prs = [p for p in (land or {}).get("prs") or [] if p.get("state") in ("open", "draft")]
+            order = ", then ".join(p.get("id") or "?" for p in prs)
+            out.append(dict(base, kind="merge", who="you", at="land", text=r.get("waiting") or "Ready to merge.",
+                            link="review", do=("Merge the PRs in this order: %s. A person merges, never chopchop. "
+                                               "chopchop sees the merge and finishes the feature." % order) if order else
+                            "Merge the PRs. A person merges, never chopchop.", say=cmd))
         elif who in ("you", "lead", "ba") and not to_you and not stopped:
-            out.append(dict(base, kind="turn", who=who, at=at, text=r.get("waiting") or "", link="",
-                            do="Open the feature to see the steps.", say=(r.get("next") or {}).get("say") or cmd))
+            land_turn = at == "land" and land is not None
+            out.append(dict(base, kind="turn", who=who, at=at, text=r.get("waiting") or "", link="review" if land_turn else "",
+                            do="Read what chopchop found on the Land tab, then tell it how to go on." if land_turn
+                            else "Open the feature to see the steps.", say=(r.get("next") or {}).get("say") or cmd))
     for x in open_proposals(ws, cfg):
         r = by_folder.get(x.get("feature")) or {}
         p = x["proposal"]
+        what = ("Remove the learned rule %s: %s" % (p.get("rule_id") or "", p.get("rule") or "")) if p.get("remove") \
+            else (p.get("rule") or p.get("text") or "")
         out.append({"kind": "lesson", "who": "you", "at": None, "number": r.get("number"), "folder": x.get("feature"),
-                    "title": r.get("title") or x.get("feature") or "No feature", "factory": True,
-                    "text": "A lesson waits for yes or no: %s" % short(p.get("rule") or p.get("text") or "", 160),
+                    "title": r.get("title") or x.get("feature") or "Learned rules", "factory": True,
+                    "text": "A lesson waits for yes or no: %s" % short(what, 160),
                     "id": x["id"], "link": "lessons", "do": "Say yes to keep it, or no with a reason, on the Lessons page.",
-                    "say": x["commands"]["take"]})
-    rank = {"gate": 0, "comment": 1, "task": 2, "turn": 3, "lesson": 4}
+                    "say": "/chopchop:factory %d" % r["number"] if r.get("number") else x["commands"]["take"]})
+    rank = {"gate": 0, "comment": 1, "task": 2, "merge": 3, "turn": 4, "lesson": 5}
     out.sort(key=lambda x: (rank.get(x["kind"], 9), x.get("number") or 0))
     return out
 
 
-def gate_do(at, who, stage=None, v2=True):
-    """What a person does at a gate, in one sentence."""
+def stop_reasons(row, stopped):
+    """Why each stopped task stopped, from work/auto.json, in one line."""
+    if not row.get("path"):
+        return ""
+    auto = read_json(layout.feature(row["path"]).auto) or {}
+    tasks = auto.get("tasks") if isinstance(auto.get("tasks"), dict) else {}
+    out = []
+    for tid in stopped:
+        t = tasks.get(tid) if isinstance(tasks.get(tid), dict) else {}
+        if t.get("why"):
+            out.append(("%s: %s" % (tid, t["why"])) if len(stopped) > 1 else str(t["why"]))
+    return short(" ".join(out), 240)
+
+
+def gate_do(at, who, stage=None, v2=True, gate=None):
+    """What a person does at a gate, in one sentence. `gate` is the open gate of stage.read() (None while
+    triage still has questions)."""
     doc = {"triage": "scope" if v2 else "brief", "design": "design", "spec": "spec"}[at]
     if who == "lead":
         return "Send the %s to your lead. Then tell chopchop who approved it, or paste the notes." % doc
     if who == "ba":
         return "Send the open questions to the BA. Paste the answers in Claude Code."
-    if stage in ("groom", "triage") and at == "triage":
+    if stage in ("groom", "triage") and at == "triage" and not gate:
         return "Answer the open questions. Each has answers to pick and an \"ask the BA\" choice."
     return "Read the %s. Say approve, or say what to change." % doc
 

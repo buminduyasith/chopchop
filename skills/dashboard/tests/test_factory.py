@@ -439,10 +439,14 @@ class Lessons(Base):
             self.assertTrue(done["ok"])
             self.assertIn("Lesson taken", done["said"])
             seen = json.loads(out.read_text())
-            self.assertEqual(seen["argv"], ["--take", fx.LESSON])
+            ws = str(self.ws.resolve())
+            self.assertEqual(seen["argv"][:4], ["--take", fx.LESSON, "--workspace", ws])
+            self.assertEqual(seen["argv"][4], "--by")
+            self.assertTrue(seen["argv"][5])
             self.assertEqual(Path(seen["home"]), self.ws.resolve())
-            factory.decide(self.ws, fx.LESSON, "drop", "Too  broad,\n the rule.", script=script)
-            self.assertEqual(json.loads(out.read_text())["argv"], ["--drop", fx.LESSON, "--why", "Too broad, the rule."])
+            factory.decide(self.ws, fx.LESSON, "drop", "Too  broad,\n the rule.", script=script, by="Asha")
+            self.assertEqual(json.loads(out.read_text())["argv"],
+                             ["--drop", fx.LESSON, "--workspace", ws, "--by", "Asha", "--why", "Too broad, the rule."])
 
     def test_without_the_script_it_gives_the_command(self):
         with mock.patch.object(factory, "lessons_script", return_value=None):

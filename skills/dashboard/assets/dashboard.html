@@ -1291,6 +1291,7 @@ function builtOnly(f) { return f.stage === "done" && f.list && f.list.step !== "
 function waitInfo(f) {
   if (f.error) return { cls: "stop", label: "Cannot be read" };
   if (builtOnly(f)) return { cls: f.list.step === "pr" ? "run" : "todo", label: f.list.text };
+  if (reallyDone(f) && lessonsWait(f)) return { cls: "wait", label: "Done. Lessons wait for you" };
   if (reallyDone(f)) return { cls: "done", label: "Done" };
   const w = f.waiting_on;
   if (!w) return { cls: "todo", label: "Nothing is waiting" };
@@ -1301,9 +1302,13 @@ function waitInfo(f) {
   const stopped = f.auto && f.auto.stopped && f.auto.stopped.length && f.stage === "build";
   return { cls: stopped ? "stop" : "wait", label: "Waiting on " + (f.waiting_who || WHO[w] || w) };
 }
+function lessonsWait(f) {   // a merged feature whose retro lessons wait for a yes or a no
+  return f.stage === "done" && f.waiting_on === "you" && !!(f.line && f.line.after === "lessons");
+}
+function runCmd(f) { return (f.factory ? "/chopchop:factory " : "/chopchop:run ") + f.number; }
 function whoRank(f) {
   if (f.error) return 7;
-  if (f.stage === "done") return 6;
+  if (f.stage === "done" && !lessonsWait(f)) return 6;
   const order = { you: 0, lead: 1, ba: 2, reviewers: 3, chopchop: 4 };
   return f.waiting_on in order ? order[f.waiting_on] : 5;
 }
@@ -1435,8 +1440,9 @@ function homeList() {
   if (!all.length && !(d.prs || []).length && !(S.lists || []).length) {
     const ws = d.workspace || {};
     box.append(el("div", { class: "empty" }, el("strong", null, "No features yet."),
-      ws.config ? el("span", null, "Start one in Claude Code: ", el("code", null, "/chopchop:run <Jira key or your idea>"))
-                : el("span", null, "This project has no chopchop.yaml yet. Set it up in Claude Code: ", el("code", null, "/chopchop:init")),
+      ws.config ? el("span", null, "Start one in Claude Code: ", el("code", null, "/chopchop:factory <Jira key or your idea>"))
+                : el("span", null, "This project has no chopchop.yaml yet. Start in Claude Code and chopchop sets it up first: ",
+                     el("code", null, "/chopchop:factory <Jira key or your idea>")),
       el("span", { class: "muted" }, "This page fills in by itself when the first feature is made.")));
     return box;
   }
@@ -1468,7 +1474,7 @@ function homeList() {
 }
 // ---- one waiting list across features: everything that needs a person, with what to say or do
 const WAIT_KIND = { gate: ["Approval", "t-wait"], comment: ["Review comment", "t-wait"], task: ["Stopped task", "t-stop"],
-                    turn: ["Your turn", "t-wait"], lesson: ["Lesson", "t-run"] };
+                    merge: ["Ready to merge", "t-done"], turn: ["Your turn", "t-wait"], lesson: ["Lesson", "t-run"] };
 function waitHref(x) {
   if (x.kind === "lesson" || !x.number) return "#/lessons";
   return fhash(x.number) + (x.link ? "/" + x.link : "");
@@ -1561,6 +1567,7 @@ function waitLine(f) {
   let head;
   if (f.error) head = "This feature cannot be read";
   else if (builtOnly(f)) head = f.list.text + ". Nothing is waiting.";
+  else if (lessonsWait(f)) head = "Done. Waiting on: you, for the lessons";
   else if (f.stage === "done") head = "Done. Nothing is waiting.";
   else if (!f.waiting_on) head = "Nothing is waiting";
   else head = "Waiting on: " + (f.waiting_who || WHO[f.waiting_on] || f.waiting_on);
@@ -1568,10 +1575,12 @@ function waitLine(f) {
   if (f.waiting) box.append(el("p", { class: "txt" }, f.waiting));
   if (f.error) box.append(el("p", { class: "nxt mono" }, f.error));
   const nx = f.next;
-  if (nx && f.stage !== "done") {
+  if (nx && (f.stage !== "done" || lessonsWait(f))) {
     if (nx.say) box.append(el("p", { class: "nxt" }, "To move on, say this in Claude Code: ", el("code", null, nx.say)));
+    else if (lessonsWait(f)) box.append(el("p", { class: "nxt" }, "Say yes or no on the ", el("a", { href: "#/lessons" }, "Lessons page"),
+                                         ", or in Claude Code: ", el("code", null, runCmd(f))));
     else box.append(el("p", { class: "nxt" }, f.waiting_on === "chopchop" ? "chopchop carries on when you run: " : "To move on, run this in Claude Code: ",
-                       el("code", null, "/chopchop:run " + f.number)));
+                       el("code", null, runCmd(f))));
   }
   return box;
 }
@@ -1687,7 +1696,10 @@ function statusSentence(f) {
                 : ((f.auto && f.auto.stopped) || []).map(function (id) { return { id: id }; });
   const land = f.land || null;
   switch (f.stage) {
-    case "done": return "Done. Every task is merged.";
+    case "done":
+      if (lessonsWait(f)) return "Done. The pull requests are merged. The lessons from this feature wait for your yes or no.";
+      return f.factory && land ? "Done. The pull requests are merged." : "Done. Every task is merged.";
+    case "dropped": return f.waiting || "Dropped. The branches and PRs are kept.";
     // the factory stations (v2)
     case "intake": return "chopchop is copying the requirement in.";
     case "triage":
@@ -1798,7 +1810,7 @@ function actionSteps(f) {
     out.title = sc.open_questions ? "Answer the open questions" : "Read the scope and say yes";
     out.lead = sc.open_questions ? plural(sc.open_questions, "question") + " wait for you. Each has answers to pick and an \"ask the BA\" choice."
                                  : "This is what we will build, in plain words. Nothing is designed until you agree.";
-    out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/brief", "Open the scope"]]);
+    out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/brief", sc.open_questions ? "Open the verdicts and questions" : "Open the scope"]]);
     out.steps.push([sc.open_questions ? "Answer them" : "Say yes, or what to change", "chopchop carries on from there.", sc.open_questions ? run2 + n : run2 + "approve"]);
     return out;
   }
@@ -1808,34 +1820,51 @@ function actionSteps(f) {
     out.title = "Decide on the review comments";
     out.lead = plural(cc.undecided || 0, "comment") + " need your call. Each one is explained in plain words, with a fix and a reply ready.";
     out.steps.push(["Read the comments", "They are grouped by cause, most urgent first.", null, [fhash(n) + "/review", "Open the review"]]);
-    out.steps.push(["Say fix, reply or skip", "chopchop fixes what you pick and drafts the replies. It posts only after your yes.", "/chopchop:comments " + n]);
+    out.steps.push(["Say fix, reply or skip", "chopchop fixes what you pick and drafts the replies. It posts only after your yes.", run2 + n]);
   } else if (f.stage === "build" && who === "you") {
     const t = stopped[0];
     out.title = (stopped.length > 1 ? "Decide how " + stopped.map(function (x) { return x.id; }).join(" and ") + " go on" : "Decide how " + (t ? t.id : "the build") + " goes on");
     out.lead = t && t.auto && t.auto.why ? t.auto.why : "A task cannot be built as written. A person decides.";
     out.steps.push(["Read why it stopped", "The task shows what was tried and the options.", null, t ? [fhash(n) + "/tasks/" + encodeURIComponent(t.id), "Open " + t.id] : null]);
-    out.steps.push(["Tell chopchop your choice", "It retries the task and carries on with the rest.", "/chopchop:run " + n]);
+    out.steps.push(["Tell chopchop your choice", "It retries the task and carries on with the rest.", run2 + n]);
   } else if ((f.stage === "brief" || f.stage === "spec") && who === "you") {
     const doc = f.stage === "brief" ? "brief" : "spec";
     out.title = "Read the " + doc + " and say yes";
     out.lead = f.stage === "brief" ? "This is what we will build, in plain words. Nothing is designed until you agree."
                                    : "This is the full plan the agents build from. Nothing is built until you agree.";
     out.steps.push(["Read the " + doc, f.stage === "spec" ? "Files shows every file it adds, changes or deletes." : "It takes about five minutes.", null, [fhash(n) + "/doc/" + doc, "Open the " + doc]]);
-    out.steps.push(["Say yes, or what to change", "Say approve to go on, or tell chopchop what is wrong.", "/chopchop:run approve"]);
+    out.steps.push(["Say yes, or what to change", "Say approve to go on, or tell chopchop what is wrong.", run2 + "approve"]);
   } else if (f.stage === "design" && who === "lead") {
     out.title = "Get your lead's yes on the design";
     out.lead = "The design is ready for review. The lead decides, not chopchop.";
     out.steps.push(["Send the design to your lead", "It is about a ten minute read. chopchop wrote a short review message for it.", null, [fhash(n) + "/doc/design", "Open the design"]]);
-    out.steps.push(["Tell chopchop the answer", "Say who approved, or paste the lead's notes.", "/chopchop:run The lead approved the design"]);
-  } else if (f.stage === "groom" && who === "ba") {
+    out.steps.push(["Tell chopchop the answer", "Say who approved, or paste the lead's notes.", run2 + "approve, approved by <the lead's name>"]);
+  } else if (f.stage === "land" && who === "you" && f.land && f.land.state === "ready") {
+    const prs = (f.land.prs || []).filter(function (p) { return p.state === "open" || p.state === "draft"; });
+    out.title = prs.length > 1 ? "Merge the pull requests" : "Merge the pull request";
+    out.lead = "Every check passes, the review allows it and nothing is open. A person merges, never chopchop.";
+    out.steps.push(["Merge them in this order", prs.map(function (p) { return p.id; }).join(", then ") || "See the Land tab.", null, [fhash(n) + "/review", "Open Land"]]);
+    out.steps.push(["Let chopchop finish", "It sees the merge, removes the worktrees and collects the lessons.", run2 + n]);
+  } else if (f.stage === "land" && who === "you") {
+    out.title = "chopchop needs your call on a pull request";
+    out.lead = (f.land && f.land.text) || f.waiting || "Something on a pull request needs a person.";
+    out.steps.push(["Read what chopchop found", "The Land tab shows each PR, each check and what was tried.", null, [fhash(n) + "/review", "Open Land"]]);
+    out.steps.push(["Tell chopchop how to go on", "It carries on from there.", run2 + n]);
+  } else if (lessonsWait(f)) {
+    out.title = "Say yes or no to the lessons";
+    out.lead = "The retro turned what happened on this feature into small lessons. Each one waits for you. Nothing is written without a yes.";
+    out.steps.push(["Read each lesson", "Each says where it lands and where it came from.", null, ["#/lessons", "Open Lessons"]]);
+    out.steps.push(["Or decide in Claude Code", "Say yes or no to each one there.", run2 + n]);
+  } else if ((f.stage === "groom" || f.stage === "triage") && who === "ba") {
     out.title = "Get answers from the BA";
     out.lead = "Some questions only the business can answer. They are written and ready to send.";
-    out.steps.push(["Send the questions", "Copy them from the grooming notes into chat or mail.", null, [fhash(n) + "/doc/grooming", "Open the questions"]]);
-    out.steps.push(["Bring the answers back", "Paste them in Claude Code and chopchop goes on.", "/chopchop:run " + n]);
+    out.steps.push(["Send the questions", "Copy them from the " + (f.layout === 2 ? "triage" : "grooming") + " notes into chat or mail.", null,
+                    [fhash(n) + "/doc/" + (f.layout === 2 ? "triage_notes" : "grooming"), "Open the questions"]]);
+    out.steps.push(["Bring the answers back", "Paste them in Claude Code and chopchop goes on.", run2 + n]);
   } else if (f.stage === "groom" && who === "you") {
     out.title = "Answer a few questions";
     out.lead = "chopchop read the stories and the code. A few things only you can say.";
-    out.steps.push(["Start the questions", "Up to four at a time, each with answers to pick, and an \"ask the BA\" choice.", "/chopchop:run " + n]);
+    out.steps.push(["Start the questions", "Up to four at a time, each with answers to pick, and an \"ask the BA\" choice.", run2 + n]);
   } else {
     return null;
   }
@@ -2913,7 +2942,8 @@ function review(root, c, scope, f) {
   if (!c || (!c.prs.length && !c.threads.length)) {
     if (f && (f.links || []).length + pendingPrs(f).length) return;
     root.append(el("div", { class: "empty" }, el("strong", null, "No review data yet."),
-                   el("span", null, "When the PRs are open, read their comments in Claude Code: ", el("code", null, "/chopchop:comments" + (f ? " " + f.number : "")))));
+                   el("span", null, "When the PRs are open, chopchop reads their comments. In Claude Code: ",
+                      el("code", null, f ? runCmd(f) : "explain the review comments of this PR"))));
     return;
   }
   const flt = S.reviewFilter[scope] || (S.reviewFilter[scope] = { verdict: "", priority: "", pr: "", state: "", mine: false });
@@ -2983,7 +3013,8 @@ function review(root, c, scope, f) {
     shownAny = true;
     const box = el("section", { class: "group" }, el("header", null, el("div", { class: "tags" }, tag("Not explained yet", "t-run")),
       el("h3", null, plural(fresh.length, "new comment")),
-      el("p", { class: "plain muted" }, "chopchop has not read " + (fresh.length === 1 ? "this one" : "these") + " yet. Run /chopchop:comments to have " +
+      el("p", { class: "plain muted" }, "chopchop has not read " + (fresh.length === 1 ? "this one" : "these") + " yet. " +
+                                         (f ? "Run " + runCmd(f) : "Ask Claude Code to explain the review comments") + " to have " +
                                          (fresh.length === 1 ? "it" : "them") + " explained.")));
     for (const t of fresh) box.append(commentCard(t, null, scope));
     root.append(box);
@@ -3144,7 +3175,8 @@ async function decideLesson(id, action) {
 }
 const LESSON_SIGNAL = { review_fix: "A review comment was fixed", decline_accepted: "A decline the reviewer accepted",
                         ci_after_local: "A check failed in CI after it passed here", repeat_finding: "The same finding in three or more tasks",
-                        gate_change: "A change asked for at a gate", answered_question: "A triage question you answered" };
+                        gate_change: "A change asked for at a gate", answered_question: "A triage question you answered",
+                        stale_rule: "A learned rule that no longer earns its place" };
 const LANDS_IN = { "rules/learned.yaml": "a learned review rule", "notes/learned.md": "chopchop's learned notes", config: "a change to chopchop.yaml (shown, never written)",
                    team_docs: "your team's documents (chopchop says so, never edits them)" };
 function lessonCard(x, script) {
@@ -3153,7 +3185,7 @@ function lessonCard(x, script) {
   const li = el("li", null,
     el("div", { class: "rowhead" }, el("span", { class: "id" }, x.id), tag(LESSON_SIGNAL[x.signal] || x.signal || "", "t-run"),
        el("span", { class: "r" }, x.feature || "")),
-    el("p", null, el("strong", null, p.rule || p.text || "(no words)")),
+    el("p", null, p.remove ? "Remove the learned rule " + (p.rule_id || "") + ": " : null, el("strong", null, p.rule || p.text || "(no words)")),
     el("p", { class: "meta" }, "Lands in " + where + (p.repo ? " · repo " + p.repo : "") + (p["for"] ? " · files " + p["for"] : "")));
   if (s.text || s.ref) li.append(el("p", { class: "say" }, "From " + (s.kind || "a source") + (s.ref ? " " + s.ref : "") + (s.text ? ": " + s.text : ""), " ", s.url ? ext(s.url, "Open") : null));
   const msg = S.lessonMsg[x.id];

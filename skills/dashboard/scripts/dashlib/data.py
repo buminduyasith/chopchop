@@ -279,7 +279,7 @@ def feature_row(f, cfg=None):
     """stage.read() for one feature, plus key, updated and the factory line (six stations).
     A feature made by a list gets the list's own step."""
     try:
-        row = stage.read(f)
+        row = stage.read(f, cfg)
         row["key"] = text_or_none(f.epic)
     except Exception as e:  # noqa: BLE001  one broken feature must not hide the others
         row = broken_row(f.number, f.name, "%s: %s" % (type(e).__name__, e))
@@ -334,7 +334,7 @@ def decide_lesson(ws, lid, body):
     if not isinstance(body, dict):
         raise ApiError("Send {\"action\": \"take\"} or {\"action\": \"drop\", \"why\": \"...\"}.")
     try:
-        return factory.decide(ws, lid, str(body.get("action") or ""), body.get("why"))
+        return factory.decide(ws, lid, str(body.get("action") or ""), body.get("why"), by=body.get("by"))
     except factory.LessonError as e:
         err = ApiError(str(e))
         err.status = e.status
