@@ -337,9 +337,11 @@ def cmd_changed(args, c):
              ["Changes:  none. The stories are the same as when triage checked them.",
               "Next:     %s" % next_step(c)])
         return 0
+    closed = t.gate_closed(c.fl)
     recheck = t.apply_changes(c.state, diff, hashes)
     c.save()
-    reopened = t.mark_changed(c.fl)
+    t.mark_changed(c.fl)
+    reopened = closed and not t.gate_closed(c.fl)
     parts = ["%s %s" % (k, ", ".join(v)) for k, v in diff.items() if v]
     events.log(c.feature, "intake", "The stories changed in the tracker: %s" % "; ".join(parts))
     if reopened:
@@ -449,9 +451,11 @@ def cmd_feedback(args, c):
     nid = "N%d" % (max([t._num(f.get("id")) for f in c.state["feedback"]] or [0]) + 1)
     item = {"id": nid, "text": text, "by": args.by or None, "on": t.now(), "state": "open",
             "hash_at": t.body_hash(t.drop_guides(t.fill_scope(body, c.state))), "done": None}
+    closed = t.gate_closed(c.fl)
     c.state["feedback"].append(item)
     c.save()
-    reopened = t.mark_changed(c.fl)
+    t.mark_changed(c.fl)
+    reopened = closed and not t.gate_closed(c.fl)
     events.log(c.feature, "scope", "Notes on the scope (%s): %s" % (nid, text[:160]), by=args.by or None)
     emit(args, {"feedback": item, "scope_reopened": reopened, "next": next_step(c)},
          ["Notes:    %s saved" % nid,

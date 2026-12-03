@@ -260,8 +260,7 @@ def merge_reports(reports, state):
                 continue
             s = dict(s)
             sid = str(s.get("id") or "").strip()
-            verdict = str(s.get("verdict") or "").lower()
-            if sid not in existing and (verdict == "gap" or not sid or re.match(r"^(NEW|GAP)\b", sid, re.I)):
+            if sid not in existing and (not sid or re.match(r"^(NEW|GAP)\b", sid, re.I)):
                 key = qkey(s.get("plain"))
                 if key and key in gap_keys:  # the same gap from another repo, or found again
                     new = gap_keys[key]
@@ -935,13 +934,19 @@ def touch_scope(fl, state):
     fl.scope.write_text(render_front_matter(meta2) + new, encoding="utf-8")
 
 
-def mark_changed(fl):
-    """The gate opens again: an approved scope is marked changed_since_approval."""
+def gate_closed(fl):
+    """True when scope.md is approved and not changed since."""
     if not fl.scope.is_file():
         return False
-    meta, body = parse_front_matter(fl.scope.read_text(encoding="utf-8"))
-    if str(meta.get("status") or "") != "approved" or meta.get("changed_since_approval"):
+    meta = parse_front_matter(fl.scope.read_text(encoding="utf-8"))[0]
+    return str(meta.get("status") or "") == "approved" and not meta.get("changed_since_approval")
+
+
+def mark_changed(fl):
+    """The gate opens again: an approved scope is marked changed_since_approval."""
+    if not gate_closed(fl):
         return False
+    meta, body = parse_front_matter(fl.scope.read_text(encoding="utf-8"))
     meta["changed_since_approval"] = True
     fl.scope.write_text(render_front_matter(meta) + body, encoding="utf-8")
     return True
