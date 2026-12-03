@@ -499,6 +499,8 @@ def cmd_rules(args, ws):
             pass
     if out.returncode != 0:
         raise UsageError("Could not write the rules: %s" % (out.stderr.strip() or out.stdout.strip()))
+    if feature.layout.is_v2:  # agreed rules need no checker: they are stories that fit
+        triage_cli.agree_rules(feature, stories, args.source or "the agreed rules")
     events.log(feature, "groom", "%d rule(s) written as stories: %s" % (len(stories), ", ".join(s["id"] for s in stories)))
     emit(args, {"feature": feature.name, "rules": [s["id"] for s in stories], "file": str(paths.requirement)},
          ["Rules:    %s written to %s" % (", ".join(s["id"] for s in stories), paths.requirement),
@@ -1026,6 +1028,7 @@ def build_parser():
     p.add_argument("--mode", metavar="MODE", help="locked or open")
     p.add_argument("--findings", metavar="FILE", help="the merged research, as JSON")
     p.add_argument("--rules", metavar="FILE", help="for an idea: the agreed rules, written as stories R1, R2...")
+    p.add_argument("--source", help="with --rules: where the rules were agreed, like 'feature list 001'")
     p.add_argument("--questions", nargs="?", const="all", metavar="WHO", help="dev, ba or all")
     p.add_argument("--answer", metavar="ID", help="a question id, with --text")
     p.add_argument("--text", help="the answer, or the question with --add-question")

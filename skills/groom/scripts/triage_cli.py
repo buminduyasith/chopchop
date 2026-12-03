@@ -498,6 +498,24 @@ def start_idea(feature, text, title):
     events.log(feature, "intake", "Started from an idea: %s" % title)
 
 
+def agree_rules(feature, rows, source):
+    """Rules a person already agreed (a feature list, approved): each one is a story that fits, so triage
+    is done for them. Nothing is guessed: the verdict says where the agreement came from."""
+    c_state = t.load(feature.layout, "open")
+    known = {s["id"]: s for s in c_state["stories"]}
+    for r in rows:
+        known[r["id"]] = {"id": r["id"], "verdict": "fits", "plain": "Agreed in %s: %s" % (source, r["title"]),
+                          "repos": [], "touches": [], "evidence": [source], "reason": None, "added": False}
+    c_state["stories"] = list(known.values())
+    c_state["researched"] = c_state.get("researched") or t.now()
+    if c_state.get("size") is None:
+        c_state["size"], c_state["size_why"] = "small", "One item of %s." % source
+    if c_state.get("has_states") is None:
+        c_state["has_states"], c_state["has_states_why"] = False, "Not checked: agreed in %s." % source
+    t.save(feature.layout, feature, c_state)
+    events.log(feature, "scope", "%d rule(s) agreed in %s" % (len(rows), source))
+
+
 def idea_of(feature):
     return t.load(feature.layout, "open").get("idea") or {}
 
