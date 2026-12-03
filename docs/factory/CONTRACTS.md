@@ -26,8 +26,13 @@
   scope file in both layouts) and adds `scope`, `triage`, `proof`, `proof_data`, `land`,
   `land_json`, `dropped`.
 - **The factory script** (`skills/factory/scripts/chopchop_factory.py`, `run` is a second name)
-  adds `--approve REF scope|brief|design|spec`, `--reviewed REF GATE --by AGENT` and
-  `--drop REF --why`. `--approve REF scope` calls `chopchop_groom.py N --approve NAME`, as
+  adds `--approve REF scope|brief|design|spec`, `--reviewed REF GATE --by AGENT`,
+  `--drop REF --why` and `--feedback REF GATE --note ... [--by]`. Feedback at a gate, and a
+  design approved with conditions or changes, write one `gate_change` lesson candidate per note
+  (section 5.5) unless `cfg.lessons()` is `off`.
+- **Small work:** `stage.triage_size(feature)` gives the triage size (v2 `triage.json`, else the
+  scope's front matter). design and spec `--prepare` print `Size: small` and a `short_form`
+  (design under about 80 lines, spec under about 200 lines); design `--scaffold` takes that size. `--approve REF scope` calls `chopchop_groom.py N --approve NAME`, as
   `brief` did: stream C makes that write the v2 `scope.md` (`fl.scope`).
 - **Helper skills are hidden.** Every new skill other than factory, run, list and update must
   have `user-invocable: false` in its frontmatter; `skills/init/tests/test_init.py` checks it.
