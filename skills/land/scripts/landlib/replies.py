@@ -19,7 +19,7 @@ OPENERS = re.compile(r"^(Fixed in|Not changing this)", re.I)
 BANNED = [r"\bthanks?\b", r"\bthank you\b", r"\bgreat\b", r"\bgood catch\b", r"\bnice catch\b", r"\bgood point\b",
           r"\bfair point\b", r"\bwell spotted\b", r"\bawesome\b", r"\bexcellent\b", r"\bnice\b", r"\bsorry\b",
           r"\bapolog", r"\bdone!", r"!"]
-LONG_DASHES = ("—", "–")
+LONG_DASHES = ("\u2014", "\u2013")
 PROOF = re.compile(r"\{commit\}|\b[0-9a-f]{7,40}\b|[\w./-]+\.\w+:\d+|`[^`]+`|\btest[_ ]\w+|\b\w+_test\b|"
                    r"\bspec(\.md)?\b|\b(?:R|B)\d+\b|\b\w+:R\d+\b|\bline \d+\b", re.I)
 RISK_WORDS = {

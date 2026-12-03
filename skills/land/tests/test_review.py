@@ -44,7 +44,7 @@ class ReplyCheckerTest(unittest.TestCase):
         bad("answer", "Not changing this. See src/refund.py:2.", "answer starts")
         bad("answer", "Thanks for asking, it is at src/refund.py:2.", "Leave out")
         bad("answer", "Sorry, it is at src/refund.py:2.", "Leave out")
-        bad("answer", "It is at src/refund.py:2 — the second line.", "long dash")
+        bad("answer", "It is at src/refund.py:2 \u2014 the second line.", "long dash")
         bad("answer", "One at src/a.py:1. Two. Three. Four.", "three sentences")
         bad("none", "Thanks.", "no reply")
         bad("decline", "", "empty")
