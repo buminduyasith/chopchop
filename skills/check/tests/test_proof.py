@@ -338,6 +338,21 @@ class Worktree(Base):
         self.assertEqual(self.data()["tests"]["new"], 2)
 
 
+class DesignCheckV2(Base):
+    def test_design_check_of_a_v2_feature_goes_to_work(self):
+        (self.feature / "design.md").write_text("# Design\n\n## 1. Rules\n\nA reason is needed.\n")
+        out = json.loads(self.cli("1", "--prepare", "--json"))
+        self.assertEqual([Path(d["file"]).name for d in out["design"]], ["design.md", "spec.md"])
+        self.assertTrue(out["report"].endswith("001-PAY-2-refund-reason/work/check.md"))
+        path = self.root / "findings.json"
+        path.write_text(json.dumps({"requirements": [{"id": "R1", "text": "A reason", "source": "requirement.md:1"}],
+                                    "coverage": [{"req": "R1", "status": "covered", "design": "design.md 1"}],
+                                    "findings": []}))
+        self.cli("--write", str(path), "1")
+        self.assertTrue((self.feature / "work" / "check.md").is_file())
+        self.assertFalse((self.feature / "proof.md").exists())
+
+
 class V1(unittest.TestCase):
     def test_v1_proof_keeps_check_md(self):
         with tempfile.TemporaryDirectory() as tmp:
