@@ -41,7 +41,8 @@ sys.path.insert(0, str(CODE_SCRIPTS))
 import chopchop_code  # noqa: E402  (puts the tasks scripts on the path)
 import chopchop_tasks  # noqa: E402
 from codelib import profile  # noqa: E402
-from chopchoplib import designdoc, events, features, gitops, plain, review, stage  # noqa: E402
+from chopchoplib import designdoc, events, features, gitops, plain, review, stage, worktrees  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -232,16 +233,25 @@ def order(all_tasks):
 
 
 def make_plan(ws, cfg, feature, args):
+    """What a run would do. Two git models (chopchoplib.worktrees.model):
+
+    worktree (new features): tasks are committed on the feature branch, in the feature's worktree
+    of each repo. The user's checkout is never touched. One PR per repo into land.pr_into.
+    build (older features): a build branch per repo, cut from the feature branch, checked out in the
+    user's checkout. One PR per repo into the feature branch."""
     all_tasks = tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)
     if not all_tasks:
         raise UsageError("%s has no tasks yet. Cut them with /chopchop:tasks first." % feature.name)
+    conf = configlib.load(ws)
     by_id = {t.id: t for t in all_tasks}
     plan_meta, _ = chopchop_tasks.read_plan(feature, cfg)
     fb = plan_meta.get("feature_branch")
-    patterns = cfg.get("branches") if isinstance(cfg.get("branches"), dict) else None
-    build = tasklib.build_branch_name(feature, patterns)
+    patterns = conf.branches()
+    repo_paths = {n: r.path for n, r in conf.repos().items()}
+    model = worktrees.model(feature, repo_paths=repo_paths, build_branch=tasklib.build_branch_name(feature, patterns))
+    in_tree = model == worktrees.WORKTREE
+    build = fb if in_tree else tasklib.build_branch_name(feature, patterns)
     only = ids(args.only)
-    repo_paths, _ = chopchop_tasks.repos_of(cfg, ws)
     who = {}
     queue, left_out, warnings, blockers = [], [], [], []
     for t in order(all_tasks):
@@ -249,8 +259,7 @@ def make_plan(ws, cfg, feature, args):
         if (only and t.id not in only) or (args.repo and name != args.repo):
             continue
         if name not in who:
-            path = chopchop_tasks.repo_dir(ws, repo_paths[name]) if name in repo_paths else None
-            who[name] = chopchop_code.me(path)
+            who[name] = chopchop_code.me(repo_paths.get(name))
         why = None
         if t.get("owner") and t.get("owner") != who[name]:
             why = "owned by %s" % t.get("owner")
@@ -272,10 +281,11 @@ def make_plan(ws, cfg, feature, args):
         blockers.append("No task can run: every open task is left out, done or in review.")
     if not fb:
         blockers.append("The feature branch is not created yet. Run /chopchop:tasks --branch, then --create.")
-    base = plan_meta.get("base_branch") or cfg.get("base_branch")
-    problem = gitops.safe_name(build, base or "")
-    if problem:
-        blockers.append("Build branch: %s Set branches.build in chopchop.yaml." % problem)
+    base = plan_meta.get("base_branch") or conf.base_branch()
+    if not in_tree:
+        problem = gitops.safe_name(build, base or "")
+        if problem:
+            blockers.append("Build branch: %s Set branches.build in chopchop.yaml." % problem)
 
     repos = {}
     for tid in queue:
@@ -287,21 +297,32 @@ def make_plan(ws, cfg, feature, args):
         except UsageError as e:
             blockers.append(str(e))
             continue
-        info = {"path": str(path), "build_branch": build, "feature_branch": fb, "online": False, "exists": False}
+        path = repo_paths.get(name, path)
+        where = worktrees.path(ws, feature, name) if in_tree else path
+        info = {"path": str(where), "build_branch": build, "feature_branch": fb, "online": False, "exists": False}
+        if in_tree:
+            info.update(worktree=True, repo_path=str(path))
         repos[name] = info
         if not gitops.is_repo(path):
             blockers.append("%s is not a git repo (%s). Fix its path in chopchop.yaml." % (name, path))
             continue
         info["online"] = gitops.has_remote(path)
-        info["exists"] = gitops.local_branch_exists(path, build) or (info["online"] and gitops.remote_branch_exists(path, build))
-        dirty = own_pending(path, ws)
-        if dirty:
-            blockers.append("%s has uncommitted or new files: %s. Commit, stash or remove them first."
-                            % (name, ", ".join(x["path"] for x in dirty[:5])))
+        if in_tree:
+            info["exists"] = worktrees.find(ws, feature, name, path) is not None
+            dirty = own_pending(where, ws) if info["exists"] and gitops.is_repo(where) else []
+            if dirty:
+                blockers.append("The %s worktree (%s) has uncommitted or new files: %s. A person must look first."
+                                % (name, where, ", ".join(x["path"] for x in dirty[:5])))
+        else:
+            info["exists"] = gitops.local_branch_exists(path, build) or (info["online"] and gitops.remote_branch_exists(path, build))
+            dirty = own_pending(path, ws)
+            if dirty:
+                blockers.append("%s has uncommitted or new files: %s. Commit, stash or remove them first."
+                                % (name, ", ".join(x["path"] for x in dirty[:5])))
         if fb and not (gitops.local_branch_exists(path, fb) or (info["online"] and gitops.remote_branch_exists(path, fb))):
             blockers.append("The feature branch %s is not in %s. Run /chopchop:tasks --branch --create." % (fb, name))
         if not info["online"]:
-            warnings.append("%s has no origin remote, so its build branch will not be pushed." % name)
+            warnings.append("%s has no origin remote, so its %s branch will not be pushed." % (name, "feature" if in_tree else "build"))
         meta, _ = profile.load(ws, name)
         if meta is None or not meta.get("test"):
             blockers.append("chopchop does not know how to test %s. Run /chopchop:code --profile %s first." % (name, name))
@@ -311,12 +332,16 @@ def make_plan(ws, cfg, feature, args):
         if missing:
             blockers.append("Style file %s (repos.%s.style) is not there. Fix the path." % (", ".join(missing), name))
     s = settings(cfg)
+    land = conf.land()
+    if in_tree and s["pr"] != "push":
+        s["pr"] = land["open_as"]
     pause = (None if args.no_pause else "step" if args.step else
              "wave" if (args.wave or s["pause"] == "wave") else None)
     return {"feature": feature.name, "queue": queue, "left_out": left_out, "repos": repos, "titles":
             {tid: by_id[tid].get("title") for tid in queue}, "task_repo": {tid: by_id[tid].get("repo") for tid in queue},
             "waves": {tid: by_id[tid].get("wave") for tid in queue},
             "feature_branch": fb, "base_branch": base, "build_branch": build, "settings": s, "pause": pause,
+            "git_model": model, "pr_into": (land["pr_into"] or base) if in_tree else fb,
             "blockers": blockers, "warnings": warnings}
 
 
@@ -325,15 +350,25 @@ def plan_lines(ws, plan):
     lines = ["Feature:  %s" % plan["feature"],
              "Order:    %s" % (" -> ".join("%s (%s)" % (t, plan["task_repo"][t]) for t in plan["queue"]) or "nothing")]
     lines += ["Left out: %s %s" % (x["task"], x["why"]) for x in plan["left_out"]]
+    in_tree = plan.get("git_model") == worktrees.WORKTREE  # stream B: the worktree model has its own lines
     for name, r in plan["repos"].items():
+        if in_tree:
+            lines.append("Repo:     %s · %s on %s in %s · %s" % (
+                name, "worktree there" if r["exists"] else "new worktree", r["build_branch"], r["path"],
+                "pushed at the end" if r["online"] else "not pushed (no remote)"))
+            continue
         lines.append("Repo:     %s · %s %s from %s · %s" % (
             name, "resume" if r["exists"] else "new", r["build_branch"], r["feature_branch"],
             "pushed at the end" if r["online"] else "not pushed (no remote)"))
     pr = {"draft": "one draft PR per repo", "ready": "one PR per repo", "push": "you open one PR per repo"}[s["pr"]]
     lines.append("Review:   up to %d rounds per task%s" % (s["rounds"], ", reviewer model %s" % s["reviewer_model"]
                                                             if s["reviewer_model"] else ""))
-    lines.append("PRs:      %s, into %s. Never into %s." % (pr, plan["feature_branch"] or "the feature branch",
-                                                         plan["base_branch"] or "the base branch"))
+    if in_tree:
+        lines.append("PRs:      %s, from %s into %s. Your own checkouts are not touched." % (
+            pr, plan["feature_branch"] or "the feature branch", plan.get("pr_into") or "the base branch"))
+    else:
+        lines.append("PRs:      %s, into %s. Never into %s." % (pr, plan["feature_branch"] or "the feature branch",
+                                                             plan["base_branch"] or "the base branch"))
     if plan.get("pause"):
         lines.append("Pause:    after each %s, the run waits for a go" % ("task" if plan["pause"] == "step" else "wave"))
     lines += ["Blocked:  %s" % b for b in plan["blockers"]]
@@ -383,6 +418,22 @@ def open_build_branch(path, build, fb, online):
     return action
 
 
+def open_worktree(ws, feature, name, r, base):
+    """Make or resume the feature's worktree of one repo, and bring in what others pushed to the
+    feature branch. The user's checkout is never touched."""
+    res = worktrees.make(ws, feature, name, Path(r["repo_path"]), r["build_branch"], base)
+    if res["status"] == "failed":
+        raise UsageError("Worktree for %s: %s" % (name, res["message"]))
+    action = "made" if res["status"] == "created" else "resumed"
+    try:
+        synced = worktrees.sync(Path(r["path"]), r["build_branch"])
+    except gitops.GitError as e:
+        raise UsageError(str(e))
+    if synced.startswith("merged"):
+        action += ", %s" % synced
+    return action
+
+
 def cmd_start(args, ws):
     cfg = load_config(ws)
     feature = features.resolve(ws, args.start or args.feature or "")
@@ -397,7 +448,12 @@ def cmd_start(args, ws):
         emit(args, plan, plan_lines(ws, plan) + ["Next:     fix what is blocked, then --start again"])
         return 1
     lines = []
+    in_tree = plan["git_model"] == worktrees.WORKTREE
     for name, r in plan["repos"].items():
+        if in_tree:
+            action = open_worktree(ws, feature, name, r, plan["base_branch"])
+            lines.append("Worktree: %s %s in %s (%s)" % (action, r["build_branch"], name, r["path"]))
+            continue
         r["was_on"] = chopchop_code.current_branch(Path(r["path"]))
         action = open_build_branch(Path(r["path"]), r["build_branch"], r["feature_branch"], r["online"])
         lines.append("Branch:   %s %s in %s" % (action, r["build_branch"], name))
@@ -405,11 +461,13 @@ def cmd_start(args, ws):
     run.state = {
         "version": 1, "feature": feature.name, "started": now(), "by": chopchop_code.me(None), "finished": None,
         "feature_branch": plan["feature_branch"], "base_branch": plan["base_branch"],
+        "git_model": plan["git_model"], "pr_into": plan["pr_into"],
         "options": {"rounds": s["rounds"], "pr": s["pr"], "reviewer_model": s["reviewer_model"],
                     "step": plan["pause"] == "step", "wave": plan["pause"] == "wave",
                     "max": args.max, "only": ids(args.only), "repo": args.repo},
-        "repos": {n: {"path": r["path"], "build_branch": r["build_branch"], "online": r["online"],
-                      "paused": None, "pushed": None, "pr": None, "was_on": r.get("was_on")}
+        "repos": {n: dict({"path": r["path"], "build_branch": r["build_branch"], "online": r["online"],
+                           "paused": None, "pushed": None, "pr": None, "was_on": r.get("was_on")},
+                          **({"worktree": True, "repo_path": r["repo_path"]} if in_tree else {}))
                   for n, r in plan["repos"].items()},
         "queue": plan["queue"], "current": None,
         "tasks": {tid: {"title": plan["titles"][tid], "repo": plan["task_repo"][tid], "wave": plan["waves"][tid],
