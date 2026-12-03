@@ -1846,7 +1846,8 @@ function viewFeature(root, r) {
   else if (r.tab === "doc") docTab(body, f, r);
   else if (r.tab === "compare") compare(body, f);
   else if (r.tab === "tasks") tasksTab(body, f, r);
-  else if (r.tab === "review") review(body, f.comments, "f" + f.number, f);
+  else if (r.tab === "review") landTab(body, f);
+  else if (r.tab === "proof") proofTab(body, f);
   else if (r.tab === "changes") changesTab(body, f, r);
   else if (r.tab === "activity") body.append(feed(f.events || [], "Nothing is logged yet. Every chopchop step adds a line here."));
   root.append(body);
@@ -2138,6 +2139,97 @@ function scopeView(f) {
   if (qs.length) qcard.append(ql);
   box.append(qcard);
   return box;
+}
+const LAND_VERDICT = { fix: ["Fix", "t-done"], part: ["Fix in part", "t-run"], decline: ["Not changing", ""], answer: ["Answer", "t-run"],
+                       to_you: ["Your call", "t-wait"], none: ["No reply", ""] };
+const LAND_STATE = { "new": "New", checking: "Collecting the facts", fixing: "Being fixed", reply_ready: "Reply ready",
+                     to_you: "Waiting for you", replied: "Replied", done: "Done" };
+const CHECK_STATE = { pass: ["Pass", "t-done"], fail: ["Fail", "t-stop"], running: ["Running", "t-run"], flaky: ["Flaky", "t-wait"] };
+const LAND_PR = { draft: ["Draft", ""], open: ["Open", "t-run"], merged: ["Merged", "t-done"], closed: ["Closed", ""] };
+const LAND_WHO = { chopchop: "chopchop is on it", reviewers: "With the reviewers", you: "Your turn" };
+function landComment(c, n, factory) {
+  const v = LAND_VERDICT[c.verdict] || [c.verdict || "Not checked yet", ""];
+  const where = (c.file ? c.file + (c.line ? ":" + c.line : "") : "") || c.pr || "";
+  const li = el("li", { class: c.to_you ? "to-you" : null },
+    el("div", { class: "rowhead" }, el("span", { class: "id" }, (c.author || "someone") + (c.bot ? " (bot)" : "")), tag(v[0], v[1]),
+       el("span", { class: "meta" }, LAND_STATE[c.state] || c.state || ""),
+       el("span", { class: "r" }, c.url ? ext(c.url, where || "Open") : where)),
+    el("p", null, c.body || ""));
+  if ((c.facts || []).length) {
+    li.append(el("p", { class: "meta" }, "The facts:"),
+              el("ul", { class: "facts" }, c.facts.map(function (x) { return el("li", null, el("span", { class: "mono" }, x.ref || x.kind || ""), " ", x.says || ""); })));
+  }
+  if (c.why) li.append(el("p", { class: "meta" }, "Why: " + c.why));
+  if (c.reply) li.append(el("p", { class: "say" }, (c.to_you ? "Suggested reply: " : "Reply: ") + c.reply));
+  if (c.follow_up) li.append(el("p", { class: "meta" }, "Follow-up: " + c.follow_up));
+  if (c.to_you) li.append(el("p", null, el("strong", null, "What to do: "), "tell chopchop to post the reply, or what to say instead.",
+                             commandBar((factory ? "/chopchop:factory " : "/chopchop:run ") + n)));
+  return li;
+}
+function landView(f) {
+  const land = f.land, n = f.number;
+  const box = el("div", { class: "fact" });
+  if (!land) return null;
+  const lc = land.counts || {};
+  const head = el("section", { class: "card" }, cardHead("git", "Land",
+    land.waiting_on ? el("span", { class: "pill more " + (land.waiting_on === "you" ? "warn" : "accent") }, LAND_WHO[land.waiting_on] || land.waiting_on) : null));
+  head.append(el("p", { class: "lede" }, land.text || "chopchop watches the pull requests."));
+  const w = land.watch || {};
+  head.append(el("p", { class: "meta" }, w.on ? ["chopchop is watching. Last look ", when(w.last), "."] : "chopchop is not watching right now. The next /chopchop:factory catches up first."));
+  head.append(el("div", { class: "nums" }, numBox(lc.prs || 0, "pull requests"), numBox(lc.failing || 0, "checks failing"),
+                 numBox(lc.comments || 0, "review comments"), numBox(lc.to_you || 0, "need your call")));
+  box.append(head);
+  const mine = (land.comments || []).filter(function (c) { return c.to_you; });
+  if (mine.length) {
+    const card = el("section", { class: "card", "aria-label": "Comments that need your call" },
+                    cardHead("hand", mine.length === 1 ? "One comment needs your call" : mine.length + " comments need your call"));
+    card.append(el("p", { class: "muted" }, "chopchop posted nothing on these. It changes the plan, or it is about safety, money or lost data, or the reviewer said no twice."));
+    card.append(el("ul", { class: "rows" }, mine.map(function (c) { return landComment(c, n, f.factory); })));
+    box.append(card);
+  }
+  const prs = el("section", { class: "card" }, cardHead("git", "Pull requests"));
+  if (!(land.prs || []).length) prs.append(el("p", { class: "muted" }, "No pull request is open yet. chopchop opens one per repo."));
+  const pl = el("ul", { class: "rows" });
+  for (const p of land.prs || []) {
+    const st = LAND_PR[p.state] || [p.state || "", ""];
+    const li = el("li", null, el("div", { class: "rowhead" }, el("span", { class: "chipid" }, p.id || p.repo || "PR"), tag(st[0], st[1]),
+                  p.review && PR_REVIEW[p.review] && p.review !== "none" ? tag(PR_REVIEW[p.review][0], PR_REVIEW[p.review][1]) : null,
+                  p.behind_base ? tag("Behind the base", "t-wait") : null, p.conflicts ? tag("Conflicts", "t-stop") : null,
+                  el("span", { class: "r" }, p.url ? ext(p.url, "Open pull request") : "")),
+                  p.branch ? el("p", { class: "meta mono" }, p.branch + (p.into ? " into " + p.into : "") + (p.order ? " · merge " + p.order + (p.order === 1 ? "st" : p.order === 2 ? "nd" : p.order === 3 ? "rd" : "th") : "")) : null);
+    if ((p.checks || []).length) {
+      li.append(el("ul", { class: "facts" }, p.checks.map(function (c) {
+        const cs = CHECK_STATE[c.state] || [c.state || "", ""];
+        return el("li", null, c.url ? ext(c.url, c.name || "check") : (c.name || "check"), " ", tag(cs[0], cs[1]),
+                  c.tries ? " " + plural(c.tries, "try", "tries") : "", c.cause ? ". " + c.cause : "",
+                  c.commit ? ". Fixed in " + c.commit : "", c.stopped ? ". chopchop stopped trying: it needs you." : "");
+      })));
+    }
+    pl.append(li);
+  }
+  if ((land.prs || []).length) prs.append(pl);
+  box.append(prs);
+  const rest = (land.comments || []).filter(function (c) { return !c.to_you; });
+  if (rest.length) {
+    const card = el("section", { class: "card" }, cardHead("chat", "Review comments"));
+    card.append(el("ul", { class: "rows" }, rest.map(function (c) { return landComment(c, n, f.factory); })));
+    box.append(card);
+  }
+  if ((land.follow_ups || []).length) {
+    box.append(el("section", { class: "card" }, cardHead("list", "Follow-ups"),
+                  el("ul", { class: "facts" }, land.follow_ups.map(function (x) { return el("li", null, x); }))));
+  }
+  return box;
+}
+function landTab(root, f) {
+  const lv = landView(f);
+  if (lv) root.append(lv);
+  const c = f.comments || {};
+  if (!lv && f.factory && !(c.threads || []).length) {
+    root.append(emptyCard("git", "Land", "Land starts once the build is proved. Each pull request, its checks and each review comment show here, with chopchop's verdict and reply."));
+    return;
+  }
+  if (!lv || (c.threads || []).length) review(root, f.comments, "f" + f.number, f);
 }
 function compare(root, f) {
   const grid = el("div", { class: "compare" });
@@ -2508,7 +2600,7 @@ function autoLine(t) {
     default: return a.state ? ["todo", String(a.state)] : null;
   }
 }
-function taskCard(t, n, open) {
+function taskCard(t, n, open, rep) {
   const card = el("article", { class: "tcard" + (open ? " open" : "") });
   card.append(el("div", { class: "tt" }, el("span", { class: "tid" }, t.id), t.repo ? el("span", null, t.repo) : null,
                  t.wave != null ? el("span", null, "wave " + t.wave) : null, t.size ? el("span", null, "size " + t.size) : null));
@@ -2516,7 +2608,83 @@ function taskCard(t, n, open) {
   if (t.summary && t.summary.length) card.append(el("p", { class: "tsum" }, t.summary.join(" ")));
   const line = autoLine(t);
   if (line) card.append(el("div", { class: "tauto " + line[0] }, mark(line[0]), el("span", null, line[1])));
+  if (rep) card.append(el("p", { class: "tsum" }, reviewWords(rep)));
   return card;
+}
+// ---- the review report of a task (who checked which rule, what broke, the notes)
+const REVIEW_VERDICT = { clean: ["Clean", "t-done"], fixed: ["Fixed in review", "t-done"], stopped: ["Stopped", "t-stop"] };
+const RULE_RESULT = { pass: ["Pass", "t-done"], broken: ["Broke", "t-stop"], note: ["Note", "t-wait"], off: ["Off", ""] };
+function reviewWords(rep) {
+  const c = rep.counts || {};
+  return "Review: " + plural(c.checked || 0, "rule") + " checked" + (c.broken ? ", " + c.broken + " broke" : ", none broke") +
+         (c.notes ? ", " + plural(c.notes, "note") : "") + (rep.rounds ? " · " + plural(rep.rounds, "round") : "");
+}
+function reviewReport(rep) {
+  const v = REVIEW_VERDICT[rep.verdict] || [rep.verdict || "", ""];
+  const box = el("section", { class: "fact", "aria-label": "Review report" });
+  const card = el("div", { class: "card" }, cardHead("check", "Review report", tag(v[0], v[1])));
+  card.append(el("p", { class: "lede" }, reviewWords(rep)));
+  if ((rep.reviewers || []).length) card.append(el("p", { class: "meta" }, "Reviewed by: " + rep.reviewers.map(function (r) { return r.name + " (" + plural(r.rounds, "round") + ")"; }).join(", ")));
+  const rows = (rep.rules || []).concat(rep.base || []);
+  if (rows.length) {
+    const table = el("table", { class: "trend" }, el("thead", null, el("tr", null, el("th", null, "Rule"), el("th", null, "Level"), el("th", null, "Files"), el("th", null, "Result"))));
+    const tb = el("tbody");
+    for (const r of rows) {
+      const rr = RULE_RESULT[r.result] || [r.result || "", ""];
+      tb.append(el("tr", null, el("td", { class: "mono" }, r.id || ""), el("td", null, r.level || (/^B\d+$/.test(r.id || "") ? "base" : "")),
+                   el("td", { class: "mono" }, (r.files || []).join(", ")), el("td", null, tag(rr[0], rr[1]), (r.findings || []).length ? " " + r.findings.join(", ") : "")));
+    }
+    table.append(tb);
+    card.append(el("div", { class: "scroll" }, table));
+  }
+  if ((rep.findings || []).length) {
+    card.append(el("ul", { class: "rows" }, rep.findings.map(function (x) {
+      return el("li", null, el("div", { class: "rowhead" }, el("span", { class: "id" }, x.id || ""), tag(x.group || "", x.group === "fix" ? "t-stop" : (x.group === "park" ? "t-wait" : "")),
+                                el("span", { class: "meta" }, x.state || ""), el("span", { class: "r mono" }, (x.rule || "") + (x.file ? " · " + x.file + (x.line ? ":" + x.line : "") : ""))),
+                el("p", null, x.text || ""));
+    })));
+  }
+  if ((rep.notes || []).length) card.append(el("p", { class: "meta" }, "Notes for the PR:"), el("ul", { class: "facts" }, rep.notes.map(function (x) { return el("li", null, x); })));
+  box.append(card);
+  return box;
+}
+function proofTab(root, f) {
+  const p = f.proof;
+  if (!p) {
+    root.append(el("div", { class: "fact" }, emptyCard("check", "Proof", "The proof runs once every task is built: the tests, the rules checked, and the spec compared item by item. It shows here then.")));
+    return;
+  }
+  const box = el("div", { class: "fact" });
+  const t = p.tests || {}, ru = p.rules || {}, sm = p.spec_match;
+  const STATE = { done: ["Done", "t-done"], running: ["Running", "t-run"], back: ["Sent back to the build", "t-wait"] };
+  const st = STATE[p.state] || [p.state || "", ""];
+  const head = el("section", { class: "card" }, cardHead("check", "Proof", tag(st[0], st[1])));
+  head.append(el("div", { class: "nums" }, numBox(t.new, "new tests"), numBox(t.total, "tests in all"),
+                 numBox(t.failed, "tests failing"), numBox(ru.checked, "rules checked"), numBox(ru.broken, "rules broken"), numBox(ru.notes, "notes")));
+  const repos = Object.keys(t.repos || {});
+  if (repos.length > 1) head.append(el("ul", { class: "facts" }, repos.map(function (k) {
+    const r = t.repos[k] || {};
+    return el("li", null, el("span", { class: "mono" }, k), ": " + (r["new"] == null ? "-" : r["new"]) + " new, " + (r.total == null ? "-" : r.total) + " in all, " + (r.failed ? r.failed + " failing" : "all pass"));
+  })));
+  if (p.updated) head.append(el("p", { class: "meta" }, "Proved ", when(p.updated)));
+  box.append(head);
+  const mc = el("section", { class: "card" }, cardHead("list", "The spec, item by item"));
+  if (!sm) mc.append(el("p", { class: "muted" }, "The spec match did not run for this feature."));
+  else {
+    mc.append(el("p", { class: "lede" }, (sm.built || 0) + " built, " + (sm.partly || 0) + " partly, " + (sm.missing || 0) + " missing" + (sm.rounds ? " · " + plural(sm.rounds, "round") : "")));
+    const RES = { built: ["Built", "t-done"], partly: ["Partly", "t-wait"], missing: ["Missing", "t-stop"] };
+    mc.append(el("ul", { class: "rows" }, (sm.items || []).map(function (i) {
+      const rr = RES[i.result] || [i.result || "", ""];
+      return el("li", null, el("div", { class: "rowhead" }, el("span", { class: "id" }, i.id || ""), tag(rr[0], rr[1]), el("span", { class: "meta" }, i.kind || ""),
+                                el("span", { class: "r mono" }, i.where || "")), i.note ? el("p", { class: "meta" }, i.note) : null);
+    })));
+  }
+  box.append(mc);
+  const np = el("section", { class: "card" }, cardHead("hand", "Not proved"));
+  if ((p.not_proved || []).length) np.append(el("ul", { class: "facts" }, p.not_proved.map(function (x) { return el("li", null, x); })));
+  else np.append(el("p", { class: "muted" }, "Everything in the spec was proved."));
+  box.append(np);
+  root.append(box);
 }
 function tasksTab(root, f, r) {
   const tasks = f.tasks || [];
@@ -2550,7 +2718,7 @@ function tasksTab(root, f, r) {
     const col = el("section", { class: "col", "aria-label": label + ", " + plural(mine.length, "task") },
                    el("h3", null, label, el("span", { class: "n" }, String(mine.length))));
     const list = el("div", { class: "list" });
-    if (mine.length) for (const t of mine) list.append(taskCard(t, f.number, r.task === t.id));
+    if (mine.length) for (const t of mine) list.append(taskCard(t, f.number, r.task === t.id, (f.reviews || {})[t.id]));
     else list.append(el("p", { class: "none" }, "None"));
     col.append(list);
     board.append(col);
@@ -2598,6 +2766,9 @@ function taskDrawer(f, r) {
     body.append(el("details", { class: "files", data: { keep: "touches" } }, el("summary", null, "Touches " + plural(t.touches.length, "path")),
                    el("ul", null, t.touches.map(function (p) { return el("li", null, p); }))));
   }
+  const rep = (f.reviews || {})[t.id];
+  if (rep) body.append(reviewReport(rep));
+  else if (f.factory && t.column !== "todo") body.append(el("p", { class: "muted" }, "No review report for this task yet. It is written when the code review ends."));
   const key = docKey(f.number, t.path);
   body.append(docPane(key, S.docs[key], { inner: true, extra: el("span", { class: "path" }, t.path) }));
   box.append(body);

@@ -58,7 +58,11 @@ function mk(t) {
   return n;
 }
 const document = { createElement: mk, createElementNS: function (ns, t) { return mk(t); },
-                   createTextNode: function (s) { return { nodeType: 3, text: String(s), childNodes: [] }; } };
+                   createTextNode: function (s) { return { nodeType: 3, text: String(s), childNodes: [] }; },
+                   querySelectorAll: function () { return []; } };
+setInterval = function () { return 0; };   // the page's clock ticks are not needed here
+"""
+FAKE_DOM += r"""
 function txt(n) { return n.nodeType === 3 ? n.text : n.childNodes.map(txt).join(" ").replace(/\s+/g, " ").trim(); }
 function find(n, pred) { if (pred(n)) return n; for (const k of n.childNodes || []) { const hit = find(k, pred); if (hit) return hit; } return null; }
 """
@@ -282,6 +286,113 @@ class ScopePage(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         return fx.build(self.tmp.name) / "features" / fx.V2
+
+
+# --------------------------------------------------------------------------- 3. land, 4. proof and the review report
+
+
+class Stations(Base):
+    def test_land_view(self):
+        land = data.feature(self.ws, 2)["land"]
+        self.assertEqual(land["counts"]["to_you"], 1)
+        self.assertEqual(land["counts"]["failing"], 1)
+        self.assertTrue(land["comments"][0]["to_you"])                 # the comment for you comes first
+        self.assertEqual(land["comments"][0]["id"], "payments-api#212:r2002")
+        self.assertEqual(land["comments"][1]["reply"][:9], "Fixed in ")
+        checks = land["prs"][0]["checks"]
+        self.assertEqual(checks[0]["cause"], "A test needs a reason.")
+        self.assertIsNone(checks[1]["url"])                             # javascript: is never a link
+        self.assertTrue(land["watch"]["on"])
+
+    def test_proof_view(self):
+        proof = data.feature(self.ws, 2)["proof"]
+        self.assertEqual((proof["tests"]["new"], proof["tests"]["total"], proof["rules"]["checked"]), (12, 340, 14))
+        self.assertEqual([i["result"] for i in proof["spec_match"]["items"]], ["partly", "built"])   # the worst first
+        self.assertEqual(proof["not_proved"], ["The refund email was not sent in a test."])
+
+    def test_review_report_per_task(self):
+        rep = data.feature(self.ws, 2)["reviews"]["T01"]
+        self.assertEqual(rep["counts"], {"checked": 4, "broken": 1, "notes": 1, "off": 1, "open": 0})
+        self.assertEqual(rep["findings"][0]["rule"], "payments-api:R1")
+        self.assertEqual(rep["notes"], ["all:R2 (should): the migration cannot run twice. Left as a note."])
+
+    def test_numbers(self):
+        n = data.feature(self.ws, 2)["numbers"]
+        self.assertEqual((n["hours_to_ready"], n["comments_per_pr"], n["fix_rounds_per_task"], n["gate_changes"]), (6.5, 4.0, 1.4, 1))
+
+
+class MissingFiles(Base):
+    full = False
+
+    def test_no_station_file_is_no_data_never_an_error(self):
+        f = data.feature(self.ws, 2)
+        for key in ("scope", "land", "proof", "numbers"):
+            self.assertIsNone(f[key], key)
+        self.assertEqual(f["reviews"], {})
+        self.assertEqual(f["lessons"], [])
+        self.assertEqual(data.lessons(self.ws)["proposals"], [])
+        self.assertIsNone(data.lessons(self.ws)["log"])
+
+    def test_half_written_files_are_no_data(self):
+        fl = layout.feature(self.ws / "features" / fx.V2)
+        for path in (fl.land_json, fl.proof_data, fl.numbers, fl.review_report("T01")):
+            fx.write(path, '{"prs": [')
+        f = data.feature(self.ws, 2)
+        self.assertEqual((f["land"], f["proof"], f["numbers"], f["reviews"]), (None, None, None, {}))
+
+    def test_odd_shapes_do_not_break(self):
+        fl = layout.feature(self.ws / "features" / fx.V2)
+        fx.write(fl.land_json, {"prs": "x", "comments": [1, None, {"verdict": "to_you"}], "watch": []})
+        land = factory.land_view(fl)
+        self.assertEqual((land["counts"]["prs"], land["counts"]["to_you"]), (0, 1))
+        fx.write(fl.proof_data, {"tests": [], "spec_match": {"items": "x"}})
+        self.assertEqual(factory.proof_view(fl)["spec_match"]["items"], [])
+
+
+LAND_FUNCS = DOM_FUNCS + ["ext", "icon", "commandBar", "copyButton", "when", "parseTs", "ago", "landComment", "landView", "landTab"]
+LAND_CONSTS = DOM_CONSTS + ["ICONS", "PR_REVIEW", "LAND_VERDICT", "LAND_STATE", "CHECK_STATE", "LAND_PR", "LAND_WHO"]
+PROOF_FUNCS = DOM_FUNCS + ["when", "parseTs", "ago", "proofTab", "reviewReport", "reviewWords"]
+PROOF_CONSTS = DOM_CONSTS + ["REVIEW_VERDICT", "RULE_RESULT"]
+
+
+@unittest.skipUnless(NODE, "needs node to run the page functions")
+class StationPages(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.feature = data.feature(fx.build(tmp.name), 2)
+
+    def test_land_puts_the_comment_for_you_first_with_facts_and_reply(self):
+        got = run_page(LAND_FUNCS, LAND_CONSTS,
+                       "const f = %s; const b = mk('div'); landTab(b, f); console.log(JSON.stringify(txt(b)));"
+                       % json.dumps(self.feature))
+        self.assertIn("One comment needs your call", got)
+        self.assertIn("Suggested reply: Not in this PR.", got)
+        self.assertIn("Q1 is still open.", got)
+        self.assertIn("/chopchop:factory 2", got)
+        self.assertIn("A test needs a reason.", got)
+        self.assertLess(got.index("Should finance see"), got.index("Reason can be empty."))
+
+    def test_land_without_data_says_what_will_show(self):
+        got = run_page(LAND_FUNCS, LAND_CONSTS,
+                       "const b = mk('div'); landTab(b, {number: 2, factory: true, land: null, comments: {threads: []}});"
+                       "console.log(JSON.stringify(txt(b)));")
+        self.assertIn("Land starts once the build is proved", got)
+
+    def test_proof_and_review_report(self):
+        got = run_page(PROOF_FUNCS, PROOF_CONSTS,
+                       "const f = %s; const b = mk('div'); proofTab(b, f);"
+                       "const r = reviewReport(f.reviews.T01);"
+                       "const e = mk('div'); proofTab(e, {proof: null});"
+                       "console.log(JSON.stringify([txt(b), txt(r), txt(e)]));" % json.dumps(self.feature))
+        proof, rep, empty = got
+        for word in ("12 new tests", "340 tests in all", "14 rules checked", "Partly", "The email step has no test.",
+                     "The refund email was not sent in a test."):
+            self.assertIn(word, proof)
+        for word in ("payments-api:R1", "Broke", "Note", "Off", "reason is not checked for null.", "Notes for the PR",
+                     "4 rules checked, 1 broke, 1 note"):
+            self.assertIn(word, rep)
+        self.assertIn("The proof runs once every task is built", empty)
 
 
 if __name__ == "__main__":
