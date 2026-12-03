@@ -282,9 +282,14 @@ def refresh(ws, feature, cfg):
     repos, _ = repos_of(cfg, ws)
     patterns = patterns_of(cfg, ws)
     fbranch = plan_meta.get("feature_branch")
+    in_trees = fbranch and worktrees.model(feature) == worktrees.WORKTREE
+    c = as_config(cfg, ws) if in_trees else None
+    pr_into = (c.land().get("pr_into") if c is not None else None) or plan_meta.get("base_branch")
     for t in found:
         branch = tasks.task_branch_name(feature, t, patterns)
-        section = tasks.branch_section(t, fbranch, branch, repos.get(t.get("repo"), None))
+        tree = worktrees.path(ws, feature, t.get("repo")) if in_trees and t.get("repo") else None
+        section = tasks.branch_section(t, fbranch, branch, repos.get(t.get("repo"), None),
+                                       worktree=tree and _short(ws, tree), pr_into=pr_into)
         t.body = tasks.replace_section(t.body, "Branch", section)
         t.save()
 

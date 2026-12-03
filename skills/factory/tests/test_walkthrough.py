@@ -265,6 +265,63 @@ FLOW = {"version": 2, "title": "Refund with a reason", "participants": ["support
                          "caller": "Only support may call it."}}]}
 
 
+def spec_json(api_sha, web_sha):
+    return {
+        "version": 1, "title": "Refund reason",
+        "rules": [{"id": "R-1", "text": "A refund reason has 3 to 200 letters.", "stories": ["IDEA-1"],
+                   "met": "A reason of 2 letters is refused.",
+                   "examples": [{"given": "the reason 'ok'", "when": "support gives the refund",
+                                 "then": "it is refused"},
+                                {"given": "the reason 'late box'", "when": "support gives the refund",
+                                 "then": "the refund keeps the reason"}]},
+                  {"id": "R-2", "text": "The order page shows the reason.", "stories": ["GAP-1"],
+                   "met": "The page shows 'late box'.",
+                   "examples": [{"given": "a refund with the reason 'late box'", "when": "support opens the order",
+                                 "then": "the page shows 'late box'"}]}],
+        "out_of_scope": [],
+        "repos": {"api": {"language": "python", "folders": [{"path": "src/", "like": "src/refund.py", "why": "one file"}],
+                          "naming": [], "test_example": "test_refund_returns_the_order", "style": ["Plain functions."],
+                          "forbid": [], "do_not": []},
+                  "web": {"language": "python", "folders": [{"path": "src/", "like": "src/page.py", "why": "one file"}],
+                          "naming": [], "test_example": "test_page_says_order", "style": ["Plain functions."],
+                          "forbid": [], "do_not": []}},
+        "contracts": [{"id": "C-1", "name": "refund(order, reason)", "kind": "api", "repo": "api", "lang": "python",
+                       "example": "refund(1, 'late box') -> {'order': 1, 'reason': 'late box'}"}],
+        "packages": [
+            {"id": "P1", "repo": "api", "title": "Refund reason", "wave": 0, "size": "S",
+             "goal": "A refund keeps a reason of 3 to 200 letters.", "rules": ["R-1"], "depends_on": [],
+             "files": [{"path": "src/refund.py", "change": "change", "what": "the reason and its check"},
+                       {"path": "tests/test_refund.py", "change": "change", "what": "the reason tests"}],
+             "uses": [], "gives": ["C-1"], "makes": ["refund"],
+             "copy": [{"cite": "api/src/refund.py:1-2@%s" % api_sha, "why": "The function to change.",
+                       "change": "Add the reason."}],
+             "reuse": [], "sketch": [{"file": "src/refund.py", "code": "def refund(order, reason):\n    ..."}],
+             "run": {"command": "python3 -m unittest discover -s tests"},
+             "tests": [{"name": "test_refund_keeps_the_reason", "level": "unit", "file": "tests/test_refund.py",
+                        "proves": "the reason 'late box' is kept", "rules": ["R-1"],
+                        "failures": ["2.fails", "2.slow", "2.twice", "2.caller"]},
+                       {"name": "test_short_reason_is_refused", "level": "unit", "file": "tests/test_refund.py",
+                        "proves": "the reason 'ok' is refused", "rules": ["R-1"]}]},
+            {"id": "P2", "repo": "web", "title": "Show the reason", "wave": 1, "size": "S",
+             "goal": "The order page shows the refund reason.", "rules": ["R-2"], "depends_on": ["P1"],
+             "files": [{"path": "src/page.py", "change": "change", "what": "the reason line"},
+                       {"path": "tests/test_page.py", "change": "change", "what": "the reason test"}],
+             "uses": ["C-1"], "gives": [], "makes": ["page"],
+             "copy": [{"cite": "web/src/page.py:1-2@%s" % web_sha, "why": "The page to change.",
+                       "change": "Show the reason."}],
+             "reuse": [], "sketch": [{"file": "src/page.py", "code": "def page(reason=None):\n    ..."}],
+             "run": {"command": "python3 -m unittest discover -s tests"},
+             "tests": [{"name": "test_page_shows_the_reason", "level": "unit", "file": "tests/test_page.py",
+                        "proves": "the page shows 'late box'", "rules": ["R-2"], "failures": ["1.twice", "1.caller"]}]}],
+        "journeys": [], "checks": [], "questions": [], "assumptions": []}
+
+
+SPEC_PROSE = {1: "Support gives a refund with a reason.", 2: "The words this spec uses.",
+              3: "The reason moves into the refund.", 5: "The refund function is the closest code.",
+              8: "Each message of the main flow, and its code.", 10: "No data change.",
+              12: "Only support gives refunds.", 13: "What every task agrees on.", 19: "Ship api first, then web."}
+
+
 def git(path, *args):
     out = subprocess.run(["git"] + list(args), cwd=str(path), capture_output=True, text=True)
     if out.returncode != 0:
@@ -387,6 +444,8 @@ class WalkthroughTest(Walk):
         self.step_triage()
         self.step_scope()
         self.step_design()
+        self.step_spec()
+        self.step_tasks()
 
     # ----- 0. no workspace: the factory says init, init writes the new shape
 
@@ -513,3 +572,49 @@ class WalkthroughTest(Walk):
         self.factory("--approve", "1", "design", "--by", "Lee")
         self.assertEqual(features.read_front_matter(self.fl().design)["approved_by"], "Lee")
         self.at("spec", "chopchop", "spec")
+
+    # ----- 5. the spec: written by the spec skill's agents, approved by you
+
+    def step_spec(self):
+        prep = json.loads(self.run_script("spec", "--prepare", "1", "--json"))
+        self.assertEqual(prep["files"]["json"], str(self.fl().spec_json))
+        self.run_script("spec", "--scaffold", "1")
+        fl = self.fl()
+        api_sha = git(self.repos["api"], "rev-parse", "--short=7", BASE)
+        web_sha = git(self.repos["web"], "rev-parse", "--short=7", BASE)
+        fl.spec_json.write_text(json.dumps(spec_json(api_sha, web_sha), indent=2))
+        text = fl.spec.read_text()
+        for n, line in SPEC_PROSE.items():
+            m = re.search(r"(?m)^## %d\. [^\n]*\n\n<!--.*?-->\n" % n, text, re.S)
+            text = text[:m.end()] + "\n**In short:** %s\n" % line + text[m.end():]
+        fl.spec.write_text(text)
+        out = self.run_script("spec", "--build", "1")
+        self.assertIn("Result:   ready", out)
+        st = self.at("spec", "you", None)
+        self.assertEqual(st["gate"], "spec")
+        self.factory("--approve", "1", "spec", "--by", "Asha")
+        self.at("build", "chopchop", "tasks")
+
+    # ----- 6. tasks, the feature branch and the worktrees
+
+    def step_tasks(self):
+        out = self.run_script("tasks", "--from-spec", "1")
+        self.assertIn("Cut:      2 tasks", out)
+        self.assertNotIn("Warning:  the spec is not approved", out)
+        self.run_script("tasks", "--check", "1")
+        out = self.run_script("tasks", "--branch", "1")
+        self.assertIn("in a worktree", out)
+        out = self.run_script("tasks", "--branch", "1", "--create")
+        self.assertIn("Your own checkouts were not touched.", out)
+        fl = self.fl()
+        self.branch = features.read_front_matter(fl.tasks_dir / "plan.md")["feature_branch"]
+        self.assertRegex(self.branch, BRANCH_RE)
+        for name in self.repos:
+            tree = layout.workspace(self.ws).worktree(self.feature(), name)
+            self.assertEqual(git(tree, "branch", "--show-current"), self.branch)
+        for t in sorted(fl.tasks_dir.glob("T0*.md")):
+            text = t.read_text()
+            self.assertNotIn("Cut your branch", text, t.name)
+            self.assertIn(self.branch, text)
+            self.assertIn(".worktrees", text)
+        self.at("build", "chopchop", "auto", "1")
