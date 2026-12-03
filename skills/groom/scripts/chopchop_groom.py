@@ -17,6 +17,14 @@ Usage
   chopchop_groom.py --approve "Name" [--note "..."] [REF]   a person approves the brief
   chopchop_groom.py --status [REF] [--json]
 
+New (v2) features run triage instead (see triage.py): every story gets a verdict (fits, gap,
+extra, clash, unclear), and the result is scope.md. The same commands work, plus:
+  chopchop_groom.py --findings DIR|FILE [REF]          the groomer reports (a folder of them is merged)
+  chopchop_groom.py --answer Q3 --text "..." [--verdict fits|extra]   the answer keeps the story, or cuts it
+  chopchop_groom.py --scope [REF]                      start scope.md, or check it (--brief does the same)
+  chopchop_groom.py --feedback "notes" [--by Name] [REF]   notes on the scope: it is written again
+  chopchop_groom.py --changed [REF]                    the stories changed in the tracker: open them again
+
 REF is a feature (number, epic key or part of the name). With one feature it can be left out.
 
 Files, in _chopchop/<feature>/:
@@ -54,6 +62,10 @@ from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 from chopchoplib.requirements import requirement_items  # noqa: E402
 
+sys.path.insert(0, str(HERE))
+import triage_cli  # noqa: E402  the commands for new (v2) features
+from triage import Inputs, UsageError  # noqa: E402
+
 STORIES_SCRIPT = SKILLS / "stories" / "scripts" / "chopchop_stories.py"
 TEMPLATE = HERE.parent / "templates" / "brief.md"
 
@@ -70,12 +82,6 @@ BRIEF_BLOCKS = ["answers", "assumptions", "open"]
 BRIEF_BUDGET = 700
 
 
-class UsageError(Exception):
-    pass
-
-
-class Inputs(Exception):
-    """An input file is broken: exit 2."""
 
 
 # --------------------------------------------------------------------------- places
@@ -431,11 +437,15 @@ def cmd_idea(args, ws):
         raise UsageError("Could not create the feature: %s" % (out.stderr.strip() or out.stdout.strip()))
     report = json.loads(out.stdout)
     feature, paths = get(ws, report["number"])
-    state = load_state(paths)
-    state["mode"] = "open"
-    state["idea"] = {"text": text, "title": title}
-    save_state(paths, state)
-    events.log(feature, "groom", "Started from an idea: %s" % title)
+    if feature.layout.is_v2:
+        triage_cli.start_idea(feature, text, title)
+        paths.requirement = feature.layout.requirement
+    else:
+        state = load_state(paths)
+        state["mode"] = "open"
+        state["idea"] = {"text": text, "title": title}
+        save_state(paths, state)
+        events.log(feature, "groom", "Started from an idea: %s" % title)
     emit(args, {"feature": feature.name, "number": feature.number, "epic": feature.epic, "file": str(paths.requirement),
                 "mode": "open"},
          ["Feature:  %s  (new, from an idea)" % feature.name, "File:     %s" % paths.requirement,
@@ -471,8 +481,7 @@ def cmd_rules(args, ws):
             ac = "\n".join("- %s" % a for a in ac)
         stories.append({"id": rid, "title": str(r["title"]).strip(), "type": "Rule", "provider": "idea", "parent": epic,
                         "description": str(r.get("description") or "").strip(), "acceptance_criteria": ac or None})
-    state = load_state(paths)
-    idea = state.get("idea") or {}
+    idea = triage_cli.idea_of(feature) if feature.layout.is_v2 else (load_state(paths).get("idea") or {})
     data = {"epic": {"id": epic, "title": idea.get("title") or feature.meta.get("title") or feature.slug,
                      "description": idea.get("text") or "", "provider": "idea", "type": "Idea"}, "stories": stories}
     if not data["epic"]["description"]:
@@ -1032,6 +1041,10 @@ def build_parser():
     p.add_argument("--blocking", action="store_true", help="with --add-question: must be answered before the brief")
     p.add_argument("--round", action="store_true", help="count one interview round")
     p.add_argument("--brief", action="store_true")
+    p.add_argument("--scope", action="store_true", help="v2: start scope.md, or check it")
+    p.add_argument("--verdict", help="v2, with --answer: fits (keep the story) or extra (the answer cuts it)")
+    p.add_argument("--feedback", metavar="NOTES", help="v2: a person's notes on the scope")
+    p.add_argument("--changed", action="store_true", help="v2: the stories changed in the tracker")
     p.add_argument("--approve", metavar="NAME")
     p.add_argument("--note", action="append", help="with --approve: a note; can repeat")
     p.add_argument("--status", action="store_true")
@@ -1046,14 +1059,22 @@ def main(argv=None):
     try:
         if args.idea:
             return cmd_idea(args, ws)
+        if args.rules:
+            return cmd_rules(args, ws)
+        feature = features.resolve(ws, args.ref or "")
+        if feature.layout.is_v2:
+            return triage_cli.run(args, ws, feature, configlib.load(ws))
+        if args.feedback is not None or args.changed or args.verdict:
+            raise UsageError("--feedback, --changed and --verdict are for new (v2) features. For %s: edit the "
+                             "brief and run --brief, or sync the stories again and run --findings." % feature.name)
+        if args.scope:
+            args.brief = True
         if args.prepare:
             return cmd_prepare(args, ws)
         if args.mode:
             return cmd_mode(args, ws)
         if args.findings:
             return cmd_findings(args, ws)
-        if args.rules:
-            return cmd_rules(args, ws)
         if args.answers:
             return cmd_answers(args, ws)
         if args.answer:
