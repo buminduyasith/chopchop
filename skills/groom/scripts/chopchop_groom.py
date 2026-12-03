@@ -48,8 +48,9 @@ if not (TASKS / "scripts" / "chopchoplib" / "stage.py").is_file():
     sys.exit("Error: groom needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import events, features, helpers, plain  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib import events, features, helpers, layout, plain  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 from chopchoplib.requirements import requirement_items  # noqa: E402
 
@@ -81,13 +82,16 @@ class Inputs(Exception):
 
 
 class Paths:
+    """The files of one feature, from the layout module. v1 names: grooming is the triage notes, brief is the scope."""
+
     def __init__(self, feature):
+        fl = feature.layout
         self.feature = feature
-        self.requirement = feature.file
-        self.grooming = feature.path / "requirements" / "grooming.md"
-        self.brief = feature.path / "requirements" / "brief.md"
-        self.work = feature.path / "work" / "groom"
-        self.state = self.work / "groom.json"
+        self.requirement = fl.requirement
+        self.grooming = fl.triage_notes
+        self.brief = fl.scope
+        self.work = fl.triage_dir
+        self.state = fl.triage_json
         self.findings = self.work / "findings.json"
         self.reports = self.work / "reports"
 
@@ -147,16 +151,23 @@ def requirement_ids(paths):
     return items, stories, paths.feature.epic
 
 
-def repo_dirs(cfg, ws):
-    out = {}
-    repos = cfg.get("repos") if isinstance(cfg.get("repos"), dict) else {}
-    for name, value in repos.items():
-        raw = value.get("path") if isinstance(value, dict) else value
-        if not raw:
-            continue
-        p = Path(str(raw)).expanduser()
-        out[name] = str(p if p.is_absolute() else (Path(ws).parent / p).resolve())
-    return out
+def repo_dirs(cfg):
+    """{name: absolute path} of the repos listed in chopchop.yaml."""
+    if not cfg.repos_listed():
+        return {}
+    return {name: str(r.path) for name, r in cfg.repos().items()}
+
+
+def helper_calls(cfg):
+    """How many groomer agents at once, and the model and effort of each call."""
+    if cfg.shape == "old":
+        s = helpers.settings(cfg.raw)
+        return {"ask": not s["set"], "max": cfg.limit("helpers_at_once"), "calls": {"groomer": cfg.agent("explorer")},
+                "line": helpers.describe(s)}
+    call = cfg.agent("groomer")
+    line = "They run on %s, %s." % (call["model"] or "the same model as this chat",
+                                    "effort " + call["effort"] if call["effort"] else "the default effort")
+    return {"ask": False, "max": cfg.limit("helpers_at_once"), "calls": {"groomer": call}, "line": line}
 
 
 # --------------------------------------------------------------------------- questions
@@ -490,9 +501,8 @@ def prepare(ws, cfg, ref):
     feature, paths = get(ws, ref)
     state = load_state(paths)
     items, stories, epic = requirement_ids(paths)
-    s = helpers.settings(cfg)
-    repos = repo_dirs(cfg, ws)
-    system_md = Path(ws) / "system" / "system-map.md"
+    repos = repo_dirs(cfg)
+    system_md = layout.workspace(ws).system_map_md
     c = counts(state)
     brief_meta = features.read_front_matter(paths.brief) if paths.brief.is_file() else None
     return {
@@ -502,8 +512,7 @@ def prepare(ws, cfg, ref):
         "rounds_left": max(0, MAX_ROUNDS - int(state.get("rounds", 0))), "per_round": MAX_PER_ROUND,
         "requirement": {"exists": paths.requirement.is_file(), "stories": stories, "items": items},
         "repos": repos, "system_map": {"exists": system_md.is_file(), "md": str(system_md)},
-        "helpers": {"ask": not s["set"], "max": s["max"], "calls": {"groomer": helpers.for_role(s, "explorer")},
-                    "line": helpers.describe(s)},
+        "helpers": helper_calls(cfg),
         "researched": state.get("researched"), "counts": c,
         "brief": {"exists": paths.brief.is_file(), "status": (brief_meta or {}).get("status")},
         "files": paths.as_dict(), "template": str(TEMPLATE),
@@ -511,7 +520,7 @@ def prepare(ws, cfg, ref):
 
 
 def cmd_prepare(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     d = prepare(ws, cfg, args.ref)
     c = d["counts"]
     lines = ["Feature:  %s" % d["feature"],
