@@ -416,7 +416,7 @@ def main(argv=None):
         if args.proof:
             return cmd_proof(args, find_workspace(args.workspace))
         if args.prepare == bool(args.write):
-            raise UsageError("Use --prepare, --write <findings.json> or --proof.")
+            raise UsageError("Use --prepare or --write <findings.json>, or --proof for a finished feature.")
         ws = find_workspace(args.workspace)
         return (cmd_prepare if args.prepare else cmd_write)(args, ws)
     except (UsageError, ConfigError, FeatureError, ValueError, OSError) as e:
