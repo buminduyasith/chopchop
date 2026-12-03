@@ -108,6 +108,16 @@ class V2TasksTest(unittest.TestCase):
         self.assertTrue(self.fl.is_v2)
         self.assertIn("(../work/design/notes.md)", (self.fl.tasks_dir / "plan.md").read_text())
 
+    def test_a_design_md_handed_in_is_the_feature_design_on_top(self):
+        design = self.root / "design.md"
+        design.write_text("# Design\n")
+        out = self.cli("--new", str(design), "--feature", "1")
+        self.assertIn("Design:   design.md (added)", out)
+        self.assertEqual(self.fl.design.read_text(), "# Design\n")
+        self.assertFalse((self.fl.design_dir / "design.md").exists())
+        self.assertIn("(../design.md)", (self.fl.tasks_dir / "plan.md").read_text())
+        self.assertTrue(self.fl.is_v2)
+
     def test_new_feature_in_a_v2_workspace(self):
         design = self.root / "d.md"
         design.write_text("# D\n")

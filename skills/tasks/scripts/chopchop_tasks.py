@@ -247,7 +247,7 @@ def copy_design(feature, inputs):
     known = {f["file"]: f for f in read_sources(feature)}
     report = []
     for src, name in collect_inputs(inputs):
-        target = design / name
+        target = layout.feature(feature).source(name)
         digest = sha(src)
         old = known.get(name)
         if target.exists() and target.resolve() == src:
@@ -389,7 +389,7 @@ def cmd_new(args, ws):
             "config": cfg is not None}
     lines = ["Feature:  %s (%s)" % (feature.name, "new" if created else "existing")]
     for r in report:
-        lines.append("Design:   %s/%s (%s)" % (in_feature(feature, design_dir), r["file"], r["status"]))
+        lines.append("Design:   %s (%s)" % (in_feature(feature, layout.feature(feature).source(r["file"])), r["status"]))
     lines.append("Story:    %s" % (rel(ws, feature.file) if has_req else "no requirement.md (design only)"))
     lines.append("Tasks:    %s (%d task files)" % (rel(ws, tasks_dir(feature)), len(found)))
     lines.append("Base:     %s" % (base or "NOT SET. Ask the user, then run --base <branch>"))
