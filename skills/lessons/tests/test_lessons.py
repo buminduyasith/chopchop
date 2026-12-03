@@ -202,6 +202,7 @@ class RetroTest(Base):
             [self.propose(a, candidates=[a["id"], b["id"]], rule="Check the reason. Check the amount.")],  # two rules
             [self.propose(a, candidates=[a["id"], b["id"]], evidence=[])],  # not checked against the code
             [self.propose(a, candidates=[a["id"], b["id"]], lands_in="docs/team.md")],  # wrong place
+            [self.propose(a, candidates=[a["id"], b["id"]], lands_in="notes/system-map.md", text="x")],  # not a repo
             [self.propose(a)],  # b is missing
             [self.propose(a, candidates=[a["id"], b["id"], "20990101-000000-001-9"])],  # unknown id
             [self.propose(a, candidates=[a["id"], b["id"]]), self.propose(a)],  # a used twice
@@ -574,7 +575,7 @@ class SkillFileTest(unittest.TestCase):
         agent = (HERE.parents[2] / "agents" / "retro.md").read_text()
         self.assertTrue(agent.startswith("---\nname: retro\n"))
         for t in (text, agent):
-            self.assertNotIn("—", t)
+            self.assertNotIn("\u2014", t)
 
 
 if __name__ == "__main__":

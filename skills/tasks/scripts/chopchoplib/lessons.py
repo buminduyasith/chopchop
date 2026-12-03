@@ -221,7 +221,13 @@ def check_candidate(item):
 
 def _lands_ok(where):
     where = str(where or "")
-    return where in (RULES, LEARNED) + SUGGEST or bool(REPO_NOTES_RE.match(where))
+    return where in (RULES, LEARNED) + SUGGEST or _repo_of(where) is not None
+
+
+def _repo_of(where):
+    """The repo of notes/<repo>.md, or None for any other place (learned.md and the map are not repos)."""
+    m = REPO_NOTES_RE.match(str(where or ""))
+    return m.group(1) if m and m.group(1) not in ("learned", "system-map") else None
 
 
 def write_candidate(ws, feature, signal, source, proposal, cfg=None, when=None):
@@ -401,7 +407,7 @@ def check_proposal(p):
             errs.append("`text` is %d letters. Keep it under %d." % (len(text), MAX_TEXT))
     if VAGUE.search(rule + " " + text):
         errs.append("too vague (%r). Say exactly what to check, in which files." % VAGUE.search(rule + " " + text).group(0))
-    needs_evidence = where == RULES or REPO_NOTES_RE.match(str(where)) and where != LEARNED
+    needs_evidence = where == RULES or _repo_of(where) is not None
     ev = p.get("evidence")
     if ev is not None and not (isinstance(ev, list) and all(isinstance(e, str) and e.strip() for e in ev)):
         errs.append("`evidence` is a list of `repo/path:line`.")
@@ -465,8 +471,8 @@ def apply_retro(ws, feature, data, cfg=None, by="retro"):
             log_decision(ws, other, "dropped", other["why"], by)
             dropped.append(other)
         prop = {k: p.get(k) for k in ("lands_in", "repo", "for", "rule", "text")}
-        if REPO_NOTES_RE.match(str(prop["lands_in"])) and prop["lands_in"] != LEARNED and not prop.get("repo"):
-            prop["repo"] = REPO_NOTES_RE.match(prop["lands_in"]).group(1)
+        if _repo_of(prop["lands_in"]) and not prop.get("repo"):
+            prop["repo"] = _repo_of(prop["lands_in"])
         for k in ("remove", "rule_id"):
             if (head.get("proposal") or {}).get(k):
                 prop[k] = head["proposal"][k]
@@ -526,7 +532,7 @@ def take(ws, ref, by=None, why=None, cfg=None):
     elif where in SUGGEST:
         out["suggestion"] = prop.get("text")
     else:
-        repo = REPO_NOTES_RE.match(where).group(1)
+        repo = _repo_of(where)
         out["written"] = str(_add_note(_ws(ws).repo_notes(repo), prop["text"], _from_text(item), None))
     item.update(state="taken", why=(why or "").strip() or None, decided_by=by, decided=now(),
                 written={"file": out["written"], "rule_id": out["rule_id"]})
