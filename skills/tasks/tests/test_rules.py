@@ -155,6 +155,17 @@ class MatchTest(Base):
         self.assertIn("Never reviewed (`skip`): `gen/b.py`.", lines)
 
 
+class PlannedFilesTest(Base):
+    def test_a_touch_glob_shows_the_rules_for_files_not_written_yet(self):
+        self.write("all.yaml", "rules:\n  - for: \"**/*.java\"\n    rule: Java rule.\n"
+                               "  - for: \"**/*.py\"\n    rule: Python rule.\n  - for: \"src/api/**\"\n    rule: Api rule.\n")
+        ctx = rules.context(self.ws, "payments-api", [], touches=["src/api/*.java", "docs/notes.md"])
+        hit = {r["id"]: r["files"] for r in rules.matched(ctx["match"])}
+        self.assertEqual(hit, {"all:R1": ["src/api/*.java"], "all:R3": ["src/api/*.java"]})
+        self.assertEqual(rules.probes(["src/contract/**"], ["**/*.java"]),
+                         {"src/contract/x": "src/contract/**", "src/contract/x.java": "src/contract/**"})
+
+
 class ReviewersTest(Base):
     REVIEWERS = [{"name": "security", "policy": "/p/sec.md", "for": ["**/auth/**", "**/*payment*"], "repos": [],
                   "agent": {"model": "opus", "effort": None}},
