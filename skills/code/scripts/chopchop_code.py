@@ -37,7 +37,7 @@ sys.path.insert(0, str(TASKS_SCRIPTS))
 
 import chopchop_tasks  # noqa: E402
 from codelib import changes, profile  # noqa: E402
-from chopchoplib import events, features, gitops, guidelines  # noqa: E402
+from chopchoplib import events, features, gitops, guidelines, worktrees  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -96,6 +96,13 @@ def repo_of(ws, cfg, name):
         raise UsageError("Repo '%s' is not in chopchop.yaml. Add it with: /chopchop:tasks --repo %s=<path>" % (name, name))
     raw = (cfg.get("repos") or {}).get(name)
     return chopchop_tasks.repo_dir(ws, paths[name]), (raw if isinstance(raw, dict) else {})
+
+
+def work_path(ws, cfg, feature, name):
+    """(path, options) of a repo for a feature: the feature's worktree when there is one (the new
+    git model), else the user's checkout. Stream B."""
+    path, options = repo_of(ws, cfg, name)
+    return worktrees.work_path(ws, feature, name, path), options
 
 
 def style_files(path, options, ws):
@@ -162,7 +169,7 @@ def context(ws, cfg, feature, task):
     all_tasks = tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)
     by_id = {t.id: t for t in all_tasks}
     name = str(task.get("repo") or "")
-    path, options = repo_of(ws, cfg, name)
+    path, options = work_path(ws, cfg, feature, name)  # stream B: the worktree when there is one
     is_repo = gitops.is_repo(path)
     meta, _ = profile.load(ws, name)
     log = tasklib.read_changelog(feature.path / tasklib.TASKS_DIR / tasklib.CHANGELOG_FILE)
@@ -320,6 +327,8 @@ def cmd_start(args, ws):
     ctx = context(ws, cfg, feature, task)
     blockers = [b for b in ctx["blockers"]
                 if not (args.force and b.startswith("Waiting on")) and not (args.take and "is owned by" in b)]
+    if worktrees.model(feature) == worktrees.WORKTREE:
+        return start_in_worktree(args, ws, cfg, feature, task, ctx, blockers)
     if blockers:
         raise UsageError("Cannot start %s:\n  %s" % (task.id, "\n  ".join(blockers)))
     path, fb, tb = Path(ctx["repo_path"]), ctx["feature_branch"], ctx["task_branch"]
@@ -376,10 +385,52 @@ def cmd_start(args, ws):
     return 0
 
 
+def start_in_worktree(args, ws, cfg, feature, task, ctx, blockers):
+    """The new git model: no task branch. The task is built on the feature branch, in the feature's
+    worktree of its repo. The worktree is made when it is not there, and brought up to date with
+    what others pushed. The user's own checkout is never touched."""
+    resume = ctx["status"] in ("in-progress", "in-review")
+    blockers = [b for b in blockers if not (resume and "has uncommitted changes" in b)]  # own work, resumed
+    if blockers:
+        raise UsageError("Cannot start %s:\n  %s" % (task.id, "\n  ".join(blockers)))
+    name, fb = ctx["repo"], ctx["feature_branch"]
+    checkout, _ = repo_of(ws, cfg, name)
+    res = worktrees.make(ws, feature, name, checkout, fb, ctx["base_branch"] or "")
+    if res["status"] == "failed":
+        raise UsageError("Worktree for %s: %s" % (name, res["message"]))
+    where = Path(res["path"])
+    if dirty_files(where) and not resume:
+        raise UsageError("The %s worktree has uncommitted changes: %s. Another task may be open there. Commit them "
+                         "first." % (name, ", ".join(dirty_files(where)[:5])))
+    try:
+        synced = worktrees.sync(where, fb) if not dirty_files(where) else "not synced: it has uncommitted changes"
+    except gitops.GitError as e:
+        raise UsageError(str(e))
+    owner = ctx["me"] if (not ctx["owner"] or args.take) else KEEP
+    status = "in-progress" if ctx["status"] == "todo" else KEEP
+    old = set_status(ws, cfg, feature, task.id, status=status, owner=owner)
+    ctx = context(ws, cfg, feature, reload(feature, task.id))
+    events.log(feature, "build", "%s started by %s on %s, in the worktree." % (task.id, ctx["owner"] or ctx["me"], fb),
+               task=task.id, repo=name, by=ctx["owner"] or ctx["me"])
+    lines = ["Worktree: %s %s (in %s, %s)" % ("made on" if res["status"] == "created" else "resumed on", fb, name, where)]
+    if synced.startswith("merged"):
+        lines.append("Merged:   %s" % synced)
+    lines.append("Status:   %s -> %s, owner %s" % (old, ctx["status"], ctx["owner"]))
+    lines.append("Commit:   on %s in the worktree, one commit per task. The PR of the feature goes into %s."
+                 % (fb, ctx["base_branch"] or "the base branch"))
+    if args.force and ctx["waiting_on"]:
+        lines.append("Warning:  started before %s is done. Code against the contracts and stub the rest."
+                     % ", ".join(ctx["waiting_on"]))
+    lines += [""] + context_lines(ws, ctx)
+    ctx.update({"branch_action": res["status"], "worktree": str(where), "merged": synced if synced.startswith("merged") else None})
+    emit(args, ctx, lines)
+    return 0
+
+
 def cmd_verify(args, ws):
     cfg = load_config(ws)
     feature, task = find_task(ws, args.task, args.feature)
-    path, _ = repo_of(ws, cfg, str(task.get("repo")))
+    path, _ = work_path(ws, cfg, feature, str(task.get("repo")))  # stream B: the worktree when there is one
     meta, _ = profile.load(ws, str(task.get("repo")))
     if meta is None:
         raise UsageError("No profile for %s, so chopchop does not know how to test it. Run --profile %s first."
