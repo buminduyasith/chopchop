@@ -1,0 +1,211 @@
+"""The factory portal: both layouts, the line, the documents, scope, build reviews, land, proof,
+lessons and the waiting list. The fixtures are in the shapes of docs/factory/CONTRACTS.md section 5."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+PLUGIN = HERE.parents[2]
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "scripts"))
+sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
+
+import chopchop_dashboard  # noqa: E402
+import factory_fixture as fx  # noqa: E402
+from chopchoplib import layout  # noqa: E402
+from dashlib import data, factory  # noqa: E402
+
+PAGE = HERE.parent / "assets" / "dashboard.html"
+NODE = shutil.which("node")
+
+
+def page():
+    return PAGE.read_text(encoding="utf-8")
+
+
+def body(text, name):
+    """The source of one top-level function of the page."""
+    m = re.search(r"^(?:async )?function %s\(" % re.escape(name), text, re.M)
+    assert m, "function %s( is not in the page" % name
+    end = re.compile(r"^(?:async )?function \w+\(|^const \w+ = |^// ", re.M).search(text, m.end())
+    return text[m.start():end.start() if end else len(text)]
+
+
+def const(text, name):
+    m = re.search(r"^const %s = .*?;$" % re.escape(name), text, re.M | re.S)
+    assert m, "const %s is not in the page" % name
+    return m.group(0)
+
+
+def run_page(names, consts, code):
+    """Run some page functions in node and return what the code prints as JSON."""
+    text = page()
+    src = "\n".join(const(text, c) for c in consts) + "\n" + "\n".join(body(text, n) for n in names) + "\n" + code
+    out = subprocess.run([NODE, "-e", src], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+class Base(unittest.TestCase):
+    full = True
+    mode = "ask"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ws = fx.build(self.tmp.name, self.mode, self.full)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def row(self, home, n):
+        return next(r for r in home["features"] if r["number"] == n)
+
+
+# --------------------------------------------------------------------------- 1. both layouts and the line
+
+
+class Layouts(Base):
+    def test_home_lists_v1_and_v2_features(self):
+        home = data.home(self.ws)
+        self.assertEqual([r["number"] for r in home["features"]], [1, 2, 3])
+        v1, v2 = self.row(home, 1), self.row(home, 2)
+        self.assertEqual((v1["layout"], v1["factory"]), (1, False))
+        self.assertEqual((v2["layout"], v2["factory"]), (2, True))
+        self.assertEqual(v2["folder"], fx.V2)
+
+    def test_every_feature_has_six_stations(self):
+        for r in data.home(self.ws)["features"]:
+            self.assertEqual([s["id"] for s in r["line"]["stations"]],
+                             ["intake", "triage", "design", "spec", "build", "land"], r["folder"])
+
+    def test_v1_line_waits_on_you_at_triage(self):
+        line = self.row(data.home(self.ws), 1)["line"]
+        states = {s["id"]: s["state"] for s in line["stations"]}
+        self.assertEqual(states["intake"], "done")
+        self.assertEqual(states["triage"], "waiting")
+        self.assertEqual((line["at"], line["waiting_on"]), ("triage", "you"))
+        gates = {s["id"]: s["gate"] for s in line["stations"] if s["gate"]}
+        self.assertEqual(gates, {"triage": "you", "design": "lead", "spec": "you"})
+
+    def test_v1_feature_keeps_its_old_keys_and_gates(self):
+        f = data.feature(self.ws, 1)
+        self.assertEqual([d["key"] for d in f["docs"]][:3], ["requirement", "brief", "grooming"])
+        self.assertEqual([g["id"] for g in f["gates"]], ["brief", "design", "spec"])
+        self.assertEqual(f["paths"]["scope"], "requirements/brief.md")
+        for key in ("scope", "land", "proof", "numbers"):
+            self.assertIsNone(f[key], key)
+        self.assertEqual(f["reviews"], {})
+
+    def test_v2_gates_come_from_the_config_and_the_size(self):
+        f = data.feature(self.ws, 2)
+        self.assertEqual([g["id"] for g in f["gates"]], ["scope", "design", "spec"])
+        who = {g["id"]: g["gate_who"] for g in f["gates"]}
+        self.assertEqual(who["design"], "you")     # small work skips the lead
+        self.assertEqual(f["gates"][0]["state"], "approved")
+        self.assertEqual(f["gates"][0]["path"], "scope.md")
+
+    def test_v2_system_map_lives_in_notes(self):
+        fx.write(self.ws / "notes" / "system-map.md", "# Map\n")
+        fx.write(self.ws / "notes" / "system-map.json", "{}")
+        self.assertEqual(data.system(self.ws)["path"], "notes/system-map.md")
+
+
+class Line(unittest.TestCase):
+    def fl(self, tmp, v2=True):
+        folder = Path(tmp) / ("features" if v2 else "") / "001-X-1-a"
+        folder.mkdir(parents=True)
+        (folder / ("requirement.md" if v2 else "x")).write_text("x", encoding="utf-8")
+        return layout.feature(folder)
+
+    def test_v2_stage_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fl = self.fl(tmp)
+            cases = {"intake": "intake", "triage": "triage", "design": "design", "spec": "spec", "build": "build",
+                     "proof": "build", "land": "land"}
+            for stage, station in cases.items():
+                line = factory.line({"stage": stage, "waiting_on": "chopchop", "steps": []}, fl)
+                self.assertEqual(line["at"], station, stage)
+                self.assertTrue(line["factory"])
+            done = factory.line({"stage": "done", "waiting_on": None, "steps": []}, fl)
+            self.assertIsNone(done["at"])
+            self.assertTrue(all(s["state"] == "done" for s in done["stations"]))
+
+    def test_proof_is_the_last_part_of_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fl = self.fl(tmp)
+            line = factory.line({"stage": "proof", "waiting_on": "chopchop", "steps": []}, fl)
+            build = next(s for s in line["stations"] if s["id"] == "build")
+            self.assertEqual([(p["id"], p["state"]) for p in build["parts"]],
+                             [("tasks", "done"), ("code", "done"), ("proof", "now")])
+            self.assertEqual(line["part"], "proof")
+            line = factory.line({"stage": "build", "waiting_on": "you", "steps": []}, fl, proof={"state": "done"})
+            build = next(s for s in line["stations"] if s["id"] == "build")
+            self.assertEqual(build["state"], "waiting")
+            self.assertEqual(build["parts"][2]["state"], "done")
+
+    def test_v1_stage_values_map_to_stations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fl = self.fl(tmp, v2=False)
+            for stage, station in {"brief": "triage", "tasks": "build", "prs": "land"}.items():
+                line = factory.line({"stage": stage, "waiting_on": "you", "steps": []}, fl)
+                self.assertEqual(line["at"], station)
+                self.assertFalse(line["factory"])
+            line = factory.line({"stage": "groom", "waiting_on": "chopchop", "steps": []}, fl)
+            self.assertEqual(line["at"], "intake")     # nothing written yet
+
+    def test_a_legacy_feature_skips_intake_and_triage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            steps = [{"id": "groom", "state": "skipped"}, {"id": "brief", "state": "skipped"}]
+            line = factory.line({"stage": "spec", "waiting_on": "you", "steps": steps}, self.fl(tmp, v2=False))
+            self.assertEqual([s["state"] for s in line["stations"]][:4], ["skipped", "skipped", "done", "waiting"])
+
+    def test_a_broken_row_has_no_stations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            line = factory.line({"stage": None, "error": "x"}, self.fl(tmp))
+            self.assertEqual(line["stations"], [])
+
+
+@unittest.skipUnless(NODE, "needs node to run the page functions")
+class LinePage(unittest.TestCase):
+    def test_doc_paths_per_layout(self):
+        got = run_page(["dp", "docId"], ["DOC_PATH", "DOC_KEYS"],
+                       'const v2 = {paths: {scope: "scope.md", design: "design.md", spec: "spec.md"}};'
+                       'console.log(JSON.stringify([dp(v2, "brief"), dp(v2, "scope"), dp(v2, "design"), dp({}, "brief"),'
+                       ' dp(null, "spec"), docId(v2, "scope.md"), docId({}, "design/design.md")]));')
+        self.assertEqual(got, ["scope.md", "scope.md", "design.md", "requirements/brief.md", "spec/spec.md", "brief", "design"])
+
+    def test_line_falls_back_to_the_old_steps(self):
+        got = run_page(["lineOf", "stationOf"], [],
+                       'const a = {line: {stations: [{id: "intake"}], at: "intake"}, stage: "groom", steps: [{id: "groom"}]};'
+                       'const b = {line: {stations: []}, stage: "prs", steps: [{id: "groom"}]};'
+                       'console.log(JSON.stringify([lineOf(a)[0].id, lineOf(b)[0].id, stationOf(a), stationOf({stage: "done"})]));')
+        self.assertEqual(got, ["intake", "groom", "intake", "done"])
+
+    def test_tab_words_per_layout(self):
+        got = run_page(["tabLabel"], [],
+                       'console.log(JSON.stringify([tabLabel({layout: 2, factory: true}, "brief", "Brief"),'
+                       ' tabLabel({layout: 1}, "brief", "Brief"), tabLabel({factory: true}, "tasks", "Tasks"),'
+                       ' tabLabel({}, "review", "Review"), tabLabel({land: {}}, "review", "Review")]));')
+        self.assertEqual(got, ["Scope", "Brief", "Build", "Review", "Land"])
+
+    def test_factory_mark_and_six_station_bars(self):
+        text = page()
+        self.assertIn('"Factory"', body(text, "factoryMark"))
+        self.assertIn("factoryMark(f)", body(text, "featureCard"))
+        self.assertIn("factoryMark(f)", body(text, "titleBlock"))
+        self.assertIn("lineOf(f)", body(text, "progressCard"))
+        self.assertIn("--n:", body(text, "progressCard"))
+
+
+if __name__ == "__main__":
+    unittest.main()

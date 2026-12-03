@@ -25,12 +25,12 @@ import subprocess
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
-from chopchoplib import changes, diagrams, events, features, lists, plain, stage
+from chopchoplib import changes, diagrams, events, features, layout, lists, plain, stage
 from chopchoplib import tasks as tasklib
 from chopchoplib.config import load_config
 from chopchoplib.features import parse_front_matter
 
-from . import md
+from . import factory, md
 from .watch import stamp, updated
 
 DOC_TYPES = (".md", ".json")
@@ -40,20 +40,7 @@ EVENTS = 200
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#@+-]{0,120}$")
 MERMAID_FENCE = re.compile(r"(?ms)^```mermaid[^\n]*\n.*?^```[ \t]*$")
 
-KNOWN_DOCS = [
-    ("requirement", "requirements/requirement.md", "Requirement, as given"),
-    ("grooming", "requirements/grooming.md", "Grooming notes"),
-    ("brief", "requirements/brief.md", "Brief"),
-    ("design", "design/design.md", "Design"),
-    ("options", "design/options.md", "Design options"),
-    ("spec", "spec/spec.md", "Spec"),
-    ("plan", "tasks/plan.md", "Task plan"),
-    ("status", "tasks/status.md", "Task status"),
-    ("changelog", "tasks/changelog.md", "Changes found while building"),
-    ("check", "check.md", "Check report"),
-    ("comments", "comments.md", "Review comments report"),
-]
-EXTRA_DOC_DIRS = ["", "requirements", "design", "spec"]
+EXTRA_DOC_DIRS = ["", "requirements", "design", "spec"]   # v1 only: v2 keeps its documents on top
 GATES = [("brief", "you"), ("design", "lead"), ("spec", "you")]
 COLUMNS = ["todo", "building", "committed", "review", "done"]
 
@@ -147,11 +134,11 @@ def workspace_info(ws):
 
 
 def all_features(ws):
-    """(features, broken). A folder that cannot be read is listed as broken, so the page still loads."""
+    """(features, broken). v1 folders (in _chopchop/) and v2 folders (in features/), from the layout.
+    A folder that cannot be read is listed as broken, so the page still loads."""
     good, broken = [], []
-    root = Path(ws)
     try:
-        folders = sorted(root.iterdir(), key=lambda p: p.name)
+        folders = layout.workspace(ws).feature_dirs()
     except OSError:
         return good, broken
     for p in folders:
@@ -264,7 +251,7 @@ def list_origin(f, row):
     """Where a feature made by a list stands: {number, folder, item, step, reason, text}. None for a feature with no
     `via: "list NNN"` in its brief. Such a feature has no lead and no design or spec gate for a person."""
     try:
-        m = VIA_RE.match(str(front_matter(stage.paths(f)["brief"]).get("via") or "").strip())
+        m = VIA_RE.match(str(front_matter(f.layout.scope).get("via") or "").strip())
     except Exception:  # noqa: BLE001
         m = None
     if not m:
@@ -288,8 +275,9 @@ def list_origin(f, row):
     return out
 
 
-def feature_row(f):
-    """stage.read() for one feature, plus key and updated. A feature made by a list gets the list's own step."""
+def feature_row(f, cfg=None):
+    """stage.read() for one feature, plus key, updated and the factory line (six stations).
+    A feature made by a list gets the list's own step."""
     try:
         row = stage.read(f)
         row["key"] = text_or_none(f.epic)
@@ -310,27 +298,73 @@ def feature_row(f):
             for s in row.get("steps") or []:
                 if s.get("id") in ("prs", "done"):
                     s["state"] = "now" if s["id"] == "prs" else "todo"
+    fl = f.layout
+    row["layout"] = fl.version
+    try:
+        row["line"] = factory.line(row, fl, cfg, factory.triage_size(fl) if fl.is_v2 else None, factory.proof_view(fl))
+    except Exception:  # noqa: BLE001  the line is extra: a bug in it must not hide the feature
+        row["line"] = {"stations": [], "at": None, "factory": fl.is_v2, "waiting_on": None, "waiting_who": None}
+    row["factory"] = row["line"]["factory"]
     return row
 
 
 def home(ws):
     ws = Path(ws)
+    cfg = factory.load_cfg(ws)
     good, broken = all_features(ws)
-    rows = [feature_row(f) for f in good] + [broken_row(*b) for b in broken]
+    rows = [feature_row(f, cfg) for f in good] + [broken_row(*b) for b in broken]
     rows.sort(key=lambda r: (r["number"], r["folder"]))
+    try:
+        waits = factory.waiting(ws, rows, cfg)
+    except Exception:  # noqa: BLE001  the waiting list is extra: a bug in it must not take the home page down
+        waits = []
     return {"workspace": workspace_info(ws), "features": rows, "prs": pr_list(ws)["prs"],
-            "lists": list_index(ws)["lists"], "system": system_path(ws) is not None, "generated": stamp()}
+            "lists": list_index(ws)["lists"], "system": system_path(ws) is not None, "generated": stamp(),
+            "waiting": waits, "lessons": {"mode": factory.lessons_mode(cfg),
+                                          "open": sum(1 for x in waits if x["kind"] == "lesson")}}
+
+
+def lessons(ws):
+    """/api/lessons: the open proposals with yes and no, the log, and the numbers over time."""
+    return factory.lessons(ws, factory.load_cfg(ws), md.render)
+
+
+def decide_lesson(ws, lid, body):
+    """POST /api/lessons/<id>: {"action": "take"} or {"action": "drop", "why": "..."}. It calls the lessons script."""
+    if not isinstance(body, dict):
+        raise ApiError("Send {\"action\": \"take\"} or {\"action\": \"drop\", \"why\": \"...\"}.")
+    try:
+        return factory.decide(ws, lid, str(body.get("action") or ""), body.get("why"))
+    except factory.LessonError as e:
+        err = ApiError(str(e))
+        err.status = e.status
+        raise err
 
 
 # --------------------------------------------------------------------------- one feature
 
 
+# v1 features keep their old document keys, so old links (#/f/1/doc/brief) still work.
+V1_KEYS = {"scope": "brief", "triage_notes": "grooming", "proof": "check", "land": "comments"}
+TASK_DOCS = [("plan", "tasks/plan.md", "Task plan"), ("status", "tasks/status.md", "Task status"),
+             ("changelog", "tasks/changelog.md", "Changes found while building")]
+GATE_LABELS = {"brief": "Brief", "scope": "Scope", "design": "Design", "spec": "Spec"}
+
+
+def doc_key(fl, name):
+    """The page's key for a layout document: v2 uses the layout name, v1 its old key."""
+    return name if fl.is_v2 else V1_KEYS.get(name, name)
+
+
 def doc_list(f):
-    """Every document of a feature that a person may want to read."""
+    """Every document of a feature that a person may want to read, in line order:
+    requirement, scope, design, spec, the task files, proof, land. Then any other .md file."""
+    fl = f.layout
     root = Path(f.path)
+    gate_keys = {doc_key(fl, "scope"), "design", "spec"}
     out, seen = [], set()
 
-    def add(key, rel, label):
+    def add(key, rel, label, station=None):
         path = root.joinpath(*rel.split("/"))
         if not path.is_file() or rel in seen:
             return
@@ -338,18 +372,23 @@ def doc_list(f):
         text = read_text(path)
         meta = front_matter(path)
         out.append({
-            "key": key, "path": rel, "label": label, "updated": mtime(path),
+            "key": key, "path": rel, "label": label, "updated": mtime(path), "station": station,
             "title": text_or_none(meta.get("title")), "status": text_or_none(meta.get("status")),
             "approved_by": text_or_none(meta.get("approved_by")), "approved_on": text_or_none(meta.get("approved_on")),
             "reviewed_by": text_or_none(meta.get("reviewed_by")), "reviewed_on": text_or_none(meta.get("reviewed_on")),
             "changed": bool(meta.get("changed_since_approval")), "ok": stage.approved(meta),
             "agent_reviewed": stage.reviewed(meta, path),
-            "gate": key in dict(GATES), "summary": plain.summary_points(text, 3),
+            "gate": key in gate_keys, "summary": plain.summary_points(text, 3),
         })
 
-    for key, rel, label in KNOWN_DOCS:
-        add(key, rel, label)
-    for folder in EXTRA_DOC_DIRS:
+    paths = factory.doc_paths(fl)
+    for name in layout.DOCUMENTS:
+        if name == "proof":
+            for key, rel, label in TASK_DOCS:
+                add(key, rel, label, "build")
+        if paths.get(name):
+            add(doc_key(fl, name), paths[name], factory.doc_label(fl, name), factory.DOC_STATION.get(name))
+    for folder in (EXTRA_DOC_DIRS if not fl.is_v2 else [""]):
         here = root / folder if folder else root
         try:
             extra = sorted(p for p in here.glob("*.md") if p.is_file())
@@ -361,12 +400,16 @@ def doc_list(f):
     return out
 
 
-def gates(f):
-    """The three places where a person says yes: who, and whether they did."""
-    paths = stage.paths(f)
+def gates(f, cfg=None):
+    """The three places where a person says yes: who, and whether they did.
+    v1: brief (you), design (the lead), spec (you). v2: scope, design, spec, with who from the config."""
+    fl = f.layout
+    size = factory.triage_size(fl) if fl.is_v2 else None
     out = []
-    for key, who in GATES:
-        path = paths[key]
+    for key in fl.gates:
+        path = fl.gate_doc(key)
+        doc = "scope" if key in ("brief", "scope") else key
+        who = factory.cfg_gate(cfg, doc, size) if fl.is_v2 else dict(GATES)[key]
         exists = path.is_file()
         meta = front_matter(path) if exists else {}
         status = str(meta.get("status") or "")
@@ -384,7 +427,9 @@ def gates(f):
         else:
             state = "open"
         out.append({
-            "id": key, "label": stage.LABELS[key], "who": stage.WHO[who], "exists": exists, "state": state,
+            "id": key, "label": GATE_LABELS[key], "who": stage.WHO.get(who) or factory.GATE_WHO.get(who, who),
+            "gate_who": who, "station": "triage" if doc == "scope" else doc, "path": factory.rel(fl, path),
+            "exists": exists, "state": state,
             "status": status or None, "approved_by": text_or_none(meta.get("approved_by")),
             "approved_on": text_or_none(meta.get("approved_on")),
             "reviewed_by": text_or_none(meta.get("reviewed_by")), "reviewed_on": text_or_none(meta.get("reviewed_on")),
@@ -606,25 +651,35 @@ def pr_links(prs, run, tasks):
 
 def feature(ws, number):
     f = find_feature(ws, number)
-    row = feature_row(f)
-    auto = read_json(stage.paths(f)["auto"])
+    fl = f.layout
+    cfg = factory.load_cfg(ws)
+    row = feature_row(f, cfg)
+    auto = read_json(fl.auto)
     out = dict(row)
     out["counts"] = {"tasks": row.get("tasks"), "comments": row.get("comments")}
     out["docs"] = doc_list(f)
+    out["paths"] = {k: v for k, v in factory.doc_paths(fl).items()}
     out["tasks"] = task_list(f, auto)
     out["events"] = list(reversed(events.read(f, EVENTS)))
-    out["comments"] = comments(stage.paths(f)["comments"])
-    out["gates"] = gates(f)
+    out["comments"] = comments(fl.comments_dir)
+    out["gates"] = gates(f, cfg)
     out["run"] = run_view(auto)
     add_repo_places(out["run"], auto, f, ws)
     out["links"] = pr_links(out["comments"]["prs"], out["run"], out["tasks"])
     out["changes"] = spec_changes(f, out["tasks"])
+    # The factory stations, each None until its file is written (CONTRACTS section 5).
+    out["scope"] = factory.scope_view(fl)
+    out["reviews"] = factory.review_reports(fl, [t["id"] for t in out["tasks"]])
+    out["land"] = factory.land_view(fl)
+    out["proof"] = factory.proof_view(fl)
+    out["numbers"] = factory.numbers_view(fl)
+    out["lessons"] = [x for x in factory.open_proposals(ws, cfg) if x.get("feature") == f.name]
     return out
 
 
 def spec_changes(f, tasks):
     """The files the spec adds, changes and deletes, per repo, for the Changes view. None without a spec."""
-    spec = read_json(stage.paths(f)["spec_json"])
+    spec = read_json(f.layout.spec_json)
     if not isinstance(spec, dict):
         return None
     try:
@@ -852,7 +907,7 @@ def list_row(folder, full=False):
                                   "spec_reviewed": fr["status"].get("spec_reviewed")}
                 row["step"] = built_step(it.get("step"), fr)
                 if full:
-                    auto = read_json(stage.paths(f)["auto"])
+                    auto = read_json(f.layout.auto)
                     row["links"] = pr_links(fr["prs"], run_view(auto), task_list(f, auto))
             except (NotFound, TypeError):
                 row["feature"] = {"number": it["feature"], "missing": True}
@@ -1012,7 +1067,7 @@ def doc(ws, number, rel):
 
 
 def system_path(ws):
-    path = Path(ws) / "system" / "system-map.md"
+    path = layout.workspace(ws).system_map_md   # notes/ (v2) or system/ (v1)
     try:
         if not path.is_file():
             return None
@@ -1026,6 +1081,6 @@ def system(ws):
     path = system_path(ws)
     if path is None:
         raise NotFound("No system map yet. /chopchop:learn writes it.")
-    out = render_file(path, "system/system-map.md")
+    out = render_file(path, path.relative_to(Path(ws)).as_posix())
     out["title"] = "System map"
     return out

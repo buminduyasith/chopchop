@@ -682,7 +682,7 @@ h1, h2, h3 { font-family: var(--font-sans); color: var(--text); }
 .fcard2 .pill { justify-self: start; }
 .fcard2 .fstatus { color: var(--text2); }
 .fcard2 .fprog { display: grid; gap: var(--space-2); }
-.minibars { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+.minibars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
 .minibars span { height: 6px; border-radius: var(--radius-pill); background: var(--track); }
 .minibars .b-done { background: var(--okBar); } .minibars .b-wait, .minibars .b-now { background: var(--warnBar); }
 .fcard2 .fsum { margin: 0; padding-left: 1.2em; color: var(--text2); font-size: var(--text-md); display: grid; gap: var(--space-1); }
@@ -762,6 +762,40 @@ h1, h2, h3 { font-family: var(--font-sans); color: var(--text); }
 .dcard .dpick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text2); font-size: var(--text-sm); }
 .dcard .dpick p { margin: 0; }
 .dcard .dcount { align-self: center; color: var(--muted); font-size: var(--text-sm); }
+/* ---------------------------------------------------------------- the factory line and its stations */
+.progress .bars { grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr)); }
+.progress .gate { font-size: var(--text-xs); color: var(--muted); }
+.progress .parts { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.progress .parts span { font-size: 12px; padding: 0 6px; border-radius: var(--radius-pill); background: var(--chip); color: var(--text2); }
+.progress .parts span.p-done { background: var(--okSoft); color: var(--ok); }
+.progress .parts span.p-now, .progress .parts span.p-waiting { background: var(--warnSoft); color: var(--warnText); font-weight: var(--weight-semibold); }
+.pill.fac { background: var(--purpleSoft); color: var(--purple); }
+.ftitle { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* scope, build reviews, land, proof, lessons and the waiting list */
+.fact { display: grid; gap: var(--space-5); margin-bottom: var(--space-7); }
+.fact .rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.fact .rows > li { padding: var(--space-3) 0; border-top: 1px solid var(--divider); display: grid; gap: var(--space-1); min-width: 0; }
+.fact .rows > li:first-child { border-top: 0; }
+.fact .rowhead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.fact .rowhead .id { font: var(--weight-medium) var(--text-sm) var(--font-mono); color: var(--text2); }
+.fact .rowhead .r { margin-left: auto; color: var(--muted); font-size: var(--text-sm); }
+.fact .facts { margin: 0; padding-left: 1.2em; color: var(--text2); font-size: var(--text-md); }
+.fact .say { border-left: 3px solid var(--accent); padding: var(--space-2) var(--space-3); background: var(--band); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.fact .to-you { border: 1px solid var(--warnBorder); background: var(--warnSoft); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); }
+.fact .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
+.fact .num { background: var(--band); border: 1px solid var(--bandBorder); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); }
+.fact .num b { display: block; font-size: var(--text-h3); font-variant-numeric: tabular-nums; }
+.fact .num span { color: var(--muted); font-size: var(--text-sm); }
+.fact .why { width: 100%; min-height: var(--touch-min); padding: var(--space-2) var(--space-3); border: 1px solid var(--cardBorder); border-radius: var(--radius-md); background: var(--surface); }
+.fact .yesno { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.fact .yesno .btn { min-height: var(--touch-min); font-size: var(--text-sm); padding: 6px 14px; border-radius: var(--radius-md); }
+.fact .trend { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.fact .trend th, .fact .trend td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--divider); }
+.fact .trend th { color: var(--muted); font-weight: var(--weight-medium); }
+.fact .spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; vertical-align: middle; }
+.fact .spark i { width: 6px; background: var(--accent); border-radius: 2px 2px 0 0; min-height: 2px; }
+.fact .scroll { overflow-x: auto; }
+.waitlist { margin-bottom: var(--space-7); }
 </style>
 </head>
 <body>
@@ -792,11 +826,9 @@ const MERMAID_SRI = "sha256-WB7X10vZBI0OOpE2OSfXLvIpQtdyJUayf3zCnjU5Drg=";
 
 const NS = "http://www.w3.org/2000/svg";
 const WHO = { you: "you", lead: "the lead", ba: "the BA", reviewers: "the reviewers", chopchop: "chopchop" };
-const STEPS = [["groom", "Groom"], ["brief", "Brief"], ["design", "Design"], ["spec", "Spec"], ["changes", "Files"], ["tasks", "Tasks"],
-               ["build", "Build"], ["prs", "Review"], ["done", "Done"]];
 const STEP_WORD = { done: "done", now: "now", waiting: "waiting", todo: "", skipped: "skipped" };
 const TABS = [["overview", "Overview"], ["brief", "Brief"], ["design", "Design"], ["spec", "Spec"], ["tasks", "Tasks"],
-              ["review", "Review"], ["activity", "Activity"]];
+              ["proof", "Proof"], ["review", "Review"], ["activity", "Activity"]];
 const DOC_PATH = { brief: "requirements/brief.md", design: "design/design.md", spec: "spec/spec.md" };
 const DOC_MISSING = {
   brief: "The brief is not written yet. Grooming writes it, after the questions are answered.",
@@ -806,7 +838,26 @@ const DOC_MISSING = {
 // What an empty document tab says. A feature made by a list has no lead: the list's writer writes the design and the spec.
 const LIST_MISSING = { design: "The design is not written yet. The list's writer writes it.",
                        spec: "The spec is not written yet. The list's writer writes it, after the design." };
-function docMissing(f, id) { return f.list && LIST_MISSING[id] ? LIST_MISSING[id] : DOC_MISSING[id]; }
+function docMissing(f, id) {
+  if (id === "brief" && f.layout === 2) return "The scope is not written yet. Triage writes it, after the questions are answered.";
+  return f.list && LIST_MISSING[id] ? LIST_MISSING[id] : DOC_MISSING[id];
+}
+// The factory line: six stations. Proof is the last part of build.
+const STATIONS = [["intake", "Intake"], ["triage", "Triage"], ["design", "Design"], ["spec", "Spec"], ["build", "Build"], ["land", "Land"]];
+const GATE_STATION = { brief: "triage", scope: "triage", design: "design", spec: "spec" };
+const GATE_WHO_TEXT = { you: "You say yes", lead: "The lead says yes", agent: "An agent checks it", none: "No yes needed" };
+// A document of the line, by key, inside this feature's folder. v2 keeps them on top (scope.md), v1 in folders.
+const DOC_KEYS = { brief: "scope", scope: "scope", requirement: "requirement", design: "design", spec: "spec", proof: "proof", land: "land" };
+function dp(f, id) {
+  const k = DOC_KEYS[id];
+  if (k && f && f.paths && f.paths[k]) return f.paths[k];
+  return DOC_PATH[id === "scope" ? "brief" : id] || null;
+}
+function docId(f, path) {   // the tab key of a document path: "brief" for the scope of either layout
+  return ["brief", "design", "spec"].find(function (k) { return dp(f, k) === path; });
+}
+function lineOf(f) { return f.line && f.line.stations && f.line.stations.length ? f.line.stations : (f.steps || []); }
+function stationOf(f) { return f.stage === "done" ? "done" : ((f.line && f.line.at) || f.stage || ""); }
 const COLS = [["todo", "Todo"], ["building", "Building"], ["committed", "Committed"], ["review", "In review"], ["done", "Done"]];
 const VERDICT = { real: "Real problem", "false-positive": "Reviewer is mistaken", negotiable: "Fair, but not for this PR",
                   question: "Question", praise: "Praise", outdated: "Outdated" };
@@ -949,7 +1000,7 @@ async function answer(res) {
 function docKey(n, path) { return n + "|" + path; }
 function docPath(r, f) {
   const key = r.doc || "";
-  if (DOC_PATH[key]) return DOC_PATH[key];
+  if (DOC_KEYS[key]) return dp(f, key);
   if (f && Array.isArray(f.docs)) {
     const hit = f.docs.find(function (d) { return d.key === key; });
     if (hit) return hit.path;
@@ -959,7 +1010,7 @@ function docPath(r, f) {
 function docsFor(r, f) {
   if (r.view !== "feature") return [];
   if (r.tab === "doc") { const p = docPath(r, f); return p ? [p] : []; }
-  if (r.tab === "compare") return [DOC_PATH.design, DOC_PATH.spec];
+  if (r.tab === "compare") return [dp(f, "design"), dp(f, "spec")];
   if (r.tab === "tasks" && r.task && f && Array.isArray(f.tasks)) {
     const t = f.tasks.find(function (x) { return x.id === r.task; });
     return t ? [t.path] : [];
@@ -1026,7 +1077,7 @@ function parseRoute() {
     if (r.tab === "doc") { r.doc = seg.slice(3).join("/"); if (!r.doc) r.tab = "overview"; }
     else if (r.tab === "tasks") r.task = seg[3] || null;
     else if (r.tab === "changes") r.file = seg.slice(3).join("/") || null;
-    else if (["overview", "review", "activity", "compare"].indexOf(r.tab) < 0) return { view: "lost" };
+    else if (["overview", "review", "activity", "compare", "proof"].indexOf(r.tab) < 0) return { view: "lost" };
     return r;
   }
   if (seg[0] === "pr" && seg[1] && seg.length === 2) return { view: "pr", slug: seg[1] };
@@ -1135,14 +1186,15 @@ function featSig(r) {
   const f = S.feature[r.n];
   if (!f) return ["none", S.featErr[r.n] || null];
   const head = [f.title, f.key, f.number, f.steps, f.waiting_on, f.waiting_who, f.waiting, f.next, f.counts, f.gates, f.error,
-                f.stage, f.auto && f.auto.stopped, f.auto && f.auto.current];
+                f.stage, f.auto && f.auto.stopped, f.auto && f.auto.current, f.line, f.scope, f.land, f.reviews, f.lessons];
   let part = null;
   if (r.tab === "overview") part = f;
   else if (r.tab === "doc") {
     const p = docPath(r, f);
     part = [p, p && S.docs[docKey(r.n, p)], S.source, p && S.notes[docKey(r.n, p)], p && S.notesBusy[docKey(r.n, p)]];
   }
-  else if (r.tab === "compare") part = [S.docs[docKey(r.n, DOC_PATH.design)], S.docs[docKey(r.n, DOC_PATH.spec)]];
+  else if (r.tab === "compare") part = [S.docs[docKey(r.n, dp(f, "design"))], S.docs[docKey(r.n, dp(f, "spec"))]];
+  else if (r.tab === "proof") part = [f.proof, f.reviews];
   else if (r.tab === "tasks") {
     const t = r.task && (f.tasks || []).find(function (x) { return x.id === r.task; });
     part = [f.tasks, f.run, S.taskFilter[r.n], r.task, t && S.docs[docKey(r.n, t.path)]];
@@ -1246,7 +1298,7 @@ function whoRank(f) {
   return f.waiting_on in order ? order[f.waiting_on] : 5;
 }
 function stepLine(f) {
-  const steps = f.steps || [];
+  const steps = lineOf(f);
   const line = el("div", { class: "sline", role: "img" });
   let at = 0;
   steps.forEach(function (s, i) {
@@ -1254,7 +1306,7 @@ function stepLine(f) {
     if (s.state === "now" || s.state === "waiting") at = i + 1;
   });
   const done = reallyDone(f);
-  const text = done ? "All 8 steps done" : (at ? "Step " + at + " of " + steps.length + ": " + f.label : (f.label || ""));
+  const text = done ? "All " + steps.length + " steps done" : (at ? "Step " + at + " of " + steps.length + ": " + f.label : (f.label || ""));
   line.setAttribute("aria-label", text);
   return [line, el("div", { class: "scap" }, el("span", null, text))];
 }
@@ -1287,12 +1339,12 @@ const WHO_PILL = { you: ["warn", "Your turn"], lead: ["accent", "With your lead"
 function featureCard(f) {
   const card = el("article", { class: "card fcard2" });
   card.append(el("div", { class: "ft2" }, el("span", { class: "chipid" }, pad3(f.number)),
-                 el("a", { class: "fttl", href: fhash(f.number) }, f.title || f.folder), f.key ? el("span", { class: "meta" }, f.key) : null));
+                 el("a", { class: "fttl", href: fhash(f.number) }, f.title || f.folder), f.key ? el("span", { class: "meta" }, f.key) : null, factoryMark(f)));
   if (f.error) { card.append(el("p", { class: "meta mono" }, f.error)); return card; }
   const pillInfo = builtOnly(f) ? ["accent", f.list.text] : (f.stage === "done" ? ["ok", "Done"] : WHO_PILL[f.waiting_on]);
   if (pillInfo) card.append(el("span", { class: "pill " + pillInfo[0] }, ico(reallyDone(f) ? "check" : (f.waiting_on === "you" ? "hand" : "clock")), pillInfo[1]));
   card.append(el("p", { class: "fstatus" }, statusSentence(f)));
-  const steps = f.steps || [];
+  const steps = lineOf(f);
   if (steps.length) {
     const at = steps.findIndex(function (st) { return st.state === "now" || st.state === "waiting"; });
     const mini = el("div", { class: "minibars", role: "img", "aria-label": reallyDone(f) ? "All steps done" : "Step " + (at + 1) + " of " + steps.length });
@@ -1348,7 +1400,7 @@ function listCard(l) {
 }
 function matchesHome(f) {
   const q = S.filters.q.trim().toLowerCase();
-  if (S.filters.step && f.stage !== S.filters.step) return false;
+  if (S.filters.step && stationOf(f) !== S.filters.step) return false;
   if (S.filters.who) {
     const who = f.stage === "done" || !f.waiting_on ? "none" : f.waiting_on;
     if (who !== S.filters.who) return false;
@@ -1431,7 +1483,7 @@ function viewHome(root) {
                                  on: { input: function (e) { S.filters.q = e.target.value; refill(); } } });
     const step = el("select", { id: "f-step", "aria-label": "Step", on: { change: function (e) { S.filters.step = e.target.value; refill(); } } },
                     el("option", { value: "" }, "Any step"),
-                    STEPS.map(function (s) { return el("option", { value: s[0], selected: S.filters.step === s[0] }, s[1]); }));
+                    STATIONS.concat([["done", "Done"]]).map(function (s) { return el("option", { value: s[0], selected: S.filters.step === s[0] }, s[1]); }));
     const who = el("select", { id: "f-who", "aria-label": "Waiting on", on: { change: function (e) { S.filters.who = e.target.value; refill(); } } },
                    el("option", { value: "" }, "Waiting on anyone"),
                    [["you", "Waiting on you"], ["lead", "Waiting on the lead"], ["ba", "Waiting on the BA"],
@@ -1484,7 +1536,9 @@ function waitLine(f) {
 }
 function gateView(f, g) {
   // What to show for one approval: a mark (or none) and one plain line.
-  const step = (f.steps || []).find(function (s) { return s.id === g.id; }) || {};
+  const st = g.station || GATE_STATION[g.id];
+  const step = (f.line && f.line.stations || []).find(function (s) { return s.id === st; }) ||
+               (f.steps || []).find(function (s) { return s.id === g.id; }) || {};
   if (g.state === "agent-reviewed") return { mark: "done", text: "Reviewed by an agent, not a person" + (g.reviewed_by ? " (" + g.reviewed_by + ")" : "") };
   if (g.state === "approved") {
     return { mark: "done", text: "Approved" + (g.approved_by ? " by " + g.approved_by : "") + (g.approved_on ? " on " + g.approved_on : "") };
@@ -1494,22 +1548,31 @@ function gateView(f, g) {
   if (step.state === "skipped") return { mark: "skip", text: "Skipped. This feature started without one." };
   if (g.state === "missing") return { mark: null, text: "Not written yet" };
   if (f.list && g.id !== "brief") return { mark: "todo", text: "No person approves this one. The list's agent review checks it." };
+  if (g.gate_who === "agent" || g.gate_who === "none") return { mark: "todo", text: g.gate_who === "agent" ? "An agent checks this one. No person approves it." : "No approval is needed here." };
   if (step.state === "waiting") return { mark: "wait", text: "Waiting for " + g.who + " to approve it" };
   if (step.state === "done") return { mark: "todo", text: "No approval on record" };
   return { mark: "todo", text: "Not approved yet. " + (g.who === "you" ? "You approve it." : "The lead approves it.") };
 }
+function tabLabel(f, id, label) {
+  // v1 features keep today's words. The factory line says Scope, Build and Land.
+  if (id === "brief" && f.layout === 2) return "Scope";
+  if (id === "tasks" && f.factory) return "Build";
+  if (id === "review" && (f.factory || f.land)) return "Land";
+  return label;
+}
 function tabRow(f, r) {
   const n = f.number;
   const gates = {};
-  (f.gates || []).forEach(function (g) { gates[g.id] = g; });
+  (f.gates || []).forEach(function (g) { gates[g.id === "scope" ? "brief" : g.id] = g; });
   const tc = (f.counts && f.counts.tasks) || {};
   const cc = (f.counts && f.counts.comments) || {};
   const nav = el("nav", { class: "tabs", "aria-label": "Parts of this feature", data: { keep: "tabs" } });
   for (const [id, label] of TABS) {
+    if (id === "proof" && !f.factory && !f.proof) continue;   // v1 features look as they do today
     const isDoc = id in DOC_PATH;
     const href = id === "overview" ? fhash(n) : (isDoc ? fhash(n) + "/doc/" + id : fhash(n) + "/" + id);
-    const on = isDoc ? (r.tab === "doc" && (r.doc === id || r.doc === DOC_PATH[id])) : r.tab === id;
-    const a = el("a", { href: href, "aria-current": on ? "page" : null }, label);
+    const on = isDoc ? (r.tab === "doc" && (r.doc === id || r.doc === dp(f, id) || (id === "brief" && r.doc === "scope"))) : r.tab === id;
+    const a = el("a", { href: href, "aria-current": on ? "page" : null }, tabLabel(f, id, label));
     if (isDoc && gates[id]) {
       const g = gates[id], gv = gateView(f, g);
       if (g.state === "missing") a.classList.add("off");
@@ -1524,10 +1587,12 @@ function tabRow(f, r) {
       else a.title = plural(f.changes.total, "file") + " the spec adds, changes or deletes";
     }
     if (id === "review") {
-      const need = (cc.undecided || 0) + (cc["new"] || 0);
+      const lc = (f.land && f.land.counts) || {};
+      const need = (cc.undecided || 0) + (cc["new"] || 0) + (lc.to_you || 0);
       if (need) { a.append(mark("wait"), el("span", { class: "n" }, String(need))); a.title = need + " need a look"; }
-      else if (cc.threads) a.append(el("span", { class: "n" }, String(cc.threads)));
+      else if (cc.threads || lc.comments) a.append(el("span", { class: "n" }, String((cc.threads || 0) + (lc.comments || 0))));
     }
+    if (id === "proof" && !f.proof) { a.classList.add("off"); a.title = "The proof runs once every task is built."; }
     nav.append(a);
   }
   const cmp = r.tab === "compare";
@@ -1579,8 +1644,21 @@ function statusSentence(f) {
   const tb = tasksBuilt(f), cc = (f.counts && f.counts.comments) || {};
   const stopped = Array.isArray(f.tasks) ? f.tasks.filter(function (t) { return t.auto && t.auto.state === "stopped"; })
                 : ((f.auto && f.auto.stopped) || []).map(function (id) { return { id: id }; });
+  const land = f.land || null;
   switch (f.stage) {
     case "done": return "Done. Every task is merged.";
+    // the factory stations (v2)
+    case "intake": return "chopchop is copying the requirement in.";
+    case "triage":
+      if (f.waiting_on === "you") return "Triage has questions for you, or the scope waits for your yes.";
+      if (f.waiting_on === "ba") return "Waiting for the BA to answer the open questions.";
+      return "chopchop is checking every story against the code.";
+    case "proof": return "Every task is built. chopchop is proving it: tests, rules, and the spec item by item.";
+    case "land":
+      if (land && land.text) return land.text;
+      if (f.waiting_on === "you") return "A pull request needs your call.";
+      if (f.waiting_on === "reviewers") return "The pull requests wait for the reviewers.";
+      return "chopchop is opening and watching the pull requests.";
     case "prs":
       if (f.waiting_on === "you" && pendingPrs(f).length) return "Built and pushed. It's waiting for you to open the pull requests.";
       if (f.waiting_on === "you") return plural(cc.undecided || 0, "review comment") + " need your call: fix, reply or skip.";
@@ -1600,18 +1678,21 @@ function statusSentence(f) {
   }
   return f.waiting || "";
 }
+function factoryMark(f) {
+  return f.factory ? el("span", { class: "pill fac", title: "Made on the factory line: intake, triage, design, spec, build, land" }, ico("spark"), "Factory") : null;
+}
 function titleBlock(f) {
   return el("div", { class: "titleblock" },
     el("nav", { class: "crumb", "aria-label": "Where you are" }, el("a", { href: "#/" }, "Features"), el("span", { "aria-hidden": "true" }, "/"),
        el("span", null, "Feature " + pad3(f.number) + (f.key ? " · " + f.key : ""))),
-    el("h1", null, f.title || f.folder),
+    el("div", { class: "ftitle" }, el("h1", null, f.title || f.folder), factoryMark(f)),
     el("p", { class: "status" }, statusSentence(f)),
     f.list ? el("p", { class: "meta" }, "Made by ", el("a", { href: "#/l/" + f.list.number }, "feature list " + pad3(f.list.number)),
                 f.list.item ? " (item " + f.list.item + ")" : "") : null);
 }
 const SUBLABEL = { you: "Waiting on you", lead: "Waiting on the lead", ba: "Waiting on the BA", reviewers: "With the reviewers", chopchop: "In progress" };
 function progressCard(f) {
-  const steps = f.steps || [];
+  const steps = lineOf(f);
   if (!steps.length) return null;
   const at = steps.findIndex(function (s) { return s.state === "now" || s.state === "waiting"; });
   const doneN = steps.filter(function (s) { return s.state === "done"; }).length;
@@ -1619,7 +1700,7 @@ function progressCard(f) {
   const cur = at >= 0 ? steps[at] : null;
   const head = reallyDone(f) ? "All " + steps.length + " steps done"
     : "Step " + (at + 1) + " of " + steps.length + (cur ? " · " + cur.label : "");
-  const bars = el("ol", { class: "bars", "aria-label": "The " + steps.length + " steps" });
+  const bars = el("ol", { class: "bars", "aria-label": "The " + steps.length + " steps", style: "--n:" + steps.length });
   let nextShown = false;
   steps.forEach(function (st, i) {
     let cls = "next", sub = "Later";
@@ -1627,10 +1708,15 @@ function progressCard(f) {
     else if (st.state === "skipped") { cls = "skip"; sub = "Skipped"; }
     else if (st.state === "now" || st.state === "waiting") { cls = st.state === "waiting" ? "wait" : "now"; sub = SUBLABEL[f.waiting_on] || "In progress"; }
     else if (!nextShown) { sub = "Next"; nextShown = true; }
+    // A gate says who says yes there. Build shows its parts: tasks, code, and proof last.
+    const gate = st.gate && st.state !== "done" && st.state !== "skipped" ? el("span", { class: "gate" }, GATE_WHO_TEXT[st.gate] || "") : null;
+    const parts = st.parts && st.state !== "todo" && st.state !== "done" ? el("span", { class: "parts" }, st.parts.map(function (p) {
+      return el("span", { class: "p-" + p.state, title: p.label + ": " + (STEP_WORD[p.state] || "later") }, p.label);
+    })) : null;
     bars.append(el("li", { class: "b-" + cls, "aria-current": i === at ? "step" : null },
-                   el("span", { class: "bar", "aria-hidden": "true" }), el("span", { class: "nm" }, st.label), el("span", { class: "sub" }, sub)));
+                   el("span", { class: "bar", "aria-hidden": "true" }), el("span", { class: "nm" }, st.label), el("span", { class: "sub" }, sub), gate, parts));
   });
-  return el("section", { class: "card progress", "aria-label": "Progress" },
+  return el("section", { class: "card progress", "aria-label": f.line && f.line.stations && f.line.stations.length ? "The line" : "Progress" },
     el("div", { class: "phead" }, el("h2", null, head),
        el("span", { class: "pmeta" }, plural(doneN, "step") + " done" + (skipN ? " · " + skipN + " skipped" : ""))),
     bars);
@@ -1657,8 +1743,27 @@ function actionSteps(f) {
   const out = { title: "", lead: "", steps: [] };
   const who = f.waiting_on;
   if (f.list) return null;     // the list decides each step: no lead, no gate, no run command
-  if (f.stage === "prs" && who === "you" && pendingPrs(f).length) {
-    return null;     // the Pull requests section right under the progress shows each PR with a link to open or create it  } else if (f.stage === "prs" && who === "you") {
+  const run2 = f.factory ? "/chopchop:factory " : "/chopchop:run ";
+  const toYou = ((f.land && f.land.comments) || []).filter(function (c) { return c.to_you; });
+  if (toYou.length) {
+    out.title = toYou.length === 1 ? "Decide on one review comment" : "Decide on " + toYou.length + " review comments";
+    out.lead = "chopchop collected the facts and wrote a reply, but this one is yours to call. Nothing is posted without you.";
+    out.steps.push(["Read the comment, the facts and the reply", "It sits on top of the Land tab.", null, [fhash(n) + "/review", "Open Land"]]);
+    out.steps.push(["Tell chopchop what to do", "Say post the reply, or what to say instead.", run2 + n]);
+    return out;
+  }
+  if (f.stage === "triage" && who === "you") {
+    const sc = f.scope || {};
+    out.title = sc.open_questions ? "Answer the open questions" : "Read the scope and say yes";
+    out.lead = sc.open_questions ? plural(sc.open_questions, "question") + " wait for you. Each has answers to pick and an \"ask the BA\" choice."
+                                 : "This is what we will build, in plain words. Nothing is designed until you agree.";
+    out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/brief", "Open the scope"]]);
+    out.steps.push([sc.open_questions ? "Answer them" : "Say yes, or what to change", "chopchop carries on from there.", sc.open_questions ? run2 + n : run2 + "approve"]);
+    return out;
+  }
+  if ((f.stage === "prs" || f.stage === "land") && who === "you" && pendingPrs(f).length) {
+    return null;     // the Pull requests section right under the progress shows each PR with a link to open or create it
+  } else if (f.stage === "prs" && who === "you") {
     out.title = "Decide on the review comments";
     out.lead = plural(cc.undecided || 0, "comment") + " need your call. Each one is explained in plain words, with a fix and a reply ready.";
     out.steps.push(["Read the comments", "They are grouped by cause, most urgent first.", null, [fhash(n) + "/review", "Open the review"]]);
@@ -1727,7 +1832,7 @@ function viewFeature(root, r) {
       root.append(progressCard(f) || "");
       const act = actionCard(f);
       if (act) root.append(act);
-      if (f.stage === "prs" || f.stage === "done") { const ps = prSection(f); if (ps) root.append(ps); }   // in review: the PRs come first
+      if (f.stage === "prs" || f.stage === "land" || f.stage === "done") { const ps = prSection(f); if (ps) root.append(ps); }   // in review: the PRs come first
     } else {
       const a = actionSteps(f);
       if (a) root.append(el("a", { class: "turnstrip", href: fhash(f.number) }, el("span", { class: "pill warn" }, ico("hand"), "Your turn"),
@@ -1881,7 +1986,7 @@ function overview(root, f) {
   }
   cards.append(ap);
 
-  if (f.stage !== "prs" && f.stage !== "done") {   // before review the section waits at the end of the overview
+  if (f.stage !== "prs" && f.stage !== "land" && f.stage !== "done") {   // before review the section waits at the end of the overview
     const prs = prSection(f, { always: true });
     if (prs) cards.append(prs);
   }
@@ -1894,7 +1999,7 @@ function overview(root, f) {
   const files = el("section", { class: "card" }, cardHead("doc", "Documents"));
   for (const d of f.docs || []) {
     files.append(el("div", { class: "crow" },
-      el("a", { class: "k", href: fhash(n) + "/doc/" + (d.key in DOC_PATH ? d.key : d.path.split("/").map(encodeURIComponent).join("/")) }, d.label),
+      el("a", { class: "k", href: fhash(n) + "/doc/" + (d.key in DOC_PATH && dp(f, d.key) === d.path ? d.key : d.path.split("/").map(encodeURIComponent).join("/")) }, d.label),
       el("span", { class: "r" }, d.updated ? when(d.updated) : "")));
   }
   if (!(f.docs || []).length) files.append(el("p", { class: "muted" }, "No documents yet."));
@@ -1971,7 +2076,7 @@ function docTab(root, f, r) {
     return;
   }
   const d = S.docs[docKey(f.number, path)];
-  const missing = docMissing(f, Object.keys(DOC_PATH).find(function (k) { return DOC_PATH[k] === path; }));
+  const missing = docMissing(f, docId(f, path));
   const pathChip = el("span", { class: "path" }, path);
   const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
   root.append(docPane(docKey(f.number, path), d, { missing: missing, extra: extra }));
@@ -1979,7 +2084,7 @@ function docTab(root, f, r) {
 function compare(root, f) {
   const grid = el("div", { class: "compare" });
   for (const id of ["design", "spec"]) {
-    const key = docKey(f.number, DOC_PATH[id]);
+    const key = docKey(f.number, dp(f, id));
     const d = S.docs[key];
     const pane = el("section", { class: "pane", "aria-label": id === "design" ? "Design" : "Spec" });
     const gate = (f.gates || []).find(function (g) { return g.id === id; });
