@@ -16,15 +16,15 @@ Usage
 
 REF is a feature (number, epic key or part of the name). With one feature it can be left out.
 
-Files, in _chopchop/<feature>/:
-  design/design.md          for leads: 12 fixed sections (chopchop writes it, the script fills 4 blocks)
-  design/options.md         the choices (the script writes it from work/options.json)
-  design/architecture.json  the high-level design (written with the diagram skill)
-  design/flow.json          the main flow, with failure answers (written with the diagram skill)
-  work/options.json         the choices as data (the architect helper writes it)
-  work/answers.json         the questions asked and the answers
-  requirements/brief.md     what to build, approved by a person (from grooming, when there is one)
-  requirements/grooming.md  the questions already asked, and their answers (when there is one)
+Files, in the feature folder (v2 place first, then the older v1 place; layout.py knows both):
+  design.md (design/design.md)       for leads: 12 fixed sections (chopchop writes it, the script fills 4 blocks)
+  work/design/options.md (design/)   the choices (the script writes it from work/options.json)
+  work/design/architecture.json      the high-level design (written with the diagram skill)
+  work/design/flow.json              the main flow, with failure answers (written with the diagram skill)
+  work/options.json                  the choices as data (the architect helper writes it)
+  work/answers.json                  the questions asked and the answers
+  scope.md (requirements/brief.md)   what to build, approved by a person (from triage, when there is one)
+  work/triage.md (requirements/grooming.md)   the questions already asked, and their answers
 
 Everything is Markdown. The dashboard skill shows it: --open starts it.
 
@@ -48,8 +48,9 @@ if not (TASKS / "scripts" / "chopchoplib" / "designdoc.py").is_file():
     sys.exit("Error: design needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import board, cite, designdoc, diagrams, events, features, helpers, options, systemmap  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
+from chopchoplib import board, cite, designdoc, diagrams, events, features, helpers, layout, options, stage, systemmap  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 from chopchoplib.requirements import requirement_items, story_ids  # noqa: E402
 
@@ -70,34 +71,39 @@ class Inputs(Exception):
 
 
 class Paths:
+    """The design's files, from the feature's layout (v1 or v2). The names stay, so the JSON keys stay."""
+
     def __init__(self, feature):
         self.feature = feature
-        self.design_dir = feature.path / "design"
-        self.work = feature.path / "work"
-        self.design = self.design_dir / "design.md"
-        self.options_md = self.design_dir / "options.md"
-        self.arch = self.design_dir / "architecture.json"
-        self.flow = self.design_dir / "flow.json"
-        self.options = self.work / "options.json"
-        self.answers = self.work / "answers.json"
-        self.reports = self.work / "reports"
-        self.build = self.work / "build.json"
-        self.approved = self.work / "approved"
-        self.brief = feature.path / features.REQUIREMENTS_DIR / "brief.md"
-        self.grooming = feature.path / features.REQUIREMENTS_DIR / "grooming.md"
+        fl = layout.feature(getattr(feature, "layout", None) or feature.path)
+        self.layout = fl
+        self.design_dir = fl.design_dir
+        self.work = fl.work
+        self.design = fl.design
+        self.options_md = fl.options
+        self.arch = fl.architecture
+        self.flow = fl.flow
+        self.options = fl.options_json
+        self.answers = fl.work / "answers.json"
+        self.reports = fl.work / "reports"
+        self.build = fl.work / "build.json"
+        self.approved = fl.work / "approved"
+        self.brief = fl.scope
+        self.grooming = fl.triage_notes
+
+    def rel(self, path):
+        """A path inside the feature folder, as the folder sees it: design.md or design/design.md."""
+        return Path(path).relative_to(self.layout.folder).as_posix()
 
     def as_dict(self):
         return {k: str(v) for k, v in vars(self).items() if isinstance(v, Path)}
 
 
-def repo_dirs(cfg, ws):
-    raw = cfg.get("repos")
-    out = {}
-    if isinstance(raw, dict):
-        for name, v in raw.items():
-            p = Path(str((v.get("path") if isinstance(v, dict) else v) or ".")).expanduser()
-            out[str(name)] = p if p.is_absolute() else (Path(ws).parent / p).resolve()
-    return out
+def repo_dirs(cfg):
+    """{name: absolute path} of the repos listed in chopchop.yaml. None listed: empty."""
+    if not cfg.repos_listed():
+        return {}
+    return {name: r.path for name, r in cfg.repos().items()}
 
 
 def load_json(path, what):
@@ -125,6 +131,7 @@ def read_design(paths):
 
 
 def write_design(paths, meta, body):
+    paths.design.parent.mkdir(parents=True, exist_ok=True)
     paths.design.write_text(render_front_matter(meta) + body.lstrip("\n"), encoding="utf-8")
 
 
@@ -137,7 +144,7 @@ def prepare(ws, cfg, ref):
     items, stories = requirements(feature)
     s = helpers.settings(cfg)
     smap = systemmap.load(ws)
-    repos = repo_dirs(cfg, ws)
+    repos = repo_dirs(cfg)
     stale = []
     for name, path in repos.items():
         fact = systemmap.repo_facts(name, path, (smap or {}).get("repos", {}).get(name))
@@ -145,10 +152,12 @@ def prepare(ws, cfg, ref):
             stale.append({"repo": name, "mode": fact["mode"], "changed": fact.get("changed_count", 0)})
     meta, _ = read_design(paths)
     opts = load_json(paths.options, "work/options.json")
-    team = Path(ws) / TEAM_DECISIONS
+    team = layout.workspace(ws).team_decisions
     bmeta = features.read_front_matter(paths.brief)
+    size = stage.triage_size(feature)
     return {
         "feature": feature.as_dict(),
+        "triage_size": size, "short_form": stage.SHORT_FORM["design"] if size == "small" else None,
         "workspace": str(ws),
         "requirements": {"file": str(feature.file) if feature.file.is_file() else None, "stories": stories,
                          "items": [{"id": r["id"], "kind": r["kind"], "text": r["text"][:300]} for r in items]},
@@ -205,6 +214,10 @@ def print_prepare(d):
                             else "not started"))
     if d["options"]["exists"] and d["options"]["unpicked"]:
         print("Choices:  not picked yet: %s" % ", ".join(str(n) for n in d["options"]["unpicked"]))
+    if d["short_form"]:
+        print("Size:     small (from triage). Write %s Scaffold with --size small." % d["short_form"])
+    elif d["triage_size"]:
+        print("Size:     %s (from triage). Scaffold with --size %s." % (d["triage_size"], d["triage_size"]))
     print("Team:     %s" % (d["team_decisions"]["file"] if d["team_decisions"]["exists"] else "no team-decisions.md yet"))
 
 
@@ -212,6 +225,7 @@ def print_prepare(d):
 
 
 def scaffold(ws, ref, size, title):
+    size = size or stage.triage_size(features.resolve(ws, ref)) or "medium"
     feature = features.resolve(ws, ref)
     paths = Paths(feature)
     if size not in helpers.SIZES:
@@ -240,7 +254,7 @@ def write_options(ws, ref):
     e, w = options.validate(opts)
     if e:
         raise Inputs("work/options.json has problems:\n  - " + "\n  - ".join(e))
-    paths.design_dir.mkdir(parents=True, exist_ok=True)
+    paths.options_md.parent.mkdir(parents=True, exist_ok=True)
     paths.options_md.write_text(options.render(opts, feature.name), encoding="utf-8")
     return {"options": str(paths.options_md), "warnings": w, "unpicked": options.unpicked(opts)}
 
@@ -263,7 +277,7 @@ def approvers(arch, smap, lead, repos=None):
     return out
 
 
-def review_message(feature, meta, body, opts, who, lead, assumed):
+def review_message(feature, meta, body, opts, who, lead, assumed, paths=None):
     """The short message the developer sends the lead with the design: a few plain lines."""
     sec1 = designdoc.section_text(body, 1)
     lines = ["Design for review: %s%s" % (meta.get("title") or "", " (%s)" % feature.epic if feature.epic else "")]
@@ -283,7 +297,9 @@ def review_message(feature, meta, body, opts, who, lead, assumed):
         lines.append("Picked by chopchop, please confirm: %d choice%s." % (len(assumed), "" if len(assumed) == 1 else "s"))
     if who:
         lines.append("Who must approve: %s" % "; ".join(a["who"] for a in who))
-    lines += ["Read: design/design.md in %s (about 10 minutes). The choices are in design/options.md." % feature.name,
+    paths = paths or Paths(feature)
+    lines += ["Read: %s in %s (about 10 minutes). The choices are in %s." % (
+                  paths.rel(paths.design), feature.name, paths.rel(paths.options_md)),
               "Please reply: approved, approved with conditions, or changes needed."]
     return "\n".join(lines)
 
@@ -350,7 +366,7 @@ def build(ws, cfg, ref):
         raise UsageError("No design.md yet. Run --scaffold first.")
     items, stories = requirements(feature)
     known = {r["id"] for r in items}
-    repos = repo_dirs(cfg, ws)
+    repos = repo_dirs(cfg)
     errors, warnings = [], []
 
     opts = load_json(paths.options, "work/options.json")
@@ -362,22 +378,23 @@ def build(ws, cfg, ref):
         unpicked = options.unpicked(opts)
         if unpicked:
             errors.append("choice %s not picked yet. Ask, or pick with --pick." % ", ".join(str(n) for n in unpicked))
-    arch = load_json(paths.arch, "design/architecture.json")
-    flow = load_json(paths.flow, "design/flow.json")
+    arch_name, flow_name = paths.rel(paths.arch), paths.rel(paths.flow)
+    arch = load_json(paths.arch, arch_name)
+    flow = load_json(paths.flow, flow_name)
     if arch is not None:
         e, w = diagrams.validate_architecture(arch, set(repos))
         if e:
-            raise Inputs("design/architecture.json has problems:\n  - " + "\n  - ".join(e))
+            raise Inputs("%s has problems:\n  - " % arch_name + "\n  - ".join(e))
         warnings += ["high-level design: %s" % x for x in w + diagrams.layout_problems(arch)[1]]
     else:
-        errors.append("no design/architecture.json yet: draw it with the diagram skill")
+        errors.append("no %s yet: draw it with the diagram skill" % arch_name)
     if flow is not None:
         e, w = diagrams.validate_flow(flow, arch, stories, known)
         if e:
-            raise Inputs("design/flow.json has problems:\n  - " + "\n  - ".join(e))
+            raise Inputs("%s has problems:\n  - " % flow_name + "\n  - ".join(e))
         warnings += ["flow: %s" % x for x in w]
     else:
-        errors.append("no design/flow.json yet: draw it with the diagram skill")
+        errors.append("no %s yet: draw it with the diagram skill" % flow_name)
     answers = load_json(paths.answers, "work/answers.json")
     smap = systemmap.load(ws)
 
@@ -407,6 +424,7 @@ def build(ws, cfg, ref):
     lead, assumed = lead_and_assumptions(opts, answers)
     who = approvers(arch, smap, lead, repos)
     if opts is not None:
+        paths.options_md.parent.mkdir(parents=True, exist_ok=True)
         paths.options_md.write_text(options.render(opts, feature.name), encoding="utf-8")
     missing_blocks = []
     blocks = {"decisions": options.decisions_table(opts) if opts else "None. No choices file yet.",
@@ -435,7 +453,7 @@ def build(ws, cfg, ref):
               "budget": designdoc.BUDGETS.get(meta.get("size") or "medium"),
               "status": meta.get("status"), "feature": feature.name, "design": str(paths.design),
               "options": str(paths.options_md) if opts is not None else None,
-              "message": review_message(feature, meta, body, opts, who, lead, assumed)}
+              "message": review_message(feature, meta, body, opts, who, lead, assumed, paths)}
     paths.work.mkdir(parents=True, exist_ok=True)
     paths.build.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
@@ -557,7 +575,7 @@ def main(argv=None):
     p.add_argument("--model")
     p.add_argument("--effort")
     p.add_argument("--scaffold", action="store_true")
-    p.add_argument("--size", default="medium")
+    p.add_argument("--size", help="small, medium or large (default: the size triage gave, else medium)")
     p.add_argument("--title")
     p.add_argument("--options", action="store_true", help="check work/options.json and write options.md")
     p.add_argument("--failures", action="store_true")
@@ -574,7 +592,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     ws = find_workspace(args.workspace)
     try:
-        cfg = load_config(ws)
+        cfg = configlib.load(ws)
         out = None
         if args.prepare:
             out = prepare(ws, cfg, args.ref)
@@ -583,7 +601,7 @@ def main(argv=None):
                 return 0
         elif args.plan:
             try:
-                names = helpers.known_repos(args.repos, repo_dirs(cfg, ws))
+                names = helpers.known_repos(args.repos, repo_dirs(cfg))
                 out = helpers.plan(args.plan, names, helpers.settings(cfg), choices=not args.no_choices)
             except ValueError as e:
                 raise UsageError(str(e))
@@ -594,7 +612,7 @@ def main(argv=None):
         elif args.helpers:
             s = helpers.settings(cfg)
             try:
-                path = helpers.write_block(cfg["_path"], args.max if args.max is not None else s["max"],
+                path = helpers.write_block(str(cfg.path), args.max if args.max is not None else s["max"],
                                            args.model or s["model"], args.effort or s["effort"], s["roles"])
             except ValueError as e:
                 raise UsageError(str(e))
@@ -618,9 +636,10 @@ def main(argv=None):
                 return 0
         elif args.failures:
             feature = features.resolve(ws, args.ref)
-            flow = load_json(Paths(feature).flow, "design/flow.json")
+            fpaths = Paths(feature)
+            flow = load_json(fpaths.flow, fpaths.rel(fpaths.flow))
             if flow is None:
-                raise UsageError("No design/flow.json yet.")
+                raise UsageError("No %s yet." % fpaths.rel(fpaths.flow))
             out = diagrams.failures(flow)
             if not args.json:
                 for r in out:

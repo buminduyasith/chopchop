@@ -2,9 +2,15 @@
 name: design
 description: Turn the approved brief, or an idea and the feature's stories, into a short design a lead can approve. Reads the brief and the grooming answers first, learns the existing system, asks at most 2 short rounds of questions with answers to pick, keeps every real choice in options.md, draws a high-level design and a main flow with the diagram skill, checks every claim against the code, and writes design.md in Markdown with a Summary on top, plus a short review message to send the lead. Use when the user runs design, wants a design, a technical design or a solution for a feature or an idea, wants to change a choice, has feedback from a lead, or wants to record an approval. --auto does it with no design questions. --worker is for a writer subagent of a feature list.
 argument-hint: "<idea, file or image> [--auto] [--worker] | \"lead's notes\" | --pick 2=B | --approve \"Name\" | --open"
+user-invocable: false
 ---
 
 # Design
+
+**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
+`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
+`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
+notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 Write the design a lead approves before anyone builds. You do the thinking: what the developer
 wants, how the system works today, the real choices, the words. A script does what must be the
@@ -51,6 +57,10 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
   - An answer in grooming is a **decision already made**. Never ask it again, in round 1 or
     round 2. Use it, and cite it as "grooming Q3" where the design leans on it.
   A brief that is not approved yet: say so in one line, and go on.
+- **Small work** (`short_form` is set, the `Size: small (from triage)` line): triage sized this
+  feature small. Write the short form the line names: a design under about 80 lines with the
+  Summary, the flow, the one decision and why, and the scope (in and out). No other sections.
+  Scaffold with `--size small`. Use few helpers (the small plan).
 
 ## 2. Helper settings (first time only)
 

@@ -14,7 +14,7 @@ if not (TASKS_SKILL / "scripts" / "chopchoplib" / "stage.py").is_file():
 if str(TASKS_SKILL / "scripts") not in sys.path:
     sys.path.insert(0, str(TASKS_SKILL / "scripts"))
 
-from chopchoplib import events, features, lists, stage  # noqa: E402
+from chopchoplib import events, features, layout, lists, stage  # noqa: E402
 
 GROOM = SKILLS / "groom" / "scripts" / "chopchop_groom.py"
 AUTO = SKILLS / "auto" / "scripts" / "chopchop_auto.py"
@@ -148,7 +148,7 @@ def build_errors(ws, feature):
 
 def save_round(feature, n, text, append=False):
     """Write or add to <child>/work/list-review/round-n.md."""
-    folder = Path(getattr(feature, "path", feature)) / "work" / "list-review"
+    folder = review_folder(feature)
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / ("round-%d.md" % int(n))
     old = path.read_text(encoding="utf-8") if append and path.is_file() else ""
@@ -163,8 +163,51 @@ FINDING = re.compile(r"^- \[(high|fix|low|ask|answer)\] (.+)$")   # [fix] is the
 NOTES = "open-notes.md"
 
 
+REVIEW_DIR = "list-review"
+
+
+def feature_layout(feature):
+    """The FeatureLayout of a Feature, a FeatureLayout or a folder path (v1 or v2)."""
+    return getattr(feature, "layout", None) or layout.feature(feature)
+
+
 def review_folder(feature):
-    return Path(getattr(feature, "path", feature)) / "work" / "list-review"
+    """<child>/work/list-review/: the list's own review files of one child feature, in both layouts."""
+    return feature_layout(feature).work / REVIEW_DIR
+
+
+def review_name(feature, name):
+    """'004-x/work/list-review/<name>': a review file as a person reads it, from the feature folder."""
+    fl = feature_layout(feature)
+    return "%s/%s" % (fl.name, (review_folder(fl) / name).relative_to(fl.folder).as_posix())
+
+
+class ListPaths:
+    """The paths of one list folder (_chopchop/lists/NNN-slug/) that are not in lists.py. A list is not a feature,
+    so the layout API does not know them. Every other list path is built here, nowhere else."""
+
+    def __init__(self, fl):
+        self.folder = Path(fl.folder)
+
+    @property
+    def briefs(self):
+        """briefs/: the agent briefs --next writes."""
+        return self.folder / "briefs"
+
+    def brief(self, name):
+        return self.briefs / name
+
+    @property
+    def versions(self):
+        """versions/: a copy of list.md at each --save."""
+        return self.folder / "versions"
+
+    def version(self, n):
+        return self.versions / ("list-v%d.md" % int(n))
+
+
+def list_paths(fl):
+    return ListPaths(fl)
 
 
 def round_files(feature):
@@ -301,7 +344,7 @@ def sync_hand_builds(ws, fl):
         if it["step"] not in ("failed", "blocked") or not it.get("feature"):
             continue
         feature = next((f for f in features.all_features(ws) if f.number == it["feature"]), None)
-        raw = read_json(feature.path / "work" / "auto.json") if feature else None
+        raw = read_json(feature.layout.auto) if feature else None
         if not isinstance(raw, dict) or raw.get("closed") == "failed":
             continue
         run = stage.auto_view(raw)

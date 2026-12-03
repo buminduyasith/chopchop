@@ -4,13 +4,14 @@ Both start with a Summary. The live dashboard (the dashboard skill) shows them a
 open_dashboard() starts it for the --open option of design, spec, tasks and diagram.
 """
 
+import os
 import subprocess
 import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from . import plain
+from . import layout, plain
 from .features import render_front_matter
 from .tasks import STATUS_TITLES, STATUSES, as_list, find_section, waiting_on
 
@@ -73,9 +74,11 @@ def render_plan(feature, tasks, plan_meta, sources, notes, base=None):
 
     lines += ["## Design", ""]
     if sources:
+        fl = layout.feature(feature)
+        to_design = os.path.relpath(str(fl.design_dir), str(fl.tasks_dir)).replace(os.sep, "/")
         for s in sources:
-            lines.append("- [%s](../design/%s), copied %s from `%s`" % (
-                s["file"], s["file"], s["copied"][:10], s["from"]))
+            lines.append("- [%s](%s/%s), copied %s from `%s`" % (
+                s["file"], to_design, s["file"], s["copied"][:10], s["from"]))
     else:
         lines.append("_No design files copied._")
     lines += ["", "## Notes", "", (notes or "").strip() or NOTES_HINT, ""]

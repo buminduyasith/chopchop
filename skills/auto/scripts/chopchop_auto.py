@@ -68,16 +68,25 @@ def emit(args, data, lines):
         print("\n".join(lines))
 
 
-def settings(cfg):
-    raw = cfg.get("auto") if isinstance(cfg.get("auto"), dict) else {}
-    try:
-        rounds = int(raw.get("rounds") or 2)
-    except (TypeError, ValueError):
-        rounds = 2
-    pr = str(raw.get("pr") or "draft").lower()
-    pause = str(raw.get("pause") or "").lower()
-    return {"rounds": max(1, min(3, rounds)), "pr": pr if pr in PR_MODES else "draft",
-            "reviewer_model": raw.get("reviewer_model") or None, "pause": pause if pause in PAUSES else None}
+def settings(cfg, ws=None):
+    """The run's options from chopchop.yaml. cfg is the Config, or the raw map from older callers."""
+    c = chopchop_tasks.as_config(cfg, ws or (cfg.workspace if hasattr(cfg, "workspace") else "."))
+    if c is None:
+        return {"rounds": 2, "pr": "draft", "reviewer_model": None, "pause": None}
+    o = c.auto_options()
+    pr = o.get("pr") or "draft"
+    pause = o.get("pause")
+    return {"rounds": max(1, min(3, c.limit("fix_rounds"))), "pr": pr if pr in PR_MODES else "draft",
+            "reviewer_model": reviewer_model(c), "pause": pause if pause in PAUSES else None}
+
+
+def reviewer_model(c):
+    """The model the code reviewer runs on, or None to use the chat's model.
+    An old config sets it only with auto.reviewer_model, so the old shape's default is left out."""
+    model = c.agent("reviewer")["model"]
+    if c.shape == "old" and model == c.agent("default")["model"]:
+        return None
+    return model
 
 
 def ids(text):
@@ -94,8 +103,9 @@ def q(path):
 class Run:
     def __init__(self, ws, cfg, feature):
         self.ws, self.cfg, self.feature = ws, cfg, feature
-        self.work = feature.path / "work"
-        self.file = self.work / STATE_FILE
+        self.layout = layout.feature(feature)
+        self.work = self.layout.work
+        self.file = self.layout.auto
         self.state = json.loads(self.file.read_text(encoding="utf-8")) if self.file.is_file() else None
 
     def save(self):
@@ -134,11 +144,11 @@ class Run:
 
 
 def open_run(ws, args, need=True):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     if args.feature:
         feature = features.resolve(ws, args.feature)
     else:
-        runs = [f for f in features.all_features(ws) if (f.path / "work" / STATE_FILE).is_file()]
+        runs = [f for f in features.all_features(ws) if f.layout.auto.is_file()]
         if len(runs) > 1:
             raise UsageError("More than one feature has an auto run: %s. Add --feature <number>."
                              % ", ".join(f.name for f in runs))
@@ -191,7 +201,7 @@ def assumptions(feature):
 
 
 def read_verify(feature, tid):
-    f = feature.path / "work" / "verify" / ("%s.json" % tid)
+    f = layout.feature(feature).verify_dir / ("%s.json" % tid)
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
 
 
@@ -380,9 +390,9 @@ def plan_lines(ws, plan):
 
 
 def cmd_plan(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     feature = features.resolve(ws, args.plan or args.feature or "")
-    plan = make_plan(ws, cfg, feature, args)
+    plan = make_plan(ws, cfg.raw, feature, args)  # make_plan (stream B) still reads the raw map
     lines = plan_lines(ws, plan)
     lines.append("Next:     %s" % ("fix what is blocked, then --plan again" if plan["blockers"] else
                                    "show this to the user, ask once, then --start with the same options"))
@@ -599,7 +609,7 @@ def cmd_next(args, ws):
     if st.get("current"):
         cur = st["current"]
         raise UsageError("%s is still %s. Next: %s" % (cur, st["tasks"][cur]["state"], next_step(run)))
-    by_id = {t.id: t for t in tasklib.load_tasks(run.feature.path / tasklib.TASKS_DIR)}
+    by_id = {t.id: t for t in tasklib.load_tasks(run.layout.tasks_dir)}
     tid = pick_next(run, by_id)
     if tid is None:
         run.save()
@@ -937,7 +947,7 @@ def waves(run):
     """{task id: wave} for the run. An older run did not save it, so the task files fill the gaps."""
     out = {tid: t.get("wave") for tid, t in run.state["tasks"].items()}
     if any(w is None for w in out.values()):
-        files = {t.id: t.get("wave") for t in tasklib.load_tasks(run.feature.path / tasklib.TASKS_DIR)}
+        files = {t.id: t.get("wave") for t in tasklib.load_tasks(run.layout.tasks_dir)}
         out = {tid: files.get(tid) if w is None else w for tid, w in out.items()}
     return out
 
@@ -1161,7 +1171,7 @@ NOTES_LIMIT = 15
 def list_notes(feature):
     """The review notes a feature list left open (work/list-review/open-notes.md), as bullet lines. At most
     NOTES_LIMIT, then a line saying how many more are in the file."""
-    path = feature.path / "work" / "list-review" / "open-notes.md"
+    path = layout.feature(feature).work / "list-review" / "open-notes.md"
     try:
         found = [x.strip() for x in path.read_text(encoding="utf-8").splitlines() if x.strip().startswith("- [")]
     except OSError:

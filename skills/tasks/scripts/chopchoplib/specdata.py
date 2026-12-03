@@ -850,7 +850,7 @@ def _quote_rules(spec, ids):
     for rid in ids:
         r = rules.get(rid)
         if r:
-            out.append('> From spec/spec.md §4, %s: "%s" Shows it was met: %s' % (rid, r.get("text"), r.get("met")))
+            out.append('> From the spec (spec.md) §4, %s: "%s" Shows it was met: %s' % (rid, r.get("text"), r.get("met")))
             for j, e in enumerate(_list(r.get("examples")), 1):
                 if isinstance(e, dict):
                     out.append(">\n> Example %d. Given %s, when %s, then %s." % (j, str(e.get("given")).rstrip("."),
@@ -923,7 +923,7 @@ def to_tasks(spec, snippets=None):
                          _fence(contracts.get(c, {}).get("example"), contracts.get(c, {}).get("lang", "")), ""]
             if not _list(p.get("uses")) and not _list(p.get("gives")):
                 body.append("None.")
-            body += ["", "## Code", "", "Follow the code that is there. From spec/spec.md §7 and §14.", ""]
+            body += ["", "## Code", "", "Follow the code that is there. From the spec (spec.md) §7 and §14.", ""]
             info = repos_info.get(p.get("repo")) or {}
             for f in _list(info.get("folders")):
                 if isinstance(f, dict):

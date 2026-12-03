@@ -2,9 +2,15 @@
 name: spec
 description: Turn an approved design into the full plan to build, test and finish a feature, written for people and for agents. Reads the code in each repo, then writes spec.md (21 sections in 4 parts, simple English, no length cap) and spec.json (rules with examples, every file, code to copy, existing methods to reuse, sketches of new code in the repo's own style, contracts, unit tests by name, end-to-end journeys, manual checks, and work packages that become tasks). Checks it against the code, and tracks each proof to done. Use when the user runs spec, wants a spec, a technical spec, an implementation plan or a build plan for a feature, wants to see what is built and proved, signs a manual check, or sets a feature to done. --auto asks nothing. --worker is for a writer subagent of a feature list.
 argument-hint: "[feature] [--auto] [--worker] | --approve \"Name\" | --status | --sign M1 --by NAME | --done --by NAME | --open"
+user-invocable: false
 ---
 
 # Spec
+
+**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
+`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
+`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
+notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 The design decided what to build. The spec says exactly how: which files, which code to copy,
 which tests prove it, and how we know it is done. Tasks are cut from the spec, never from the
@@ -37,6 +43,9 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --prepare <ref> --json
 ```
 
 - No design: stop. Say the spec is built from a design, and offer `/chopchop:design`.
+- **Small work** (`short_form` is set, the `Size: small` line): write a short spec, under about
+  200 lines. One work package when it fits, and only the sections it needs. Keep every rule,
+  test name and file the build needs; leave out the rest.
 - Design not approved: say so in one line, and go on. The lead can approve while you write.
 - A repo with no profile (`_chopchop/repos/<repo>.md`): its tests have no run command. Offer
   to make it with `/chopchop:code --profile <repo>`, and use the commands it finds.

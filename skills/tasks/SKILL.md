@@ -2,9 +2,15 @@
 name: tasks
 description: Cut a spec into small, independent tasks that each fit one PR in one repo, then track where each one stands. For a chopchop feature it cuts them straight from spec/spec.json (one task per work package, one prove task per end-to-end journey); it also takes design or spec files you hand it. Use when the user gives design or spec files and asks for tasks, a plan or a work breakdown, asks for the task status (--status), or sets a task's status (--set). Writes _chopchop/<NNN-feature>/design/ and tasks/ in Markdown, each file with a Summary on top, and creates the feature branch after the user approves it.
 argument-hint: "<design files or folder> [--name <short-name> | --feature <ref>] | --status [<ref>] | --set <task> <status>"
+user-invocable: false
 ---
 
 # Tasks
+
+**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
+`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
+`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
+notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 Turn a design into tasks that people (or agents) can build in parallel. Each task is one
 PR in one repo, big enough to matter, small enough to review in one sitting, and tested

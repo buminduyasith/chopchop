@@ -1,5 +1,47 @@
 # Factory: contracts between the streams
 
+## Changes since milestone 1 (dfe2f3f)
+
+2026-12-03, stream A milestone 2. Names from milestone 1 are unchanged. What changed:
+
+- **A v1 workspace stays v1 until init moves it.** `Workspace.new_feature_dir(name)` and
+  `features.new_folder(...)` give `features/<name>` in a v2 workspace (or one that does not exist
+  yet) and `_chopchop/<name>` in a v1 workspace. A path with a v1 twin (`system_dir`,
+  `repo_notes`) gives the place that exists, v2 first; when neither exists, the place of the
+  workspace's own layout. So old test fixtures (the sample project) stay v1, and
+  `migrate.workspace_v1_to_v2(ws)` (or `init --move-to-v2`) makes a v2 one for v2 tests.
+- **A station is on when its code is installed** (section 6.3): proof when
+  `chopchoplib/proof.py` exists, land when `skills/land/SKILL.md` exists, lessons when
+  `skills/lessons/SKILL.md` exists (`stage.STATION_FILES`). Off: the feature moves as before.
+  On, with no data file yet: the station is not passed and `next` names its skill.
+- **New, additive:** `FeatureLayout.workspace` (the `_chopchop/` folder), `FeatureLayout.dropped`
+  (`work/dropped.json`, `{"by", "when", "why"}`), `layout.feature_of(path)` (the feature that
+  holds a file), `chopchoplib/migrate.py` (`workspace_v1_to_v2`, `feature_v1_to_v2`, `plan`,
+  `needs_move`, `STARTER_RULES`), `helpers.settings(cfg)` takes a Config, `Repo.listed_knowledge`,
+  `Workspace.team_decisions` (`notes/team-decisions.md`, v1 `team-decisions.md`).
+- **`stage.read(feature, cfg=None)`** loads the Config when none is given, and its result has
+  more keys: `layout` (1 or 2), `stages` (the step list of that layout), `gate` (the open gate's
+  name or None), `gates` (`{gate: owner}`), `size`, `triage`, `proof`, `land`, `lessons`,
+  `dropped`. `waiting_on` can be `agent`. `stage.paths(feature)` keeps its keys (`brief` is the
+  scope file in both layouts) and adds `scope`, `triage`, `proof`, `proof_data`, `land`,
+  `land_json`, `dropped`.
+- **The factory script** (`skills/factory/scripts/chopchop_factory.py`, `run` is a second name)
+  adds `--approve REF scope|brief|design|spec`, `--reviewed REF GATE --by AGENT`,
+  `--drop REF --why` and `--feedback REF GATE --note ... [--by]`. Feedback at a gate, and a
+  design approved with conditions or changes, write one `gate_change` lesson candidate per note
+  (section 5.5) unless `cfg.lessons()` is `off`.
+- **Small work:** `stage.triage_size(feature)` gives the triage size (v2 `triage.json`, else the
+  scope's front matter). design and spec `--prepare` print `Size: small` and a `short_form`
+  (design under about 80 lines, spec under about 200 lines); design `--scaffold` takes that size. `--approve REF scope` calls `chopchop_groom.py N --approve NAME`, as
+  `brief` did: stream C makes that write the v2 `scope.md` (`fl.scope`).
+- **Helper skills are hidden.** Every new skill other than factory, run, list and update must
+  have `user-invocable: false` in its frontmatter; `skills/init/tests/test_init.py` checks it.
+  That test now asks for a minimum set of skills and agents, so new ones do not break it.
+- **`layout.detect` order:** v2 marks now win over v1 marks, so a stray `requirements/` folder
+  made by a script that still builds v1 paths does not turn a v2 feature into v1.
+- **Fixed:** `config.find_workspace` read repo paths of a new-shape config as relative to the
+  folder above `_chopchop/`. They are relative to the config file.
+
 `PLAN.md` says WHAT to build. This file says HOW the parts fit: module names, function names,
 file shapes, and who owns which file. Every stream reads it before it writes code. A change to
 this file is made by stream A (or the orchestrator) and told to every stream.
@@ -50,17 +92,18 @@ fails if `config.py`, `features.py` or `layout.py` differ between the two.
 | `features_dir` | `features/` |
 | `version` | `2` when `features/`, `rules/`, `notes/` or `lessons/` exists (or no workspace yet), else `1` |
 | `feature_dirs()` | every feature folder, v1 (in `_chopchop/`) and v2 (in `features/`), by number |
-| `new_feature_dir(name)` | `features/<name>`. New features are always v2 |
+| `new_feature_dir(name)` | `features/<name>`, or `_chopchop/<name>` in a v1 workspace init has not moved |
 | `feature(folder)` | a `FeatureLayout` |
 
-Fallback rule: a path with a v1 twin gives the v2 path, unless only the v1 file exists.
+Fallback rule: a path with a v1 twin gives the place that exists (v2 first). When neither exists,
+the place of the workspace's own layout (`version`).
 
 ### Feature: `layout.feature(folder) -> FeatureLayout`
 
 `folder` is a path, a `features.Feature` or a `FeatureLayout`. `features.Feature` has it as
-`feature.layout`. `layout.detect(folder)` returns `layout.V1` or `layout.V2`: v1 marks
-(`requirements/`, `design/`, `spec/` folders) win, then v2 marks (a document on top), then the
-place (`features/` means v2).
+`feature.layout`. `layout.detect(folder)` returns `layout.V1` or `layout.V2`: v2 marks (a
+document on top, like `requirement.md`) win, then v1 marks (`requirements/`, `design/`, `spec/`
+folders), then the place (`features/` means v2).
 
 | Name | v1 | v2 |
 | --- | --- | --- |
@@ -96,7 +139,8 @@ place (`features/` means v2).
 ### Features (`chopchoplib/features.py`)
 
 - `features.all_features(ws)` lists v1 and v2 features. `next_number(ws)` counts both.
-- `features.new_folder(ws, number, key, title)` is the path of a new (v2) feature folder.
+- `features.new_folder(ws, number, key, title)` is the path of a new feature folder (v2, unless
+  the workspace is still v1).
 - `Feature.file` is `layout.requirement`. `Feature.layout` is the `FeatureLayout`.
 
 ## 3. Config API (`chopchoplib/config.py`)
@@ -125,7 +169,7 @@ config file, old shape relative to the folder that holds `_chopchop/`. Both come
 | `cfg.repos()` | `{name: Repo}` in order. With no repos (old shape), the git repo that holds `_chopchop/` |
 | `cfg.repo(name)` | one `Repo`. Unknown name: `ConfigError` |
 | `cfg.repos_listed()` | False when the stand-in repo is used |
-| `Repo` | `.name`, `.path` (Path), `.knowledge` (list of str), `.checks` (`{"test": "npm test"}`), `.agents` (`{role: {model, effort}}`), `.as_dict()` |
+| `Repo` | `.name`, `.path` (Path), `.knowledge` (list of str), `.listed_knowledge` (as written in the file, old `style`), `.checks` (`{"test": "npm test"}`), `.agents` (`{role: {model, effort}}`), `.as_dict()` |
 | `cfg.knowledge(repo=None)` | absolute paths: the project list, plus the repo's list when a repo is given. Defaults in section 3.1 |
 | `cfg.guidelines_file()` | old shape: the guidelines file path (str). New shape: None |
 | `cfg.gate(doc, line="factory", size=None)` | `you`, `lead`, `agent` or `none`. `doc` is `scope` (or `brief`), `design`, `spec`. With `size="small"` and `small_work_skips_lead`, a `lead` design gate gives `you` |
@@ -423,7 +467,8 @@ The gate owner comes from `cfg.gate(doc, "factory", size)`, with `size` from the
 ### 6.3 The hook for a new station
 
 A station plugs in through its data file. `stage.py` has one reader per station. Each returns
-None while its file does not exist, and then today's behaviour holds:
+None while its file does not exist. A station is on when its code is installed
+(`stage.STATION_FILES`); while it is off, today's behaviour holds:
 
 | Station | Reader in `stage.py` | Reads | Passes when | Next while not passed |
 | --- | --- | --- | --- | --- |
@@ -438,7 +483,7 @@ The factory script asks `stage.read()` and runs `next`; it never decides a step 
 
 ## 7. Milestones
 
-- A milestone 1 (done): `layout.py`, `config.load()`, this file.
-- A milestone 2: A's scripts move to the API, `init` writes the new shape and moves v1 to v2,
-  `skills/factory/`, the stage readers of section 6.3, helper skills hidden.
+- A milestone 1 (done, dfe2f3f): `layout.py`, `config.load()`, this file.
+- A milestone 2 (done): A's scripts move to the API, `init` writes the new shape and moves v1
+  to v2, `skills/factory/`, the stage readers of section 6.3, helper skills hidden.
 - Other streams start from milestone 1 and move their own scripts.

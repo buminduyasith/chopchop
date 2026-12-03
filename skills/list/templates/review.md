@@ -6,7 +6,7 @@ You are the separate reviewer for one feature of feature list {{list}}, round {{
 
 {{round_note}}
 
-Read `design/design.md`, `design/flow.json` and `spec/spec.md` in {{path}}, and the code they cite.
+Read `{{design}}`, `{{flow}}` and `{{spec}}`, and the code they cite.
 Use the lenses {{lenses}}:
 
 {{lens_lines}}

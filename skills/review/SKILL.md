@@ -2,6 +2,7 @@
 name: review
 description: Review code changes before they are committed or merged, in any git repo. A fresh reviewer reads the pending changes (new files too), a branch, or a chopchop task's changes, and checks the base review (B1 to B18), the team's rules for the changed files, the policy documents, fit with the repo's own style and code, and fit with the task and spec. Each finding is sorted into fix now, park (a different direction, never applied) or stop (a person decides). --fix applies only the fix-now items. Use when the user asks to review code, review my changes, check before I commit, review a branch, or runs review.
 argument-hint: "[T02] [--branch [base]] [--repo path] [--fix]"
+user-invocable: false
 ---
 
 # Review

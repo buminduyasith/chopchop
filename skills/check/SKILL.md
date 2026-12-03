@@ -2,6 +2,7 @@
 name: check
 description: Find where a design or spec disagrees with the requirements. Reports conflicts, requirements the design misses, things the design adds that nobody asked for, and open questions, each with quotes from both sides, plus a coverage table. Works on a chopchop feature (its requirement.md, design and spec) or on any requirement and design files. With --proof it proves a finished feature before the PR opens: a fresh agent matches the change with the spec item by item, missing items go back to the build once, and proof.md gives the tests, rules and spec match numbers. Use when the user asks to check, review or compare a design or spec against requirements or stories, find conflicts or gaps, asks if a design is ready for tasks, or asks to prove a feature or what was proved.
 argument-hint: "[feature] [--req <files>] [--design <files>] | <feature> --proof"
+user-invocable: false
 ---
 
 # Check

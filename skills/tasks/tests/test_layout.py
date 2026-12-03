@@ -36,6 +36,7 @@ class Base(unittest.TestCase):
 
 class WorkspaceTest(Base):
     def test_v2_paths(self):
+        (self.ws / "rules").mkdir()
         w = layout.workspace(self.ws)
         self.assertEqual(w.config, self.ws / "chopchop.yaml")
         self.assertEqual(w.rules_all, self.ws / "rules" / "all.yaml")
@@ -59,14 +60,16 @@ class WorkspaceTest(Base):
         self.assertEqual(w.system_map_json, self.ws / "system" / "system-map.json")
         self.assertEqual(w.system_map_md, self.ws / "system" / "system-map.md")
         self.assertEqual(w.repo_notes("api"), self.ws / "repos" / "api.md")
-        self.assertEqual(w.repo_notes("web"), self.ws / "notes" / "web.md")
+        self.assertEqual(w.repo_notes("web"), self.ws / "repos" / "web.md")  # a v1 workspace stays v1
         self.assertEqual(w.guidelines, self.ws / "guidelines.md")
+        self.assertEqual(w.new_feature_dir("003-x"), self.ws / "003-x")
         # once the v2 file is there, it wins
         (self.ws / "notes").mkdir()
         (self.ws / "notes" / "system-map.json").write_text("{}")
         (self.ws / "notes" / "api.md").write_text("# api\n")
         self.assertEqual(w.system_map_json, self.ws / "notes" / "system-map.json")
         self.assertEqual(w.repo_notes("api"), self.ws / "notes" / "api.md")
+        self.assertEqual(w.repo_notes("web"), self.ws / "notes" / "web.md")  # now a v2 workspace
 
     def test_version(self):
         w = layout.workspace(self.ws)
@@ -87,7 +90,7 @@ class WorkspaceTest(Base):
         self.assertEqual(found[1].epic, "PAY-2")
         self.assertEqual(features.next_number(self.ws), 3)
         self.assertEqual(features.resolve(self.ws, "PAY-2").path, new)
-        self.assertEqual(features.new_folder(self.ws, 3, "PAY-3", "Refund reason"),
+        self.assertEqual(features.new_folder(self.ws, 3, "PAY-3", "Refund reason"),  # notes/ makes it v2
                          self.ws / "features" / "003-PAY-3-refund-reason")
 
 
@@ -155,6 +158,10 @@ class FeatureLayoutTest(Base):
         # a folder right in _chopchop/ with v2 documents is v2
         (empty_old / "scope.md").write_text("# s\n")
         self.assertEqual(layout.detect(empty_old), layout.V2)
+        # a v2 feature stays v2 when an old script makes a stray requirements/ folder in it
+        v2 = self.v2("007-PAY-7-x")
+        (v2 / "requirements").mkdir()
+        self.assertEqual(layout.detect(v2), layout.V2)
 
     def test_documents_in_order_and_only_existing(self):
         f = layout.feature(self.v2())

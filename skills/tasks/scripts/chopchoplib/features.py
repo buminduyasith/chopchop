@@ -93,7 +93,7 @@ def all_features(workspace):
 
 
 def new_folder(workspace, number, epic_key, title):
-    """The path for a new feature folder. New features are v2, in features/. Nothing is created."""
+    """The path for a new feature folder: v2 (features/) unless the workspace is still v1. Nothing is created."""
     return layout.workspace(workspace).new_feature_dir(folder_name(number, epic_key, title))
 
 

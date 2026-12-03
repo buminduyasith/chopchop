@@ -37,10 +37,12 @@ sys.path.insert(0, str(TASKS / "scripts"))
 sys.path.insert(0, str(HERE))
 
 from chopchoplib import events, features, lists, plain  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
-from listlib import GROOM, UsageError, can_accept, emit, find_list, line, run_script, sync_hand_builds  # noqa: E402
+from listlib import (GROOM, UsageError, can_accept, emit, find_list, line, list_paths, run_script,  # noqa: E402
+                     sync_hand_builds)
 
 PARTS = ["What you get", "What you see", "How to use it"]
 ITEM_RE = re.compile(r"(?m)^## Feature (\d+): (.+?)\s*$")
@@ -147,12 +149,12 @@ def build_items(items):
 def store(fl, text, items):
     """Save the items and a copy of list.md in versions/. The same words again add no copy."""
     saved = int(fl.state.get("saved") or 0)
-    versions = fl.folder / "versions"
-    last = versions / ("list-v%d.md" % saved)
+    paths = list_paths(fl)
+    last = paths.version(saved)
     if not (saved and last.is_file() and last.read_text(encoding="utf-8") == text):
         saved += 1
-        versions.mkdir(parents=True, exist_ok=True)
-        (versions / ("list-v%d.md" % saved)).write_text(text, encoding="utf-8")
+        paths.versions.mkdir(parents=True, exist_ok=True)
+        paths.version(saved).write_text(text, encoding="utf-8")
     fl.state["saved"] = saved
     fl.state["items"] = build_items(items)
     fl.save()
@@ -166,7 +168,7 @@ def read_words(fl):
 
 def approved_words(fl):
     """The words a person approved: the copy saved at the lock, never a list.md edited since."""
-    last = fl.folder / "versions" / ("list-v%d.md" % int(fl.state.get("saved") or 0))
+    last = list_paths(fl).version(int(fl.state.get("saved") or 0))
     if last.is_file():
         return last.read_text(encoding="utf-8")
     return read_words(fl)
@@ -197,7 +199,7 @@ def clean_message(message):
 
 
 def cmd_new(args, ws):
-    load_config(ws)                                                    # no chopchop.yaml: "Run init first"
+    configlib.load(ws)                                                 # no chopchop.yaml: "Run init first"
     message = (args.new or "").strip()
     if len(message.split()) < 2:
         raise UsageError('Say what you want in a few words, for example: --new "add a refund reason to the order page"')
@@ -245,7 +247,7 @@ def cmd_approve(args, ws):
     name = (args.by or "").strip()
     if not name:
         raise UsageError('Who approves? Add --by "Name". A person decides, never chopchop.')
-    load_config(ws)
+    configlib.load(ws)
     fl = find_list(ws, args.approve)
     text = approved_words(fl) if fl.locked else read_words(fl)       # a locked list uses the approved copy
     items, errors, _ = check_words(text)
@@ -297,7 +299,8 @@ def find_child(ws, fl, it):
 
 
 def brief_path(ws, number):
-    return features.resolve(ws, str(number)).path / "requirements" / "brief.md"
+    """The child's scope document: requirements/brief.md (v1) or scope.md (v2)."""
+    return features.resolve(ws, str(number)).layout.scope
 
 
 def replace_section(body, heading, text):

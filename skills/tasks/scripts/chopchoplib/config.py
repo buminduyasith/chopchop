@@ -68,7 +68,8 @@ def repo_is_listed(ws, repo):
         else:
             return False
         want = Path(repo).resolve()
-        base = Path(ws).parent
+        # new shape: paths are relative to the config file; old shape: to the folder that holds _chopchop/
+        base = Path(ws) if any(k in data for k in NEW_KEYS) else Path(ws).parent
         for entry in entries:
             path = entry.get("path") if isinstance(entry, dict) else entry
             path = Path(str(path or ".")).expanduser()
@@ -518,15 +519,17 @@ class _Checker:
 class Repo:
     """One repo of the config. path is absolute. knowledge: absolute paths (listed ones always, found ones when they exist)."""
 
-    def __init__(self, name, path, knowledge, checks, agents, listed):
+    def __init__(self, name, path, knowledge, checks, agents, listed, listed_knowledge=()):
         self.name, self.path, self.knowledge = name, path, knowledge
         self.checks, self.agents, self.listed = checks, agents, listed
+        self.listed_knowledge = list(listed_knowledge)  # as written in chopchop.yaml (old shape: style)
 
     def __repr__(self):
         return "Repo(%s, %s)" % (self.name, self.path)
 
     def as_dict(self):
         return {"name": self.name, "path": str(self.path), "knowledge": list(self.knowledge),
+                "listed_knowledge": list(self.listed_knowledge),
                 "checks": dict(self.checks), "agents": dict(self.agents)}
 
 
@@ -826,7 +829,8 @@ class Config:
         out = {}
         for name, r in self.data["repos"].items():
             path = self._abs(r["path"])
-            out[name] = Repo(name, path, self._repo_knowledge(path, r["knowledge"]), r["checks"], r["agents"], True)
+            out[name] = Repo(name, path, self._repo_knowledge(path, r["knowledge"]), r["checks"], r["agents"], True,
+                             r["knowledge"])
         if not out:
             top = git_toplevel(self.workspace.parent) or self.workspace.parent
             out[Path(top).name] = Repo(Path(top).name, Path(top), self._repo_knowledge(Path(top), []), {}, {}, False)

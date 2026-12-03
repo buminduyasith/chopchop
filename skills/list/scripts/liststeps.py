@@ -10,16 +10,16 @@ import sys
 from pathlib import Path
 
 from listlib import (AUTO, BAD, NOTES, TASKS, UsageError, both, can_accept, emit, end_item, find_list, findings_of,
-                     item_of, line, read_json, review_folder, round_files, runnable, settle, spec_ready, sync_hand_builds)
-from chopchoplib import events, features, gitops, helpers, stage
+                     item_of, line, list_paths, read_json, review_folder, review_name, round_files, runnable, settle,
+                     spec_ready, sync_hand_builds)
+from chopchoplib import config as configlib
+from chopchoplib import events, features, gitops, stage
 from chopchoplib import tasks as tasklib
-from chopchoplib.config import load_config
 
 if str(AUTO.parent) not in sys.path:
     sys.path.insert(0, str(AUTO.parent))          # auto's own path block then puts the code and tasks scripts on it
 
 import chopchop_auto  # noqa: E402  (own_pending)
-import chopchop_tasks  # noqa: E402  (repos_of, repo_dir)
 
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE.parent / "templates"
@@ -62,9 +62,7 @@ def agent_words(ws, role=None):
 
 def agent_call(ws, role=None):
     """(model, effort) for one agent: chopchop.yaml agents: when set, else sonnet and high."""
-    s = helpers.settings(load_config(ws))
-    call = helpers.for_role(s, role) if role else {"model": None if s["model"] == "inherit" else s["model"],
-                                                   "effort": None if s["effort"] == "inherit" else s["effort"]}
+    call = configlib.load(ws).agent(role or "default")
     return call.get("model") or DEFAULT_MODEL, call.get("effort") or DEFAULT_EFFORT
 
 
@@ -176,15 +174,18 @@ def fill(name, values):
 
 
 def write_brief(fl, file, template, values):
-    folder = fl.folder / "briefs"
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / file
+    paths = list_paths(fl)
+    paths.briefs.mkdir(parents=True, exist_ok=True)
+    path = paths.brief(file)
     path.write_text(fill(template, values), encoding="utf-8")
     return path
 
 
 def common(ws, fl, it, feature):
+    f = feature.layout
     return {"folder": feature.name, "list": fl.folder.name, "path": str(feature.path), "title": it["title"],
+            "scope": f.scope, "design": f.design, "flow": f.flow, "spec": f.spec, "spec_json": f.spec_json,
+            "tasks_dir": f.tasks_dir,
             "message": str(fl.state.get("message") or "").strip(), "workspace": str(ws),
             "design_skill": SKILLS / "design" / "SKILL.md", "spec_skill": SKILLS / "spec" / "SKILL.md",
             "number": feature.number, "round_file": review_folder(feature) / ("round-%d.md" % int(it.get("round") or 0))}
@@ -229,13 +230,13 @@ def start_writer(ws, fl, it, feature, kind, stack=None, notes=None):
     lines = item_lines(fl, it, do)
     open_notes = review_folder(feature) / NOTES
     if kind == "tasks" and it["tries"] == 1 and open_notes.is_file():
-        lines[1] += " · review notes still open: %s/work/list-review/%s" % (feature.name, NOTES)
+        lines[1] += " · review notes still open: %s" % review_name(feature, NOTES)
     lines[2:2] = list(notes or [])                             # a Stack line, only when two earlier items changed one repo
     return 0, lines
 
 
 def lenses_of(feature):
-    size = str(features.read_front_matter(feature.path / "design" / "design.md").get("size") or "small").lower()
+    size = str(features.read_front_matter(feature.layout.design).get("size") or "small").lower()
     out = ["mock-lead", "cold-read"]
     if size in ("medium", "large"):
         out.append("test-gaps")
@@ -269,22 +270,23 @@ def start_reviewer(ws, fl, it, feature):
 
 
 def marked_docs(feature):
-    return [feature.path / "design" / "design.md", feature.path / "spec" / "spec.md"]
+    """design.md and spec.md, the two documents the agent review marks (v1: in design/ and spec/)."""
+    return [feature.layout.design, feature.layout.spec]
 
 
 def tasks_cut(feature):
     """tasks/T*.md exist and plan.md has feature_branch."""
-    folder = feature.path / "tasks"
+    folder = feature.layout.tasks_dir
     meta = features.read_front_matter(folder / tasklib.PLAN_FILE)
     return bool(list(folder.glob("T*.md"))) and bool(meta.get("feature_branch"))
 
 
 def task_repos(ws, feature):
     """{repo: path} of the repos the item's tasks use, from chopchop.yaml."""
-    paths, _ = chopchop_tasks.repos_of(load_config(ws), ws)
-    found = tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)
+    repos = configlib.load(ws).repos()
+    found = tasklib.load_tasks(feature.layout.tasks_dir)
     names = sorted({str(t.get("repo")) for t in found if t.get("repo")})
-    return {n: chopchop_tasks.repo_dir(ws, paths[n]) for n in names if n in paths}
+    return {n: repos[n].path for n in names if n in repos}
 
 
 def dirty_repos(ws, feature):
@@ -300,8 +302,8 @@ def dirty_repos(ws, feature):
 
 
 def spec_repos(feature):
-    """Distinct repo values of the packages in spec/spec.json."""
-    spec = read_json(feature.path / "spec" / "spec.json") or {}
+    """Distinct repo values of the packages in spec.json (v1 spec/spec.json, v2 work/spec.json)."""
+    spec = read_json(feature.layout.spec_json) or {}
     return {str(p.get("repo")) for p in spec.get("packages") or [] if isinstance(p, dict) and p.get("repo")}
 
 
@@ -310,7 +312,7 @@ def repo_count(feature):
 
 
 def auto_json(feature):
-    return read_json(feature.path / "work" / "auto.json")
+    return read_json(feature.layout.auto)
 
 
 def stopped_reason(feature, tid):
@@ -345,7 +347,7 @@ def stack_from(ws, fl, it):
 
 def tasks_values(ws, feature, stack):
     """The exact tasks commands for the tasks brief. An existing feature branch keeps its name."""
-    current = features.read_front_matter(feature.path / "tasks" / tasklib.PLAN_FILE).get("feature_branch")
+    current = features.read_front_matter(feature.layout.tasks_dir / tasklib.PLAN_FILE).get("feature_branch")
     script = "python3 %s" % TASKS
     branch = "%s --branch %d --create%s%s --workspace %s" % (
         script, feature.number, "".join(" --from %s=%s" % kv for kv in stack.items()),
