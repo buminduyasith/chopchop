@@ -1,0 +1,15 @@
+# rules/all.yaml: your rules for every repo.
+# chopchop's own base review always runs too. These add to it.
+
+rules:
+  - for: "**/*"
+    rule: No secrets, keys or passwords in code.
+  - for: "**/migrations/**"
+    rule: A migration can run twice without harm.
+    level: should               # must (the default) blocks the commit. should is a note in the PR.
+
+skip:                           # never reviewed
+  - "**/generated/**"
+
+base:
+  off: []                       # switch off one base check by its id, like B18

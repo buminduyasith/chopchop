@@ -1,0 +1,7 @@
+# rules/payments-api.yaml: rules for one repo only. The file is named after the repo.
+
+rules:
+  - for: "**/*.java"
+    rule: New methods check required parameters for null.
+  - for: "**/*mapper*.xml"
+    rule: Check SQL for injection risks and missing closing tags.
