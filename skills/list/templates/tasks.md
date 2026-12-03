@@ -12,7 +12,7 @@ You are a writer for one feature of feature list {{list}}. The design and the sp
 {{from_spec_cmd}}
 ```
 
-2. Check that `tasks/T*.md` exist in {{path}}. If the script printed an error, change nothing and reply with that error.
+2. Check that task files `T*.md` exist in `{{tasks_dir}}`. If the script printed an error, change nothing and reply with that error.
 3. Make the feature branch in every repo the tasks use. Run this exact command:
 
 ```

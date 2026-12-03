@@ -3,12 +3,20 @@
 
 Usage
   chopchop_init.py --detect                         what is here: repos, branches, style files, existing config
-  chopchop_init.py --write answers.json             write chopchop.yaml from the user's answers
+  chopchop_init.py --write answers.json             write chopchop.yaml (the new shape) and the v2 folders
+  chopchop_init.py --check [--workspace WS]          check chopchop.yaml: every problem with its line
+  chopchop_init.py --move-to-v2 [--workspace WS]     move a v1 workspace to v2, with a backup
   chopchop_init.py --style-skeleton NAME --repo-path PATH   start _chopchop/styles/NAME.md from what the code uses
 
 answers.json:
-  {"workspace": "/work/_chopchop", "team": "payments", "base_branch": "dev",
-   "repos": [{"name": "payments-api", "path": "/work/payments-api", "style": ["docs/code-style.md"]}]}
+  {"workspace": "/work/_chopchop", "project": "payments", "base_branch": "dev", "tracker": "jira",
+   "repos": [{"name": "payments-api", "path": "/work/payments-api", "knowledge": ["docs/code-style.md"]}]}
+  "team" is read as "project", and a repo's "style" as "knowledge". "agents" may be the old
+  {max, model, effort, roles} or the new {default: {model, effort}, architect: {...}}.
+
+--write keeps every setting of an existing chopchop.yaml (an old one is turned into the new
+shape) and backs it up as chopchop.yaml.bak. It makes features/, rules/ (with a starter
+rules/all.yaml), notes/ and lessons/inbox/. It never moves old feature folders: --move-to-v2 does.
 
 Options: --json, --force (overwrite an existing style skeleton).
 Needs tasks next to it (shared config code). Standard library only. Python 3.8+.
@@ -30,7 +38,8 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "config.py").is_file():
     sys.exit("Error: init needs the tasks skill next to it (%s not found)." % TASKS_SCRIPTS)
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import guidelines, helpers  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib import guidelines, helpers, layout, migrate  # noqa: E402,F401
 from chopchoplib.config import CONFIG_FILE, WORKSPACE_DIR, exclude_workspace, find_workspace, git_toplevel, parse_yaml  # noqa: E402
 
 BASE_CANDIDATES = ["dev", "develop", "development", "main", "master"]
@@ -127,7 +136,11 @@ def detect(cwd):
         except Exception:  # a broken config: init offers to write a new one
             config = None
     return {"cwd": str(cwd), "git_top": str(top) if top else None, "existing_workspace": str(existing) if existing else None,
-            "existing_config": config, "workspace_options": locations, "suggested_base": base,
+            "existing_config": config, "existing_shape": ("new" if isinstance(config, dict) and any(
+                k in config for k in configlib.NEW_KEYS) else "old") if config is not None else None,
+            "existing_layout": layout.workspace(existing).version if existing else None,
+            "v1_to_move": migrate.plan(existing) if existing and migrate.needs_move(existing) else None,
+            "workspace_options": locations, "suggested_base": base,
             "suggested_team": Path(top or cwd).name, "repos": repos}
 
 
@@ -187,7 +200,7 @@ def rel_to(base, path):
         pass
     try:
         relpath = os.path.relpath(str(path), str(base))
-        return relpath if not relpath.startswith(".." + os.sep + "..") else str(path)
+        return relpath if not relpath.startswith(os.sep.join(["..", "..", ".."])) else str(path)
     except ValueError:
         return str(path)
 
@@ -226,40 +239,153 @@ def dump(value, indent=0):
     return lines
 
 
-def render(answers, ws, existing):
-    base = Path(ws).parent
-    lines = ["# chopchop team config. Written by init. No secrets here: ${VAR} values come from",
-             "# environment variables. Run /chopchop:init again to change it.", "",
-             "team: %s" % scalar(answers.get("team") or base.name), "",
-             "# The branch you work from. Feature branches are cut from it. Only a person merges back.",
-             "base_branch: %s" % scalar(answers["base_branch"]), "",
-             "# Code repos. path is relative to the folder that holds _chopchop/ (or absolute).",
-             "# style: the repo's own code style file(s), relative to the repo or to _chopchop/.",
-             "#        chopchop always codes by them. Without one, it follows the existing code.",
-             "repos:"]
-    for r in answers["repos"]:
-        path = rel_to(base, r["path"])
-        styles = [s for s in (r.get("style") or []) if s]
-        if styles:
-            lines += ["  %s:" % r["name"], "    path: %s" % scalar(path),
-                      "    style: %s" % (scalar(styles[0]) if len(styles) == 1 else "[%s]" % ", ".join(scalar(s) for s in styles))]
-        else:
-            lines.append("  %s: %s" % (r["name"], scalar(path)))
-    branches = (existing or {}).get("branches") or {}
-    lines += ["", "branches:",
-              "  # {key} is the epic key (PAY-120), or the feature number (007) when there is no epic.",
-              "  feature: %s" % scalar(branches.get("feature") or "feature/{key}-{slug}"),
-              "  task: %s" % scalar(branches.get("task") or "feature/{key}/{task}-{slug}"),
-              "  build: %s" % scalar(branches.get("build") or "feature/{key}/build"), ""]
-    agents = answers.get("agents") or ((existing or {}).get("agents") if isinstance((existing or {}).get("agents"), dict) else None)
+NEW_SECTIONS = ("lines", "review", "proof", "land", "learning", "agents", "limits", "branches", "dashboard")
+OLD_ROLE_TO_NEW = {"architect": "architect", "reviewer": "reviewer", "explorer": "analyst", "verifier": "reviewer"}
+
+
+def agents_block(agents):
+    """Turn old helper settings {max, model, effort, roles} or new ones into (agents map, helpers_at_once)."""
+    if not isinstance(agents, dict):
+        return {}, None
+    if any(k in agents for k in ("default",) + configlib.ROLES):
+        return {k: v for k, v in agents.items() if isinstance(v, dict)}, None
+    out = {}
+    default = {k: str(agents[k]) for k in ("model", "effort") if agents.get(k) and str(agents[k]) != "inherit"}
+    if default:
+        out["default"] = default
+    for role, conf in (agents.get("roles") or {}).items():
+        new = OLD_ROLE_TO_NEW.get(role)
+        if new and isinstance(conf, dict) and new not in out:
+            clean = {k: str(conf[k]) for k in ("model", "effort") if conf.get(k)}
+            if clean:
+                out[new] = clean
+    mx = agents.get("max")
+    return out, (mx if isinstance(mx, int) and not isinstance(mx, bool) else None)
+
+
+def carried_sections(existing, ws):
+    """The settings of an existing chopchop.yaml, in the new shape: {section: value}, plus notes on what was dropped."""
+    if not isinstance(existing, dict) or not existing:
+        return {}, []
+    if any(k in existing for k in configlib.NEW_KEYS):  # already the new shape: keep the sections as they are
+        return {k: existing[k] for k in NEW_SECTIONS if existing.get(k) not in (None, {}, [])}, []
+    out, dropped = {}, []
+    agents, mx = agents_block(existing.get("agents"))
+    auto = existing.get("auto") if isinstance(existing.get("auto"), dict) else {}
+    if auto.get("reviewer_model"):
+        agents.setdefault("reviewer", {})["model"] = str(auto["reviewer_model"])
     if agents:
-        s = helpers.settings({"agents": agents})
-        lines += helpers.render_block(s["max"], s["model"], s["effort"], s["roles"]).rstrip("\n").split("\n") + [""]
-    known = {"team", "base_branch", "repos", "branches", "agents"}
-    extra = {k: v for k, v in (existing or {}).items() if k not in known and not k.startswith("_")}
-    if extra:
-        lines += ["# Kept from the old chopchop.yaml."] + dump(extra) + [""]
-    return "\n".join(lines).rstrip() + "\n"
+        out["agents"] = agents
+    limits = {}
+    if mx is not None and mx != configlib.LIMITS["helpers_at_once"][0]:
+        limits["helpers_at_once"] = mx
+    if auto.get("rounds") not in (None, configlib.LIMITS["fix_rounds"][0]):
+        limits["fix_rounds"] = auto["rounds"]
+    if limits:
+        out["limits"] = limits
+    land = {}
+    if str(auto.get("pr") or "draft") == "ready":
+        land["open_as"] = "ready"
+    com = existing.get("comments") if isinstance(existing.get("comments"), dict) else {}
+    for key in ("ignore", "keep"):
+        if com.get(key):
+            land[key] = com[key]
+    if land:
+        out["land"] = land
+    for key in ("branches", "dashboard"):
+        if isinstance(existing.get(key), dict) and existing[key]:
+            out[key] = existing[key]
+    if auto.get("pause"):
+        dropped.append("auto.pause (pass --wave to auto instead)")
+    if str(auto.get("pr") or "") == "push":
+        dropped.append("auto.pr: push")
+    if existing.get("guidelines"):
+        dropped.append("guidelines (its rules belong in rules/all.yaml)")
+    known = {"team", "base_branch", "repos", "agents", "auto", "comments", "branches", "dashboard", "guidelines"}
+    for key, value in existing.items():
+        if key not in known and not str(key).startswith("_"):
+            dropped.append("%s (not a setting any more)" % key)
+            out.setdefault("_old", {})[key] = value
+    return out, dropped
+
+
+def repo_knowledge(ws, repo_path, items):
+    """Knowledge paths for a repo entry, relative to the repo. A file found in _chopchop/ gets a path from the repo."""
+    out = []
+    for item in items or []:
+        found = find_style(ws, repo_path, item)
+        if found and not (Path(repo_path) / item).is_file():
+            out.append(rel_to(repo_path, found))
+        else:
+            out.append(str(item))
+    return out
+
+
+def render(answers, ws, existing):
+    """chopchop.yaml in the new shape. Paths are relative to the config file (the _chopchop folder)."""
+    ws = Path(ws)
+    old_project = (existing or {}).get("project") if isinstance((existing or {}).get("project"), dict) else {}
+    name = answers.get("project") or answers.get("team") or old_project.get("name") or \
+        (existing or {}).get("team") or ws.parent.name
+    tracker = answers.get("tracker") or old_project.get("tracker")
+    lines = ["# chopchop.yaml: written by init. Run /chopchop:init again to change it; it keeps a backup.",
+             "# Only project and repos are needed. Everything else has a default (docs/factory/PLAN.md section 4).",
+             "# Paths are relative to this file. Inside a repo entry they are relative to that repo.",
+             "# No secrets here: ${VAR} values come from environment variables.", "",
+             "project:",
+             "  name: %s" % scalar(name),
+             "  base_branch: %s           # PRs go here. Only a person merges into it." % scalar(answers["base_branch"])]
+    if tracker:
+        lines.append("  tracker: %s" % scalar(tracker))
+    if old_project.get("update_tracker") is not None:
+        lines.append("  update_tracker: %s" % scalar(old_project["update_tracker"]))
+    knowledge = answers.get("knowledge") if answers.get("knowledge") is not None else old_project.get("knowledge")
+    if knowledge:
+        lines += ["  knowledge:"] + ["    - %s" % scalar(k) for k in knowledge]
+    lines += ["", "repos:"]
+    old_repos = (existing or {}).get("repos") if isinstance((existing or {}).get("repos"), dict) else {}
+    for r in answers["repos"]:
+        entry = {"path": rel_to(ws, r["path"])}
+        items = [s for s in (r.get("knowledge") or r.get("style") or []) if s]
+        old = old_repos.get(r["name"]) if isinstance(old_repos.get(r["name"]), dict) else {}
+        if not items and old.get("knowledge"):
+            items = old["knowledge"] if isinstance(old["knowledge"], list) else [old["knowledge"]]
+            entry["knowledge"] = items
+        elif items:
+            entry["knowledge"] = repo_knowledge(ws, r["path"], items)
+        for key in ("checks", "agents"):
+            value = r.get(key) or old.get(key)
+            if value:
+                entry[key] = value
+        lines.append("  %s:" % r["name"])
+        lines += dump(entry, 2)
+    carried, dropped = carried_sections(existing, ws)
+    old_extra = carried.pop("_old", None)
+    agents, _ = agents_block(answers.get("agents"))
+    if agents:
+        carried["agents"] = agents
+    mx = (answers.get("agents") or {}).get("max") if isinstance(answers.get("agents"), dict) else None
+    if isinstance(mx, int) and not isinstance(mx, bool):
+        carried.setdefault("limits", {})
+        if mx != configlib.LIMITS["helpers_at_once"][0]:
+            carried["limits"]["helpers_at_once"] = mx
+        else:
+            carried["limits"].pop("helpers_at_once", None)
+        if not carried["limits"]:
+            carried.pop("limits")
+    for key in NEW_SECTIONS:
+        if key in carried:
+            lines += ["", "%s:" % key] + dump(carried[key], 1)
+    lines += ["", "# More settings, with their defaults (uncomment to change):",
+              "# lines: {factory: {questions: ask, gates: {scope: you, design: lead, spec: you}, small_work_skips_lead: true}}",
+              "# land: {pr_into: base, open_as: draft, replies: all}",
+              "# learning: {lessons: ask}",
+              "# agents: {default: {model: sonnet, effort: high}}",
+              "# limits: {fix_rounds: 2, check_tries: 3, push_back: 1, helpers_at_once: 3, run_hours: 6}"]
+    if old_extra:
+        lines += ["", "# Kept from the old chopchop.yaml, not read any more:"]
+        lines += ["# " + l for l in dump(old_extra)]
+    return "\n".join(lines).rstrip() + "\n", dropped
 
 
 def validate(answers):
@@ -281,8 +407,9 @@ def validate(answers):
         names.add(r["name"])
         if not is_repo(r.get("path") or ""):
             raise UsageError("%s (%s) is not a git repo" % (r["name"], r.get("path")))
-        if isinstance(r.get("style"), str):
-            r["style"] = [r["style"]]
+        for key in ("style", "knowledge"):
+            if isinstance(r.get(key), str):
+                r[key] = [r[key]]
     agents = answers.get("agents")
     if agents is not None:
         if not isinstance(agents, dict):
@@ -310,28 +437,88 @@ def ignore_workspace(ws):
     return exclude_workspace(ws)[0]
 
 
+def make_folders(ws):
+    """The v2 folders and a starter rules/all.yaml. Never overwrites. Returns the rules file and if it is new."""
+    w = layout.workspace(ws)
+    for d in (w.features_dir, w.rules_dir, w.notes_dir, w.lessons_inbox):
+        d.mkdir(parents=True, exist_ok=True)
+    if w.rules_all.exists():
+        return str(w.rules_all), False
+    w.rules_all.write_text(migrate.STARTER_RULES, encoding="utf-8")
+    return str(w.rules_all), True
+
+
+def check_text(ws, text):
+    """The problems the config loader finds in a config text, each with its line."""
+    data = parse_yaml(text) or {}
+    if not isinstance(data, dict):
+        return ["%s must be a map at the top level." % CONFIG_FILE]
+    data = configlib.expand_env(data, [])
+    return configlib.Config(ws, data, text).errors
+
+
 def write(answers):
     answers = validate(answers)
     ws = Path(answers["workspace"]).expanduser().resolve()
     if ws.name != WORKSPACE_DIR:
         raise UsageError("The workspace folder must be called %s (got %s)" % (WORKSPACE_DIR, ws))
-    missing = [(r["name"], s) for r in answers["repos"] for s in r.get("style") or [] if not find_style(ws, r["path"], s)]
+    missing = [(r["name"], s) for r in answers["repos"] for s in r.get("knowledge") or r.get("style") or []
+               if not find_style(ws, r["path"], s)]
     if missing:
         raise UsageError("Style file(s) not found: %s. Paths are relative to the repo or to %s."
                          % (", ".join("%s: %s" % m for m in missing), ws))
     cfg = ws / CONFIG_FILE
     existing = parse_yaml(cfg.read_text(encoding="utf-8")) if cfg.is_file() else None
+    text, dropped = render(answers, ws, existing if isinstance(existing, dict) else None)
+    problems = check_text(ws, text)
+    if problems:
+        raise UsageError("The new %s would not load:\n  - %s" % (CONFIG_FILE, "\n  - ".join(problems)))
     ws.mkdir(parents=True, exist_ok=True)
     backup = None
     if cfg.is_file():
         backup = cfg.with_name(CONFIG_FILE + ".bak")
         shutil.copyfile(str(cfg), str(backup))
-    text = render(answers, ws, existing)
-    parse_yaml(text)  # must read back
     cfg.write_text(text, encoding="utf-8")
-    created = guidelines.ensure(ws)
+    rules, created = make_folders(ws)
+    move = migrate.plan(ws)
     return {"config": str(cfg), "backup": str(backup) if backup else None, "git_exclude": ignore_workspace(ws),
-            "guidelines": str(guidelines.path(ws, parse_yaml(text))), "guidelines_created": created, "text": text}
+            "rules": rules, "rules_created": created, "dropped": dropped,
+            "v1": move if migrate.needs_move(ws) else None, "text": text}
+
+
+def move_to_v2(ws):
+    """Move a v1 workspace to v2 (features, notes, rules) and its config to the new shape. Both backed up."""
+    ws = Path(ws)
+    if not (ws / CONFIG_FILE).is_file():
+        raise UsageError("No %s in %s. Run init first." % (CONFIG_FILE, ws))
+    raw = parse_yaml((ws / CONFIG_FILE).read_text(encoding="utf-8")) or {}
+    text, dropped = None, []
+    if isinstance(raw, dict) and not any(k in raw for k in configlib.NEW_KEYS):
+        cfg = configlib.load(ws, strict=False)
+        old_repos = raw.get("repos") if isinstance(raw.get("repos"), dict) else {}
+        repos = []
+        for n, r in cfg.repos().items():
+            if not r.listed:
+                continue
+            entry = old_repos.get(n)
+            style = entry.get("style") if isinstance(entry, dict) else None
+            repos.append({"name": n, "path": str(r.path),
+                          "knowledge": [style] if isinstance(style, str) else list(style or [])})
+        if not repos:
+            raise UsageError("%s lists no repos. Run init to add them first." % CONFIG_FILE)
+        answers = {"workspace": str(ws), "base_branch": cfg.base_branch() or "main", "repos": repos}
+        text, dropped = render(answers, ws, raw)
+        problems = check_text(ws, text)
+        if problems:
+            raise UsageError("The new %s would not load:\n  - %s" % (CONFIG_FILE, "\n  - ".join(problems)))
+    result = migrate.workspace_v1_to_v2(ws)
+    result.update(config=None, config_backup=None, dropped=dropped)
+    if text:
+        backup = ws / (CONFIG_FILE + ".bak")
+        shutil.copyfile(str(ws / CONFIG_FILE), str(backup))
+        (ws / CONFIG_FILE).write_text(text, encoding="utf-8")
+        result.update(config=str(ws / CONFIG_FILE), config_backup=str(backup))
+    return result
 
 
 # --------------------------------------------------------------------------- main
@@ -343,9 +530,11 @@ def main(argv=None):
                                 epilog="\n".join(__doc__.split("\n")[2:]))
     p.add_argument("--detect", action="store_true", help="show repos, branches, style files and any existing config")
     p.add_argument("--write", metavar="ANSWERS_JSON", help="write chopchop.yaml from an answers file")
+    p.add_argument("--check", action="store_true", help="check chopchop.yaml and list every problem with its line")
+    p.add_argument("--move-to-v2", dest="move", action="store_true", help="move a v1 workspace to v2, with a backup")
     p.add_argument("--style-skeleton", metavar="NAME", help="start _chopchop/styles/NAME.md from the code")
     p.add_argument("--repo-path", help="with --style-skeleton: the repo folder")
-    p.add_argument("--workspace", help="with --style-skeleton: the _chopchop folder")
+    p.add_argument("--workspace", help="the _chopchop folder (default: found from here)")
     p.add_argument("--force", action="store_true", help="with --style-skeleton: overwrite")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     args = p.parse_args(argv)
@@ -374,10 +563,51 @@ def main(argv=None):
                     print("Backup:    %s" % result["backup"])
                 if result["git_exclude"]:
                     print("Updated:   %s (added _chopchop/, local only, nothing to commit)" % result["git_exclude"])
-                print("Rules:     %s (%s)" % (result["guidelines"], "new, placeholders only: the team adds rules for "
-                                              "every repo" if result["guidelines_created"] else "kept as it was"))
+                print("Rules:     %s (%s)" % (result["rules"], "new, no rules yet: the team adds rules for every repo"
+                                              if result["rules_created"] else "kept as it was"))
+                for d in result["dropped"]:
+                    print("Dropped:   %s" % d)
+                if result["v1"]:
+                    print("Old:       %d feature folder(s) in the old place. Move them with --move-to-v2 (it keeps a "
+                          "backup)." % len(result["v1"]["features"]))
                 print()
                 print(result["text"], end="")
+            return 0
+        if args.check or args.move:
+            ws = Path(args.workspace).expanduser().resolve() if args.workspace else find_workspace()
+        if args.check:
+            if not (ws / CONFIG_FILE).is_file():
+                raise UsageError("No %s in %s. Run init first." % (CONFIG_FILE, ws))
+            cfg = configlib.load(ws, strict=False)
+            data = {"config": str(cfg.path), "shape": cfg.shape, "errors": cfg.errors, "warnings": cfg.warnings,
+                    "layout": layout.workspace(ws).version, "v1": migrate.plan(ws) if migrate.needs_move(ws) else None}
+            if args.json:
+                print(json.dumps(data, indent=2, ensure_ascii=False))
+            else:
+                print("Config:    %s (%s shape)" % (data["config"], cfg.shape))
+                print("Problems:  %s" % ("none" if not cfg.errors else len(cfg.errors)))
+                for e in cfg.errors:
+                    print("  - %s" % e)
+                for w in cfg.warnings:
+                    print("Warning:   %s" % w)
+                if data["v1"]:
+                    print("Old:       v1 folders here. Move them with --move-to-v2.")
+            return 1 if cfg.errors else 0
+        if args.move:
+            result = move_to_v2(ws)
+            if args.json:
+                print(json.dumps(result, indent=2, ensure_ascii=False))
+            else:
+                if not result["backup"] and not result["config"]:
+                    print("Moved:     nothing. The workspace is already v2.")
+                else:
+                    print("Backup:    %s" % (result["backup"] or result["config_backup"]))
+                    print("Moved:     %d feature(s), %d file(s) in all" % (len(result["features"]), len(result["moved"])))
+                    if result["config"]:
+                        print("Config:    %s (now the new shape, old one in %s)" % (result["config"], result["config_backup"]))
+                    print("Rules:     %s" % result["rules"])
+                    for d in result["dropped"]:
+                        print("Dropped:   %s" % d)
             return 0
         if args.style_skeleton:
             if not args.repo_path or not args.workspace:
@@ -393,7 +623,7 @@ def main(argv=None):
                   % (target, data["style"], ", ".join(facts["languages"]) or "?", ", ".join(facts["tools"]) or "no formatter config"))
             return 0
         raise UsageError("Nothing to do. See --help.")
-    except (UsageError, ValueError, OSError) as e:
+    except (UsageError, ValueError, OSError, configlib.ConfigError, migrate.MigrateError) as e:
         print("Error: %s" % e, file=sys.stderr)
         return 2
 

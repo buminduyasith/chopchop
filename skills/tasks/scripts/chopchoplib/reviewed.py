@@ -11,7 +11,7 @@ import re
 from datetime import date
 from pathlib import Path
 
-from . import designdoc, specdata
+from . import designdoc, layout, specdata
 from .features import parse_front_matter, render_front_matter
 
 DESIGN_STATUS = "agent-reviewed"
@@ -21,10 +21,11 @@ def words_hash(path):
     """A hash of what a reviewer read: the words without generated blocks, plus spec.json next to spec.md."""
     path = Path(path)
     _, body = parse_front_matter(path.read_text(encoding="utf-8"))
-    strip = designdoc.without_blocks if path.parent.name == "design" else specdata.without_blocks
+    strip = designdoc.without_blocks if is_design(path) else specdata.without_blocks
     words = re.sub(r"\s+", " ", strip(body)).strip()
-    facts = path.parent / specdata.SPEC_JSON
-    if path.parent.name == specdata.SPEC_DIR and facts.is_file():
+    fl = layout.feature_of(path)
+    facts = fl.spec_json if fl else path.parent / specdata.SPEC_JSON
+    if is_spec(path) and facts.is_file():
         raw = facts.read_text(encoding="utf-8")
         try:
             raw = json.dumps(json.loads(raw), sort_keys=True)
@@ -32,6 +33,19 @@ def words_hash(path):
             pass  # a broken spec.json still changes the hash when it changes
         words += "\n" + raw
     return hashlib.sha256(words.encode("utf-8")).hexdigest()[:16]
+
+
+def is_design(path):
+    """design.md of a feature: design/design.md (v1) or design.md on top (v2)."""
+    path = Path(path)
+    fl = layout.feature_of(path)
+    return (fl is not None and path == fl.design) or path.parent.name == "design"
+
+
+def is_spec(path):
+    path = Path(path)
+    fl = layout.feature_of(path)
+    return (fl is not None and path == fl.spec) or path.parent.name == specdata.SPEC_DIR
 
 
 def fresh(meta, path):
@@ -55,7 +69,7 @@ def mark(path, by, today=None):
     if meta.get("reviewed_by") == by and fresh(meta, path):
         return False  # the same mark changes nothing
     meta.update(reviewed_by=by, reviewed_on=(today or date.today()).isoformat(), reviewed_hash=words_hash(path))
-    if path.parent.name == "design" and str(meta.get("status") or "draft") in ("draft", DESIGN_STATUS):
+    if is_design(path) and str(meta.get("status") or "draft") in ("draft", DESIGN_STATUS):
         meta["status"] = DESIGN_STATUS
     path.write_text(render_front_matter(meta) + body.lstrip("\n"), encoding="utf-8")
     return True

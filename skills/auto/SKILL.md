@@ -2,6 +2,7 @@
 name: auto
 description: Build a feature's tasks automatically, one task at a time. For each task a fresh builder agent writes the tests and code and runs the checks, a fresh reviewer reviews the pending changes, fixes that fit the spec are made, ideas that change the direction are parked, and the task is committed on one build branch per repo. At the end it pushes and opens one PR per repo into the feature branch, never into the base branch. Resumable from a new chat. Use when the user runs auto, wants to build all the tasks, build the feature automatically, run the tasks in a loop, or carry on an auto run.
 argument-hint: "[feature] [--max N] [--only T01,T02] [--repo name] [--step | --wave] | --status | --resume | --retry T02"
+user-invocable: false
 ---
 
 # Auto

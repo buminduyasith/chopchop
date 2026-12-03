@@ -6,7 +6,8 @@ Usage
   chopchop_learn.py --write UPDATE.json [UPDATE.json ...]  check helper updates, merge, write the map
   chopchop_learn.py --status [--json]                      how fresh the map is
 
-The map is _chopchop/system/system-map.json, with system-map.md beside it for people.
+The map is _chopchop/notes/system-map.json (system/ in an older workspace), with system-map.md
+beside it for people.
 --prepare gives each repo a mode:
   full     the map has never read it (or its commit is gone): read the whole repo
   refresh  the map read it before: read only the changed files listed
@@ -30,8 +31,9 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "systemmap.py").is_file():
     sys.exit("Error: learn needs the tasks skill next to it (%s not found)." % TASKS_SCRIPTS)
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import helpers, systemmap  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
+from chopchoplib import helpers, layout, systemmap  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 
 WORK_DIR = "work"
 
@@ -41,14 +43,15 @@ class UsageError(Exception):
 
 
 def repos(cfg, ws):
-    raw = cfg.get("repos")
-    if not isinstance(raw, dict) or not raw:
+    """{name: full path} of every repo in chopchop.yaml. cfg is the Config."""
+    if not cfg.repos_listed():
         raise UsageError("chopchop.yaml has no repos. Run /chopchop:init first.")
-    out = {}
-    for name, v in raw.items():
-        path = Path(str((v.get("path") if isinstance(v, dict) else v) or ".")).expanduser()
-        out[str(name)] = path if path.is_absolute() else (Path(ws).parent / path).resolve()
-    return out
+    return {name: Path(r.path).resolve() for name, r in cfg.repos().items()}
+
+
+def work_dir(ws):
+    """Where the explorers write their updates: a work/ folder beside the map."""
+    return layout.workspace(ws).system_dir / WORK_DIR
 
 
 def prepare(ws, cfg, only=None):
@@ -58,7 +61,7 @@ def prepare(ws, cfg, only=None):
         if unknown:
             raise UsageError("Not in chopchop.yaml: %s. Repos: %s" % (", ".join(unknown), ", ".join(paths)))
     m = systemmap.load(ws) or systemmap.empty()
-    work = Path(ws) / systemmap.SYSTEM_DIR / WORK_DIR
+    work = work_dir(ws)
     out = []
     for name, path in paths.items():
         if only and name not in only:
@@ -139,7 +142,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     ws = find_workspace(args.workspace)
     try:
-        cfg = load_config(ws)
+        cfg = configlib.load(ws)
         if args.prepare:
             d = prepare(ws, cfg, args.repo)
             print(json.dumps(d, indent=2)) if args.json else print_prepare(d)

@@ -4,7 +4,7 @@
 Usage
   chopchop_spec.py --prepare [REF] [--json]          everything the run needs, and what is missing
   chopchop_spec.py --plan SIZE --repos a,b           how many helpers this job gets
-  chopchop_spec.py --scaffold [REF]                  start spec/spec.md and spec/spec.json
+  chopchop_spec.py --scaffold [REF]                  start spec.md and spec.json
   chopchop_spec.py --build [REF] [--json]            check, fill the generated sections, lint
   chopchop_spec.py --approve NAME [--note TEXT] [REF]   a person approves the spec, when the build is ready
   chopchop_spec.py --status [REF] [--json]           what is planned, built and proved, and who approved it
@@ -14,9 +14,9 @@ Usage
 
 REF is a feature (number, epic key or part of the name). With one feature it can be left out.
 
-Files, in _chopchop/<feature>/:
-  spec/spec.md      for people: 21 sections in 4 parts (chopchop writes the words, the script fills 13 blocks)
-  spec/spec.json    the facts: rules, files, code, contracts, tests, journeys, packages
+Files, in the feature folder (v2 place, then the older v1 place; layout.py knows both):
+  spec.md (spec/spec.md)          for people: 21 sections in 4 parts (chopchop writes the words, the script fills 13 blocks)
+  work/spec.json (spec/spec.json) the facts: rules, files, code, contracts, tests, journeys, packages
   work/proof.json   manual checks and journeys a person signed
   work/verify/      test results /chopchop:code saves for each task
 
@@ -41,9 +41,10 @@ if not (TASKS / "scripts" / "chopchoplib" / "specdata.py").is_file():
     sys.exit("Error: spec needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, specdata  # noqa: E402
+from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, layout, specdata  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 from chopchoplib.requirements import requirement_items, story_ids  # noqa: E402
 
@@ -64,33 +65,38 @@ class Inputs(Exception):
 
 
 class Paths:
+    """The spec's files, from the feature's layout (v1 or v2). The names stay, so the JSON keys stay."""
+
     def __init__(self, feature):
         self.feature = feature
-        self.dir = feature.path / specdata.SPEC_DIR
-        self.md = self.dir / specdata.SPEC_MD
-        self.json = self.dir / specdata.SPEC_JSON
-        self.work = feature.path / "work"
-        self.proof = self.work / specdata.PROOF_FILE
-        self.verify = self.work / specdata.VERIFY_DIR
-        self.report = self.work / "spec-build.json"
-        self.design = feature.path / "design" / "design.md"
-        self.flow = feature.path / "design" / "flow.json"
-        self.arch = feature.path / "design" / "architecture.json"
-        self.options = self.work / "options.json"
-        self.tasks = feature.path / tasklib.TASKS_DIR
+        fl = layout.feature(getattr(feature, "layout", None) or feature.path)
+        self.layout = fl
+        self.dir = fl.spec_dir
+        self.md = fl.spec
+        self.json = fl.spec_json
+        self.work = fl.work
+        self.proof = fl.signoffs
+        self.verify = fl.verify_dir
+        self.report = fl.work / "spec-build.json"
+        self.design = fl.design
+        self.flow = fl.flow
+        self.arch = fl.architecture
+        self.options = fl.options_json
+        self.tasks = fl.tasks_dir
+
+    def rel(self, path):
+        """A path inside the feature folder, as the folder sees it: spec.md or spec/spec.md."""
+        return Path(path).relative_to(self.layout.folder).as_posix()
 
     def as_dict(self):
         return {k: str(v) for k, v in vars(self).items() if isinstance(v, Path)}
 
 
-def repo_dirs(cfg, ws):
-    raw = cfg.get("repos")
-    out = {}
-    if isinstance(raw, dict):
-        for name, v in raw.items():
-            p = Path(str((v.get("path") if isinstance(v, dict) else v) or ".")).expanduser()
-            out[str(name)] = p if p.is_absolute() else (Path(ws).parent / p).resolve()
-    return out
+def repo_dirs(cfg):
+    """{name: absolute path} of the repos listed in chopchop.yaml. None listed: empty."""
+    if not cfg.repos_listed():
+        return {}
+    return {name: r.path for name, r in cfg.repos().items()}
 
 
 def load_json(path, what):
@@ -116,6 +122,7 @@ def read_md(path):
 
 
 def write_md(path, meta, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render_front_matter(meta) + body.lstrip("\n"), encoding="utf-8")
 
 
@@ -135,9 +142,10 @@ def load_tasks(paths):
 
 
 def profiles(ws, names):
+    w = layout.workspace(ws)
     out = {}
     for name in names:
-        p = Path(ws) / "repos" / ("%s.md" % name)
+        p = w.repo_notes(name)
         out[name] = {"file": str(p), "exists": p.is_file()}
     return out
 
@@ -151,9 +159,10 @@ def prepare(ws, cfg, ref):
     items, stories = requirements(feature)
     dmeta, _ = read_md(paths.design)
     smeta, _ = read_md(paths.md)
-    repos = repo_dirs(cfg, ws)
+    repos = repo_dirs(cfg)
     s = helpers.settings(cfg)
-    styles = cfg.get("repos") if isinstance(cfg.get("repos"), dict) else {}
+    # The old style files are in each repo's knowledge list now. "styles" keeps the old key.
+    knowledge = {name: list(r.knowledge) for name, r in cfg.repos().items()} if cfg.repos_listed() else {}
     tasks_found = load_tasks(paths)
     return {
         "feature": feature.as_dict(),
@@ -168,8 +177,9 @@ def prepare(ws, cfg, ref):
         "tasks": {"count": len(tasks_found)},
         "repos": {k: str(v) for k, v in repos.items()},
         "profiles": profiles(ws, list(repos)),
-        "styles": {k: (v.get("style") if isinstance(v, dict) else None) for k, v in styles.items()},
-        "guidelines": guidelines.info(ws, cfg),
+        "styles": {k: (v or None) for k, v in knowledge.items()},
+        "knowledge": knowledge,
+        "guidelines": guidelines.info(ws, cfg.raw),
         "reports": sorted(str(p) for p in (paths.work / "reports").glob("*")) if (paths.work / "reports").is_dir() else [],
         "helpers": dict(s, ask=not s["set"], calls={r: helpers.for_role(s, r) for r in helpers.ROLES}),
         "files": paths.as_dict(),
@@ -205,6 +215,8 @@ def scaffold(ws, ref):
     feature = features.resolve(ws, ref)
     paths = Paths(feature)
     paths.dir.mkdir(parents=True, exist_ok=True)
+    paths.md.parent.mkdir(parents=True, exist_ok=True)
+    paths.json.parent.mkdir(parents=True, exist_ok=True)
     dmeta, _ = read_md(paths.design)
     title = (dmeta or {}).get("title") or feature.meta.get("title") or feature.name
     made = []
@@ -226,12 +238,12 @@ def scaffold(ws, ref):
 def context(ws, cfg, feature):
     paths = Paths(feature)
     items, stories = requirements(feature)
-    spec = load_json(paths.json, "spec/spec.json")
+    spec = load_json(paths.json, paths.rel(paths.json))
     if spec is None:
-        raise UsageError("No spec/spec.json yet. Run --scaffold, then write it.")
+        raise UsageError("No %s yet. Run --scaffold, then write it." % paths.rel(paths.json))
     return {"paths": paths, "items": items, "stories": stories, "known": {r["id"] for r in items},
-            "spec": spec, "flow": load_json(paths.flow, "design/flow.json"),
-            "opts": load_json(paths.options, "work/options.json"), "repos": repo_dirs(cfg, ws),
+            "spec": spec, "flow": load_json(paths.flow, paths.rel(paths.flow)),
+            "opts": load_json(paths.options, "work/options.json"), "repos": repo_dirs(cfg),
             "tasks": load_tasks(paths), "verify": load_verify(paths), "proof": load_json(paths.proof, "work/proof.json") or {}}
 
 
@@ -281,7 +293,7 @@ def build(ws, cfg, ref):
     paths, spec = ctx["paths"], ctx["spec"]
     meta, body = read_md(paths.md)
     if meta is None:
-        raise UsageError("No spec/spec.md yet. Run --scaffold first.")
+        raise UsageError("No %s yet. Run --scaffold first." % paths.rel(paths.md))
     before = content_hash(spec, body)
     errors, warnings = specdata.validate(spec, ctx["stories"], ctx["known"], set(ctx["repos"]) or None, ctx["flow"])
     dmeta, _ = read_md(paths.design)
@@ -442,7 +454,7 @@ def approve(ws, cfg, ref, name, notes):
     feature = features.resolve(ws, ref)
     paths = Paths(feature)
     meta, body = read_md(paths.md)
-    spec = load_json(paths.json, "spec/spec.json")
+    spec = load_json(paths.json, paths.rel(paths.json))
     note = " ".join(n.strip() for n in notes or [] if n and n.strip()) or None
     meta.update(approved_by=name, approved_on=date.today().isoformat(), approved_note=note,
                 approved_hash=content_hash(spec, body), changed_since_approval=False)
@@ -492,7 +504,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         ws = find_workspace(args.workspace)
-        cfg = load_config(ws)
+        cfg = configlib.load(ws)
         if args.prepare:
             out = prepare(ws, cfg, args.ref)
             if not args.json:
@@ -500,7 +512,7 @@ def main(argv=None):
                 return 0
         elif args.plan:
             try:
-                names = helpers.known_repos(args.repos, repo_dirs(cfg, ws))
+                names = helpers.known_repos(args.repos, repo_dirs(cfg))
                 out = helpers.plan(args.plan, names, helpers.settings(cfg), choices=False)
             except ValueError as e:
                 raise UsageError(str(e))
@@ -545,7 +557,7 @@ def main(argv=None):
         elif args.open:
             paths = Paths(features.resolve(ws, args.ref))
             if not paths.md.is_file():
-                raise UsageError("No spec/spec.md yet. Run --scaffold, write it, then --build.")
+                raise UsageError("No %s yet. Run --scaffold, write it, then --build." % paths.rel(paths.md))
             print(board.open_dashboard(ws) or "Read:     %s (no dashboard skill next to this one)" % paths.md)
             return 0
         else:

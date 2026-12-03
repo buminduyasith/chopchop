@@ -2,9 +2,15 @@
 name: stories
 description: Copy an epic and all its stories, as they are, into the chopchop workspace as one requirement.md, from whatever tracker the team uses. Use when the user gives an epic id or link, asks to fetch, sync or resync requirements or stories, says a story changed, or passes -rs. Creates _chopchop/<NNN-EPIC-name>/requirements/requirement.md and updates it on resync.
 argument-hint: "<epic id or link> [--name <folder>] | -rs [<number|epic|name>|all] | --list"
+user-invocable: false
 ---
 
 # Stories
+
+**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
+`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
+`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
+notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 Copy an epic and all its stories into one Markdown file, without changing the text. You get
 the stories with what the team already has. A script writes the file and works out what

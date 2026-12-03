@@ -13,8 +13,9 @@ The workspace (_chopchop/) in the new layout (v2):
 
 Older workspaces (v1) keep some of this elsewhere: system/ for the map, repos/<name>.md for
 the repo notes, guidelines.md for the team's rules, and feature folders right in _chopchop/.
-A workspace path asks for the v2 place first and falls back to the v1 place when only that
-one exists. Writes go to the v2 place unless only the v1 file is there.
+A path with a v1 twin gives the place that exists (v2 first). When neither exists, a v1
+workspace keeps the v1 place and a v2 workspace the v2 one, so a v1 workspace never turns
+into a half v2 one by itself. Only init moves a workspace to v2.
 
 A feature folder in v2 keeps the documents on top and the machine files under work/:
 
@@ -42,9 +43,13 @@ GATES = {V1: ("brief", "design", "spec"), V2: ("scope", "design", "spec")}
 DOCUMENTS = ("requirement", "scope", "triage_notes", "design", "options", "spec", "proof", "land")
 
 
-def _pick(new, old):
-    """The v2 path, unless only the v1 path exists."""
-    return old if not new.exists() and old.exists() else new
+def _pick(new, old, v1_workspace=False):
+    """The v2 path if it exists, else the v1 path if it exists, else the one of this workspace's layout."""
+    if new.exists():
+        return new
+    if old.exists() or v1_workspace:
+        return old
+    return new
 
 
 # --------------------------------------------------------------------------- the workspace
@@ -93,11 +98,9 @@ class Workspace:
 
     @property
     def system_dir(self):
-        """Where the system map lives: notes/ (v2) or system/ (v1, when only it has the map)."""
+        """Where the system map lives: notes/ (v2) or system/ (v1)."""
         old = self.root / "system"
-        if not (self.notes_dir / "system-map.json").exists() and (old / "system-map.json").exists():
-            return old
-        return self.notes_dir
+        return _pick(self.notes_dir / "system-map.json", old / "system-map.json", self.version == V1).parent
 
     @property
     def system_map_json(self):
@@ -110,11 +113,17 @@ class Workspace:
     def repo_notes(self, repo):
         """How one repo codes and tests: notes/<repo>.md, or v1 repos/<repo>.md."""
         name = "%s.md" % repo
-        return _pick(self.notes_dir / name, self.root / "repos" / name)
+        return _pick(self.notes_dir / name, self.root / "repos" / name, self.version == V1)
 
     @property
     def learned_notes(self):
         return self.notes_dir / "learned.md"
+
+    @property
+    def team_decisions(self):
+        """Decisions the team made once for every feature (the design skill): notes/team-decisions.md,
+        or v1 team-decisions.md in _chopchop/."""
+        return _pick(self.notes_dir / "team-decisions.md", self.root / "team-decisions.md", self.version == V1)
 
     # lessons
     @property
@@ -172,8 +181,9 @@ class Workspace:
         return sorted(found, key=lambda p: (int(FOLDER_RE.match(p.name).group(1)), p.name, str(p)))
 
     def new_feature_dir(self, name):
-        """Where a new feature folder goes. New features are always v2, under features/."""
-        return self.features_dir / name
+        """Where a new feature folder goes: features/<name> in a v2 workspace (and a new one),
+        _chopchop/<name> in a v1 workspace that init has not moved yet."""
+        return self.root / name if self.version == V1 else self.features_dir / name
 
     def feature(self, folder):
         return FeatureLayout(folder)
@@ -194,13 +204,15 @@ V2_MARKS = ("requirement.md", "scope.md", "design.md", "spec.md", "proof.md", "l
 def detect(folder):
     """V1 or V2 for one feature folder.
 
-    v1 marks (requirements/, design/ or spec/ folders) win. Then v2 marks (a document on top).
-    An empty folder is v2 when it sits in features/, else v1."""
+    v2 marks (a document on top, like requirement.md) win, so a stray requirements/ folder made
+    by a script that is not moved yet never turns a v2 feature into v1. Then v1 marks
+    (requirements/, design/ or spec/ folders). An empty folder is v2 when it sits in features/,
+    else v1."""
     folder = Path(folder)
-    if any((folder / m).is_dir() for m in V1_MARKS):
-        return V1
     if any((folder / m).is_file() for m in V2_MARKS):
         return V2
+    if any((folder / m).is_dir() for m in V1_MARKS):
+        return V1
     return V2 if folder.parent.name == FEATURES_DIR else V1
 
 
@@ -217,6 +229,11 @@ class FeatureLayout:
     @property
     def name(self):
         return self.folder.name
+
+    @property
+    def workspace(self):
+        """The _chopchop/ folder this feature lives in."""
+        return self.folder.parent.parent if self.folder.parent.name == FEATURES_DIR else self.folder.parent
 
     @property
     def is_v2(self):
@@ -241,6 +258,11 @@ class FeatureLayout:
     @property
     def dashboard_notes(self):
         return self.work / ".dashboard-notes.json"
+
+    @property
+    def dropped(self):
+        """Set when a person drops the feature: {"by", "when", "why"}. The branch and PRs stay."""
+        return self.work / "dropped.json"
 
     @property
     def reviews_dir(self):
@@ -397,13 +419,27 @@ class FeatureLayout:
         return {k: getattr(self, k) for k in DOCUMENTS if getattr(self, k).is_file()}
 
     def as_dict(self):
-        keys = ["folder", "work", "events", "auto", "requirement", "scope", "triage_notes", "triage_dir",
+        keys = ["folder", "workspace", "dropped", "work", "events", "auto", "requirement", "scope", "triage_notes", "triage_dir",
                 "triage_json", "design", "design_dir", "options", "options_json", "architecture", "flow",
                 "sources", "spec", "spec_json", "signoffs", "verify_dir", "tasks_dir", "proof", "proof_data",
                 "land", "land_json", "comments_dir", "numbers"]
         out = {k: str(getattr(self, k)) for k in keys}
         out["version"] = self.version
         return out
+
+
+def feature_of(path):
+    """The FeatureLayout that holds a file (like design/design.md or spec.md), or None."""
+    p = Path(path)
+    for folder in [p] + list(p.parents):
+        if FOLDER_RE.match(folder.name) and (folder.parent.name == FEATURES_DIR
+                                              or (folder.parent / CONFIG_FILE).exists()
+                                              or folder.parent.name == WORKSPACE_DIR):
+            return FeatureLayout(folder)
+    for folder in [p] + list(p.parents):
+        if FOLDER_RE.match(folder.name):
+            return FeatureLayout(folder)
+    return None
 
 
 def feature(folder, version=None):

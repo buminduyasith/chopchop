@@ -23,7 +23,11 @@ SIZES = ["small", "medium", "large"]
 
 
 def settings(cfg):
-    """Returns {"set", "max", "model", "effort", "roles", "problems"}. Bad values fall back to defaults."""
+    """Returns {"set", "max", "model", "effort", "roles", "problems"}. Bad values fall back to defaults.
+
+    cfg is the normalized Config (config.load) or, for older callers, the raw map."""
+    if hasattr(cfg, "agent") and hasattr(cfg, "limit"):
+        return from_config(cfg)
     raw = (cfg or {}).get("agents")
     out = {"set": isinstance(raw, dict), "max": DEFAULT_MAX, "model": "inherit", "effort": "inherit",
            "roles": {}, "problems": []}
@@ -63,6 +67,23 @@ def settings(cfg):
             else:
                 out["problems"].append("agents.roles.%s.%s must be one of %s" % (role, key, ", ".join(allowed)))
         out["roles"][role] = clean
+    return out
+
+
+def from_config(cfg):
+    """settings() from a normalized Config. The new shape always has values (its defaults), so it is "set"."""
+    if cfg.shape == "old":
+        out = settings(cfg.raw)
+        out["max"] = cfg.limit("helpers_at_once")
+        return out
+    default = cfg.agent("default")
+    out = {"set": True, "max": cfg.limit("helpers_at_once"), "model": default["model"] or "inherit",
+           "effort": default["effort"] or "inherit", "roles": {}, "problems": []}
+    for role in ROLES:
+        conf = cfg.agent(role)
+        diff = {k: v for k, v in conf.items() if v and v != out[k]}
+        if diff:
+            out["roles"][role] = diff
     return out
 
 

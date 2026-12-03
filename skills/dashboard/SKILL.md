@@ -2,6 +2,7 @@
 name: dashboard
 description: Start, stop or check the chopchop live dashboard, a local page that shows every feature, its step, who it waits for, the brief, design and spec (side by side with Compare), the task board, the PR review comments and the activity log, updated live as files change. The reviewer can add notes on a document and copy them for the agent. Use when the user runs dashboard, asks to open, show, start or stop the dashboard or the board, wants to see progress, or asks for the link. /chopchop:run starts it by itself.
 argument-hint: "[--stop | --status]"
+user-invocable: false
 ---
 
 # Dashboard

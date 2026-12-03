@@ -37,7 +37,8 @@ sys.path.insert(0, str(TASKS_SCRIPTS))
 
 import chopchop_tasks  # noqa: E402
 from codelib import changes, profile  # noqa: E402
-from chopchoplib import events, features, gitops, guidelines  # noqa: E402
+from chopchoplib import events, features, gitops, guidelines, layout  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -74,7 +75,7 @@ def find_task(ws, task_id, feature_ref):
     pool = [features.resolve(ws, feature_ref)] if feature_ref else features.all_features(ws)
     hits = []
     for f in pool:
-        for t in tasklib.load_tasks(f.path / tasklib.TASKS_DIR):
+        for t in tasklib.load_tasks(f.layout.tasks_dir):
             if t.id == task_id:
                 hits.append((f, t))
     if not hits:
@@ -87,15 +88,25 @@ def find_task(ws, task_id, feature_ref):
 
 
 def reload(feature, task_id):
-    return next(t for t in tasklib.load_tasks(feature.path / tasklib.TASKS_DIR) if t.id == task_id)
+    return next(t for t in tasklib.load_tasks(layout.feature(feature).tasks_dir) if t.id == task_id)
+
+
+def listed_style(cfg, name):
+    """The style (knowledge) files chopchop.yaml lists for one repo, as written there. Files found by
+    themselves (README.md, docs/) are not style files, so only the listed ones count."""
+    if cfg is None:
+        return []
+    repos = cfg.repos()
+    return list(repos[name].listed_knowledge) if name in repos else []
 
 
 def repo_of(ws, cfg, name):
+    """(full path, options) of one repo. options: {"style": [files as listed]}. cfg: the Config or the raw map."""
     paths, _ = chopchop_tasks.repos_of(cfg, ws)
     if name not in paths:
         raise UsageError("Repo '%s' is not in chopchop.yaml. Add it with: /chopchop:tasks --repo %s=<path>" % (name, name))
-    raw = (cfg.get("repos") or {}).get(name)
-    return chopchop_tasks.repo_dir(ws, paths[name]), (raw if isinstance(raw, dict) else {})
+    style = listed_style(chopchop_tasks.as_config(cfg, ws), name)
+    return chopchop_tasks.repo_dir(ws, paths[name]), ({"style": style} if style else {})
 
 
 def style_files(path, options, ws):
@@ -157,15 +168,17 @@ def set_status(ws, cfg, feature, task_id, status=KEEP, owner=KEEP, pr=KEEP):
 
 def context(ws, cfg, feature, task):
     """Everything about one task that the agent (or a person) needs before building it."""
+    conf = chopchop_tasks.as_config(cfg, ws)
+    fl = layout.feature(feature)
     plan, _ = chopchop_tasks.read_plan(feature, cfg)
-    patterns = cfg.get("branches") if isinstance(cfg.get("branches"), dict) else None
-    all_tasks = tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)
+    patterns = chopchop_tasks.patterns_of(conf, ws)
+    all_tasks = tasklib.load_tasks(fl.tasks_dir)
     by_id = {t.id: t for t in all_tasks}
     name = str(task.get("repo") or "")
     path, options = repo_of(ws, cfg, name)
     is_repo = gitops.is_repo(path)
     meta, _ = profile.load(ws, name)
-    log = tasklib.read_changelog(feature.path / tasklib.TASKS_DIR / tasklib.CHANGELOG_FILE)
+    log = tasklib.read_changelog(fl.tasks_dir / tasklib.CHANGELOG_FILE)
     heads = tasklib.find_section(task.body, changes.HEADS_UP)
     who = me(path if is_repo else None)
 
@@ -174,13 +187,15 @@ def context(ws, cfg, feature, task):
         "me": who, "wave": task.get("wave"), "size": task.get("size"),
         "touches": tasklib.as_list(task.get("touches")), "stories": tasklib.as_list(task.get("stories")),
         "pr": task.get("pr"), "feature": feature.name, "task_file": str(task.path),
-        "design_dir": str(feature.path / tasklib.DESIGN_DIR),
-        "requirement": str(feature.file) if feature.file.exists() else None,
-        "changelog": str(feature.path / tasklib.TASKS_DIR / tasklib.CHANGELOG_FILE),
+        "layout": fl.version, "design_dir": str(fl.design_dir),
+        "design": str(fl.design) if fl.design.is_file() else None,
+        "spec": str(fl.spec) if fl.spec.is_file() else None,
+        "requirement": str(fl.requirement) if fl.requirement.exists() else None,
+        "changelog": str(fl.tasks_dir / tasklib.CHANGELOG_FILE),
         "repo": name, "repo_path": str(path), "repo_ok": is_repo,
         "current_branch": current_branch(path) if is_repo else None,
         "dirty": dirty_files(path) if is_repo else [],
-        "base_branch": plan.get("base_branch") or cfg.get("base_branch"),
+        "base_branch": plan.get("base_branch") or chopchop_tasks.base_of(conf, ws),
         "feature_branch": plan.get("feature_branch"),
         "task_branch": tasklib.task_branch_name(feature, task, patterns),
         "depends_on": [{"id": d, "title": by_id[d].get("title") if d in by_id else None,
@@ -195,7 +210,8 @@ def context(ws, cfg, feature, task):
                     "pr": (meta or {}).get("pr")},
         "guides": profile.guides(path) if is_repo else [],
         "style": style_files(path, options, ws),
-        "guidelines": guidelines.info(ws, cfg),
+        # guidelines.py (stream D) still reads the raw map
+        "guidelines": guidelines.info(ws, conf.raw if conf is not None else {}),
     }
     ctx["blockers"], ctx["warnings"] = check_start(ctx)
     return ctx
@@ -253,7 +269,8 @@ def context_lines(ws, ctx, preview=False):
                                  if ctx["style"] else "not set in chopchop.yaml. Follow the code and the profile rules."),
              "Rules:    %s" % guidelines.describe(ctx["guidelines"]),
              "Guides:   %s" % (", ".join(ctx["guides"]) or "none found"),
-             "Design:   %s%s" % (rel(ws, ctx["design_dir"]),
+             "Design:   %s%s" % (rel(ws, ctx["design"] if ctx.get("layout") == 2 and ctx.get("design")
+                                         else ctx["design_dir"]),
                                  " · story: %s" % rel(ws, ctx["requirement"]) if ctx["requirement"] else "")]
     for c in ctx["changes"]:
         lines.append("Change:   %s (from %s, %s): %s" % (c["id"], c["task"] or "?", c["date"] or "?",
@@ -274,12 +291,12 @@ def context_lines(ws, ctx, preview=False):
 
 
 def cmd_ready(args, ws):
-    cfg = load_config(ws)
+    configlib.load(ws)  # a broken chopchop.yaml stops here, with its problems
     pool = [features.resolve(ws, args.feature)] if args.feature else features.all_features(ws)
     who = me(Path(ws).parent)
     rows = []
     for f in pool:
-        all_tasks = tasklib.load_tasks(f.path / tasklib.TASKS_DIR)
+        all_tasks = tasklib.load_tasks(f.layout.tasks_dir)
         by_id = {t.id: t for t in all_tasks}
         for t in all_tasks:
             status, wait = t.get("status"), tasklib.waiting_on(t, by_id)
@@ -307,7 +324,7 @@ def cmd_ready(args, ws):
 
 
 def cmd_preview(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     feature, task = find_task(ws, args.task, args.feature)
     ctx = context(ws, cfg, feature, task)
     emit(args, ctx, context_lines(ws, ctx, preview=True))
@@ -377,7 +394,7 @@ def cmd_start(args, ws):
 
 
 def cmd_verify(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     feature, task = find_task(ws, args.task, args.feature)
     path, _ = repo_of(ws, cfg, str(task.get("repo")))
     meta, _ = profile.load(ws, str(task.get("repo")))
@@ -426,7 +443,7 @@ def cmd_verify(args, ws):
 
 def save_verify(feature, task, repo_path, ok, results):
     """Keep the last check of a task, so /chopchop:spec --status can show what is proved."""
-    out = feature.path / "work" / "verify"
+    out = layout.feature(feature).verify_dir
     out.mkdir(parents=True, exist_ok=True)
     commit = git(repo_path, "rev-parse", "HEAD")[1].strip() if Path(repo_path).is_dir() else ""
     record = {"task": task.id, "ok": ok, "when": datetime.now().isoformat(timespec="seconds"), "commit": commit,
@@ -435,19 +452,20 @@ def save_verify(feature, task, repo_path, ok, results):
 
 
 def cmd_log(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     feature, task = find_task(ws, args.task, args.feature)
+    fl = layout.feature(feature)
     affects = [a.strip().upper() for a in args.affects.split(",") if a.strip()] if args.affects else None
-    all_tasks = tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)
+    all_tasks = tasklib.load_tasks(fl.tasks_dir)
     mine = next(t for t in all_tasks if t.id == task.id)
     try:
-        report = changes.log_change(feature.path / tasklib.TASKS_DIR, mine, all_tasks, args.change, args.why, affects)
+        report = changes.log_change(fl.tasks_dir, mine, all_tasks, args.change, args.why, affects)
     except ValueError as e:
         raise UsageError(str(e))
     chopchop_tasks.refresh(ws, feature, cfg)
     events.log(feature, "note", "%s logged from %s: %s" % (report["id"], task.id, changes.one_line(args.change)),
                task=task.id, repo=str(task.get("repo")))
-    lines = ["Logged:   %s in %s" % (report["id"], rel(ws, feature.path / tasklib.TASKS_DIR / tasklib.CHANGELOG_FILE))]
+    lines = ["Logged:   %s in %s" % (report["id"], rel(ws, fl.tasks_dir / tasklib.CHANGELOG_FILE))]
     if report["updated"]:
         lines.append("Updated:  %s (todo: a heads-up was added to the task file)" % ", ".join(report["updated"]))
     for t in report["tell"]:
@@ -462,11 +480,11 @@ def cmd_log(args, ws):
 
 
 def cmd_done(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     feature, task = find_task(ws, args.task, args.feature)
     old = set_status(ws, cfg, feature, task.id, status="done")
     events.log(feature, "done", "%s set to done (was %s)." % (task.id, old), task=task.id, repo=str(task.get("repo")))
-    by_id = {t.id: t for t in tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)}
+    by_id = {t.id: t for t in tasklib.load_tasks(layout.feature(feature).tasks_dir)}
     unblocked = [t.id for t in by_id.values() if t.get("status") == "todo"
                  and task.id in tasklib.as_list(t.get("depends_on")) and not tasklib.waiting_on(t, by_id)]
     lines = ["Task:     %s %s: %s -> done" % (task.id, task.get("title"), old)]
@@ -477,7 +495,7 @@ def cmd_done(args, ws):
 
 
 def cmd_profile(args, ws):
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     name = args.profile
     path, _ = repo_of(ws, cfg, name)
     target = profile.path_for(ws, name)

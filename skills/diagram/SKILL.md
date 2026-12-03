@@ -2,9 +2,15 @@
 name: diagram
 description: Draw a feature's two design diagrams well, the same way every time. The high-level design shows the parts, the repo each lives in and what talks to what (a structure, never steps). The main flow shows the numbered messages in time order, with a failure answer for each. Writes design/architecture.json and design/flow.json, checks the layout (no line through a box, no shared cells, no part inside another repo's group, no step numbers on the structure), and writes them as Mermaid for design.md. The dashboard draws the same two files as pictures. Use when the design skill reaches its write step, or when the user asks to draw, fix, redo or explain an architecture diagram, a high-level design, a sequence diagram or a flow diagram.
 argument-hint: "[feature] [--arch FILE] [--flow FILE]"
+user-invocable: false
 ---
 
 # Diagram
+
+**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
+`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
+`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
+notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 Two pictures carry a design. You decide what is in them and where each part sits. A script
 checks the placement, routes the lines and draws them. Never draw either picture by hand, in

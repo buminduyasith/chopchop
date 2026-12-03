@@ -6,8 +6,8 @@ You are a writer for one feature of feature list {{list}}. You are a subagent: n
 
 ## What to do
 
-1. Read `requirements/brief.md` in {{path}}. It is approved. It wins on what to build.
-2. Go on from the files that are there. If `design/design.md`, `spec/spec.md` or `spec/spec.json` already exist, read them and finish them: do not start again. A writer before you may have stopped half way.
+1. Read `{{scope}}`. It is approved. It wins on what to build.
+2. Go on from the files that are there. If `{{design}}`, `{{spec}}` or `{{spec_json}}` already exist, read them and finish them: do not start again. A writer before you may have stopped half way.
 3. Size it first (see Size below). Then read `{{design_skill}}` and follow it for feature {{number}} with `--worker`. Then read `{{spec_skill}}` and follow it for feature {{number}} with `--worker`.
 4. Run `--build` of the spec until it says ready. If it is not ready, fix what it says and run --build again.
 5. Reply in one line: ready, or what is still wrong.

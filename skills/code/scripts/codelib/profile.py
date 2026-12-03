@@ -35,7 +35,9 @@ TEST_NAME = re.compile(r"(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$|
 
 
 def path_for(ws, repo):
-    return Path(ws) / PROFILES_DIR / ("%s.md" % repo)
+    """notes/<repo>.md (v2), or repos/<repo>.md in a v1 workspace (chopchoplib/layout.py)."""
+    from chopchoplib import layout  # tasks' copy
+    return layout.workspace(ws).repo_notes(repo)
 
 
 def load(ws, repo):

@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Stories: copy an epic and its stories into _chopchop/<NNN-feature>/requirements/requirement.md.
+"""Stories: copy an epic and its stories into the feature's requirement.md.
+
+A new feature goes in _chopchop/features/<NNN-feature>/requirement.md (an older workspace keeps
+_chopchop/<NNN-feature>/requirements/requirement.md). An existing feature keeps its place.
 
 The agent gets the stories with whatever the team already has (a connected tool, a CLI, an
 export, or text the user pastes), writes them as JSON in the shape of SCHEMA.md, and this
@@ -26,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from chopchoplib import features, reqdoc, schema  # noqa: E402
+from chopchoplib import features, layout, reqdoc, schema  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
 
@@ -47,14 +50,15 @@ def sync_feature(ws, epic, stories, name=None, dry_run=False, warnings=()):
     created_folder = feature is None
     if feature:
         number, fdir = feature.number, feature.path
+        path = feature.file
         if name:
             warnings = list(warnings) + ["--name ignored: %s already exists as %s." % (epic["id"], fdir.name)]
     else:
         number = features.next_number(ws)
-        fdir = ws / features.folder_name(number, epic["id"], name or epic["title"])
+        fdir = features.new_folder(ws, number, epic["id"], name or epic["title"])
         if fdir.exists():
             raise UsageError("Folder %s already exists but is not linked to %s." % (fdir, epic["id"]))
-    path = fdir / features.REQUIREMENTS_DIR / features.REQUIREMENT_FILE
+        path = layout.feature(fdir).requirement
 
     old = reqdoc.read_existing(path)
     diff = reqdoc.compare(old, epic, stories)
@@ -169,6 +173,8 @@ def cmd_ingest(args, ws):
         items = [schema.normalize(i) for i in stories]
     except ValueError as e:
         raise UsageError("Bad story in %s: %s" % (args.ingest, e))
+    if not ws.exists():  # a new workspace is a v2 one: its features go in features/
+        layout.workspace(ws).features_dir.mkdir(parents=True)
     ws.mkdir(parents=True, exist_ok=True)
     output([sync_feature(ws, epic, items, name=args.name, dry_run=args.dry_run)], args, ws)
     return 0

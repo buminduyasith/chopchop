@@ -2,6 +2,7 @@
 name: groom
 description: Get a feature ready before anyone designs it. Takes a tracker epic (a Jira key or link) or a plain idea, checks every story against the real code with helper agents, then interviews the developer with a few short questions, each with answers to pick and an "ask the BA" choice. Questions the developer cannot answer become a ready-to-paste list for the BA. Ends with brief.md: what we build, in simple English, for a person to approve. Use when the user runs groom, gives an epic or an idea to start, says prepare for grooming, check the stories against the code, what should I ask in grooming, brings answers from the BA, or wants the brief. --auto asks nothing.
 argument-hint: "<epic id, link or idea> [--auto] [--locked|--open] | <feature> (to carry on, or with the BA's answers) | --approve \"Name\""
+user-invocable: false
 ---
 
 # Groom

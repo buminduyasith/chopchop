@@ -2,6 +2,7 @@
 name: learn
 description: Build or refresh the system map, so chopchop knows the whole system before it designs. It maps every repo in chopchop.yaml with helpers: APIs, events, tables, outside systems, who owns what, the patterns each repo follows, and how the parts connect, each with a citation of the code. Later runs read only what git diff says changed. Use when the user runs learn, asks chopchop to learn or map the system, after a big change in a repo, or when design says the map is missing or old.
 argument-hint: "[repo ...]"
+user-invocable: false
 ---
 
 # Learn
