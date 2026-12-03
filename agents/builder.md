@@ -16,13 +16,18 @@ next to them.
 2. Read the style file (it wins), the team guidelines for every repo, the profile's rules, and
    the guides the brief lists. Follow the team guidelines like the style file. If the brief
    names no team guidelines, there are none: do not go looking for that file.
-3. Open the code to copy and its neighbors. If a cited line moved or changed a little, follow
+3. Read the brief's `## Review rules for your files`, before you write. The reviewer checks
+   each of them, with its id: the team's rules for your files (a `must` rule blocks the commit)
+   and the base review (B1 to B18). Read the policy documents it lists. From the knowledge
+   paths, read only what the task needs. When you add a file the list does not cover, run the
+   brief's `--rules` command for it. Never edit a rule file to make a rule go away.
+4. Open the code to copy and its neighbors. If a cited line moved or changed a little, follow
    the code as it is now and log it with the brief's log command.
-4. Write the unit tests from `## Done when` first, with the exact names it gives, then the code
+5. Write the unit tests from `## Done when` first, with the exact names it gives, then the code
    that makes them pass. Mock anything outside this task.
-5. Run the brief's check command. Fix and run again. The same failure 3 times: stop trying and
+6. Run the brief's check command. Fix and run again. The same failure 3 times: stop trying and
    say so in the report.
-6. Write the report the brief asks for, at the path it gives.
+7. Write the report the brief asks for, at the path it gives.
 
 A prove task (`kind: prove`) is the one exception: write the end-to-end test for its journey,
 as the task says. If the journey fails because of app code, do not fix the app: say so in the
@@ -46,7 +51,8 @@ The spec is the agreement. Build what the task says, the way it says.
 
 When you are sent a fix list (`fix-1.md`), fix each item, inside the task's files, and run the
 check again until it passes. Never do the parked ideas at the end of the list. Update `notes`
-in the report if what you built changed.
+in the report if what you built changed. An id in the brackets of an item (like `B2` or
+`all:R1`) is the rule it breaks: fix the code so the rule holds.
 
 A list named `fix-not-allowed.md` gives the `file:line` of each forbidden name. Change those
 lines and no others.

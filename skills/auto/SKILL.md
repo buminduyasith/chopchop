@@ -69,12 +69,15 @@ Repeat until `--next` says nothing is left. Each step prints a `Next:` line. Fol
 1. `--next`. It prints the brief path.
 2. Start one `chopchop:builder` agent: "Build the task in `<brief path>`." Wait for its line.
 3. `--review T02`. Exit 1 means the task stopped: say its `Stopped:` line, go to 1. Otherwise
-   it prints a pack path.
+   it prints a pack path, and a `Rules:` line: the review rules the script picked for the
+   changed files. A `Problem:` line is a broken rule file: say it, the review goes on.
 4. Start one `chopchop:code-reviewer` agent: "Review the change in `<pack path>`." If the
-   script names a model, pass it as the agent's model. Do not repeat what the reviewer
-   replies: its reply only tells you it is done.
-5. `--sort T02`. Say the script's `Sorted:` line. That line, and the files the script wrote,
-   are the only source for what the review found:
+   script names a model, pass it as the agent's model. For each `Extra:` line, start one more
+   `chopchop:code-reviewer` at the same time, with that pack and its model. Do not repeat what
+   a reviewer replies: its reply only tells you it is done.
+5. `--sort T02` when every reviewer is back. Say the script's `Sorted:` line. That line, and
+   the files the script wrote, are the only source for what the review found. A `note` is a
+   broken `should` rule: it never blocks, it goes in the PR text.
    - `Fix:` Send the builder the fix list with SendMessage: "Fix the items in `<fix path>`."
      If that builder is gone, start a new one: "Build the task in `<brief path>`. The work is
      already there. Fix the items in `<fix path>`." Then go to 3.
