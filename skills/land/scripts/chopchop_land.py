@@ -201,6 +201,16 @@ class Ctx:
         events.log(self.feature.path, kind, text, **extra)
 
 
+def agent_line(ctx, role, repo=None):
+    """The model and effort chopchop.yaml gives this agent, as one line. [] when it leaves both out."""
+    try:
+        a = ctx.cfg.agent(role, repo)
+    except Exception:  # noqa: BLE001  an unknown role: leave the parameters out
+        return []
+    parts = ["%s %s" % (k, a[k]) for k in ("model", "effort") if a.get(k)]
+    return ["Agent:    chopchop:%s, %s" % (role, ", ".join(parts))] if parts else []
+
+
 def next_lines(land):
     n = land.get("next") or {}
     if n.get("who") == "chopchop" and n.get("cmd"):
@@ -746,8 +756,8 @@ def cmd_fix_check(args, ctx):
             repo=p["repo"], pr=p["id"])
     ctx.save()
     emit(args, {"check": c, "brief": str(brief), "answer": str(answer)},
-         ["Brief:    %s" % brief, "Answer:   %s" % answer,
-          "Next:     start one chopchop:builder: \"Fix the failing check in %s.\" Then --check-done %s %s"
+         ["Brief:    %s" % brief, "Answer:   %s" % answer] + agent_line(ctx, "builder", p["repo"]) +
+         ["Next:     start one chopchop:builder: \"Fix the failing check in %s.\" Then --check-done %s %s"
           % (brief, p["id"], state.q(c["name"]))])
     return 0
 
@@ -900,8 +910,8 @@ def cmd_pack(args, ctx):
     pack.write_text("\n".join(out), encoding="utf-8")
     ctx.save()
     emit(args, {"pack": str(pack), "answer": str(answer), "comments": [c["id"] for c in todo]},
-         ["Pack:     %s (%d comment(s))" % (pack, len(todo)), "Answer:   %s" % answer,
-          "Next:     start one chopchop:triager: \"Sort the review comments in %s (land mode).\" Then --triage %s"
+         ["Pack:     %s (%d comment(s))" % (pack, len(todo)), "Answer:   %s" % answer] + agent_line(ctx, "triager") +
+         ["Next:     start one chopchop:triager: \"Sort the review comments in %s (land mode).\" Then --triage %s"
           % (pack, answer)])
     return 0
 
@@ -1043,7 +1053,8 @@ def cmd_fix_group(args, ctx):
     g["brief"] = str(brief)
     ctx.save()
     emit(args, {"group": g, "brief": str(brief)},
-         ["Brief:    %s" % brief, "Next:     start one chopchop:builder: \"Fix the review comments in %s.\" Then "
+         ["Brief:    %s" % brief] + agent_line(ctx, "builder", next(iter(prs.values()))["repo"]) +
+         ["Next:     start one chopchop:builder: \"Fix the review comments in %s.\" Then "
           "--commit-group %s --message \"<subject>\"" % (brief, g["id"])])
     return 0
 
@@ -1238,7 +1249,7 @@ def start_merge(ctx, args, p, path, ref, what):
         ctx.log("land", "%s: %d conflict(s) after merging %s." % (p["id"], len(files), what), repo=p["repo"], pr=p["id"])
         ctx.save()
         emit(args, {"conflicts": files, "brief": str(brief)},
-             ["Conflict: %s" % ", ".join(files), "Brief:    %s" % brief,
+             ["Conflict: %s" % ", ".join(files), "Brief:    %s" % brief] + agent_line(ctx, "builder", p["repo"]) + [
               "Next:     start one chopchop:builder: \"Finish the merge in %s.\" Then --merge-done %s"
               % (brief, p["repo"])])
         return 0
