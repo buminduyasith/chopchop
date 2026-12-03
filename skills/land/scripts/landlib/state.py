@@ -195,7 +195,7 @@ def decide(land, opts, at=None):
 
     if not prs:
         return finish("opening", "chopchop", "No PR is open yet. The build loop opens them.", "chopchop",
-                      "the auto skill with `--finish %s` (it pushes and opens one draft PR per repo), then --start"
+                      "the auto skill with `--finish --feature %s` (it pushes and opens one draft PR per repo), then --start"
                       % (land.get("number") or ""))
     if all(p["state"] == "merged" for p in prs):
         return finish("merged", None, "Every PR is merged.", "you", None)

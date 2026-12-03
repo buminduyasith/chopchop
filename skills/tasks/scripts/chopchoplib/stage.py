@@ -455,9 +455,13 @@ def read(feature, cfg=None):
                 stage, who, text, nxt = at(prs_stage, "reviewers", "The PRs wait for review and merge.", "comments")
 
     lessons = None
-    if v2 and stage == "done" and station_on("lessons") and (cfg is None or cfg.lessons() == "ask"):
+    mode = cfg.lessons() if cfg is not None else "ask"
+    if v2 and stage == "done" and station_on("lessons") and mode != "off":
         lessons = lessons_view(fl.workspace, fl, cfg)
-        if lessons["proposed"]:
+        if lessons["candidate"]:  # the retro has not sorted them yet: that is chopchop's work
+            who, text = "chopchop", "%d lesson candidate(s). Next: the retro sorts them." % lessons["candidate"]
+            nxt = {"skill": "lessons", "args": num, "say": None}
+        elif lessons["proposed"] and mode == "ask":
             who, text = "you", "%d lesson(s) wait for your yes or no." % lessons["proposed"]
             nxt = {"skill": "lessons", "args": num, "say": None}
 

@@ -62,7 +62,7 @@ if argv[:2] == ["pr", "create"]:
         "body": open(opt("--body-file")).read(), "threads": [], "reviews": [], "comments": [],
         "view": {"number": n, "url": url, "state": "OPEN", "isDraft": "--draft" in argv, "title": opt("--title"),
                  "headRefName": opt("--head"), "headRefOid": "abc", "baseRefName": opt("--base"),
-                 "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN", "reviewDecision": None,
+                 "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED", "reviewDecision": "REVIEW_REQUIRED",
                  "statusCheckRollup": []}}
     save()
     print(url)
@@ -367,6 +367,34 @@ class T(unittest.TestCase):
 """
 
 
+FIX = "Fixed in {commit}. refund() now refuses an empty reason (test `test_short_reason_is_refused`)."
+PART = "Fixed in part. The empty check is in {commit}, and the 200 letter limit on the page is a follow-up (spec.md R-1)."
+DECLINE = "Not changing this. api/src/refund.py:1 names it refund like the rest of the module, and spec.md C-1 uses it."
+ANSWER = "The reason is kept as typed, see api/src/refund.py:5."
+
+
+def check_run(name, conclusion="SUCCESS", run=100):
+    return {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": conclusion,
+            "detailsUrl": "https://github.com/acme/api/actions/runs/%d/job/1" % run}
+
+
+def thread(n, login, body, path="src/refund.py", line=2):
+    at = "2026-12-03T09:00:00Z"
+    return {"id": "NODE%d" % n, "isResolved": False, "isOutdated": False, "path": path, "line": line,
+            "originalLine": line, "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+                {"databaseId": n, "author": {"login": login, "__typename": "User"}, "body": body, "createdAt": at,
+                 "updatedAt": at, "url": "https://github.com/acme/api/pull/1#discussion_r%d" % n,
+                 "diffHunk": "@@ -1,3 +1,4 @@"}]}}
+
+
+def verdict(v, reply=None, group=None, **extra):
+    out = {"verdict": v, "why": "Read the code and the spec.",
+           "facts": [{"kind": "code", "ref": "api/src/refund.py:2", "says": "The reason length is checked."}],
+           "reply": reply, "group": group, "risk": None, "changes_design": False, "follow_up": None}
+    out.update(extra)
+    return out
+
+
 def git(path, *args):
     out = subprocess.run(["git"] + list(args), cwd=str(path), capture_output=True, text=True)
     if out.returncode != 0:
@@ -493,6 +521,7 @@ class WalkthroughTest(Walk):
         self.step_tasks()
         self.step_build()
         self.step_proof()
+        self.step_land()
 
     # ----- 0. no workspace: the factory says init, init writes the new shape
 
@@ -781,3 +810,128 @@ class WalkthroughTest(Walk):
         self.assertEqual(data["tests"]["failed"], 0)
         self.assertTrue(self.fl().proof.is_file())
         self.at("land", "chopchop", "land")
+
+    # ----- 9. land: the PRs open as drafts, checks, review comments, the merge
+
+    def land(self, *argv, code=0):
+        return self.run_script("land", *argv, "--settle", "0", code=code)
+
+    def world(self):
+        return json.loads((self.gh_home / "world.json").read_text())
+
+    def set_world(self, world):
+        (self.gh_home / "world.json").write_text(json.dumps(world))
+
+    def land_json(self):
+        return json.loads(self.fl().land_json.read_text())
+
+    def step_land(self):
+        out = self.land("--start", "1")
+        self.assertIn("--finish --feature 1", out)          # no PR yet: the build loop opens them
+        self.at("land", "chopchop", "land")
+        out = self.auto("--finish", "--feature", "1")
+        self.assertIn("Order:    merge api -> web", out)
+        world = self.world()
+        api, web = world["prs"]["acme/api#1"], world["prs"]["acme/web#2"]
+        for pr in (api, web):
+            self.assertTrue(pr["view"]["isDraft"])
+            self.assertEqual((pr["view"]["baseRefName"], pr["view"]["headRefName"]), (BASE, self.branch))
+        body = api["body"]
+        self.assertIn("Proof", body)                         # proof.pr_section
+        self.assertIn("all:R2", body)                         # the should note (rules.pr_notes)
+        self.assertIn("https://github.com/acme/web/pull/2", body)   # links to the other PR
+        self.assertIn("1. api", body)                         # and the merge order
+        self.assertNotIn(LONG_DASH, body)
+        for name in self.repos:                               # the feature branch is pushed, the base is not
+            self.assertEqual(git(self.root.parent / ("%s.git" % name), "rev-parse", BASE),
+                             git(self.repos[name], "rev-parse", BASE))
+
+        # land: checks pass, the drafts become ready
+        for key in ("acme/api#1", "acme/web#2"):
+            world["prs"][key]["view"]["statusCheckRollup"] = [check_run("test")]
+        self.set_world(world)
+        out = self.land("--start", "1")
+        self.assertIn("--ready", out)
+        for pr in ("api#1", "web#2"):
+            self.land("--ready", pr)
+        self.assertFalse(self.world()["prs"]["acme/api#1"]["view"]["isDraft"])
+        self.at("land", "reviewers", "land")
+
+        # a failing check: a fix brief, the builder fixes, local checks, a push
+        world = self.world()
+        world["logs"]["201"] = "FAIL test_refund_keeps_the_reason\nAssertionError: a reason of spaces was taken"
+        world["prs"]["acme/api#1"]["view"]["statusCheckRollup"] = [check_run("test", "FAILURE", run=201)]
+        self.set_world(world)
+        out = self.land("--refresh", "1")
+        self.assertIn("--fix-check api#1 test", out)
+        self.at("land", "chopchop", "land")
+        out = self.land("--fix-check", "api#1", "test")
+        c = self.land_json()["prs"][0]["checks"][0]
+        self.assertIn("The cause first", Path(c["brief"]).read_text())
+        tree = layout.workspace(self.ws).worktree(self.feature(), "api")
+        (tree / "src" / "refund.py").write_text(API_V2.replace("if len(reason)", "reason = reason.strip()\n    if len(reason)"))
+        Path(c["answer"]).write_text(json.dumps({"cause": "A reason of spaces was taken.", "kind": "code",
+                                                 "subject": "refuse a reason of spaces"}))
+        out = self.land("--check-done", "api#1", "test")
+        self.assertIn("Pushed:", out)
+        self.assertEqual(git(self.root.parent / "api.git", "rev-parse", "--short", self.branch),
+                         git(tree, "rev-parse", "--short", "HEAD"))
+
+        # review comments: fix, part, decline, answer, to_you
+        world = self.world()
+        world["prs"]["acme/api#1"]["view"]["statusCheckRollup"] = [check_run("test", run=202)]
+        world["prs"]["acme/api#1"]["threads"] = [
+            thread(3001, "asha", "The reason can be empty."),
+            thread(3002, "lee", "Check the reason is not empty and not too long on the page too."),
+            thread(3003, "kim", "This function name is odd.", line=1),
+            thread(3004, "lee", "Why keep the reason as typed?", line=5),
+            thread(3005, "asha", "Should refunds be a new service instead?", line=1)]
+        self.set_world(world)
+        out = self.land("--refresh", "1")
+        self.assertIn("--pack", out)
+        out = self.land("--pack", "--feature", "1")
+        self.assertIn("chopchop:triager", out)
+        answer = self.write_json("triage-land.json", {"mode": "land", "items": {
+            "api#1:r3001": verdict("fix", FIX, "G1", fix="Refuse an empty reason."),
+            "api#1:r3002": verdict("part", PART, "G1", follow_up="Limit the reason to 200 letters on the page."),
+            "api#1:r3003": verdict("decline", DECLINE),
+            "api#1:r3004": verdict("answer", ANSWER),
+            "api#1:r3005": verdict("to_you", "Not changing this. The design keeps refunds in api.",
+                                   changes_design=True)},
+            "groups": [{"id": "G1", "title": "Empty reason", "fix": "Refuse an empty reason.",
+                        "files": ["api/src/refund.py"]}]})
+        self.land("--triage", answer, "--feature", "1")
+        out = self.land("--fix-group", "G1", "--feature", "1")
+        self.assertIn("--commit-group G1", out)
+        (tree / "src" / "refund.py").write_text((tree / "src" / "refund.py").read_text().replace(
+            "    reason = reason.strip()\n", "    reason = (reason or '').strip()\n"))
+        self.land("--commit-group", "G1", "--message", "fix: refuse an empty reason", "--feature", "1")
+        out = self.land("--post", "--feature", "1")
+        posted = self.world().get("posted", [])
+        self.assertEqual(len(posted), 4)                     # land.replies: all. to_you posts nothing
+        self.assertFalse(any("3005" in " ".join(p) for p in posted))
+        st = self.at("land", "you", "land")
+        self.assertIn("api#1:r3005", [c["id"] for c in self.land_json()["comments"] if c["state"] == "to_you"])
+        # the user decides on the to_you comment with their own words
+        self.land("--decide", "api#1:r3005", "reply", "--text", "Not now. A new service is a later step.", "--feature", "1")
+        self.assertEqual(len(self.world()["posted"]), 5)
+        self.assertIn("Limit the reason to 200 letters on the page.", self.world()["prs"]["acme/api#1"]["body"])
+
+        # a person approves and merges both PRs; chopchop only watches
+        world = self.world()
+        for key in ("acme/api#1", "acme/web#2"):
+            world["prs"][key]["view"].update(state="MERGED", reviewDecision="APPROVED",
+                                              statusCheckRollup=[check_run("test", run=203)])
+        self.set_world(world)
+        out = self.land("--refresh", "1")
+        self.assertEqual(self.land_json()["state"], "merged")
+        calls = [json.loads(l)["argv"] for l in (self.gh_home / "calls.jsonl").read_text().splitlines()]
+        self.assertFalse([c for c in calls if c[:2] in (["pr", "merge"], ["pr", "close"])])
+        self.assertFalse((self.ws / ".worktrees" / self.feature().name).exists())   # worktrees removed
+        for p in self.repos.values():
+            self.assertTrue(git(p, "branch", "--list", self.branch))                # the branches stay
+        inbox = layout.workspace(self.ws).lessons_inbox
+        signals = sorted(json.loads(f.read_text())["signal"] for f in inbox.glob("*.json"))
+        self.assertIn("review_fix", signals)
+        self.assertIn("answered_question", signals)
+        self.at("done", "chopchop", "lessons")
