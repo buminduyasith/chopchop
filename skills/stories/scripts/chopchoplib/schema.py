@@ -48,6 +48,12 @@ def normalize(issue, provider=None):
     out["id"] = str(out["id"]).strip()
     out["title"] = (out["title"] or "").strip()
     out["description"] = out["description"] or ""
+    for key in ("description", "acceptance_criteria"):  # a tool may give a list of lines: one bullet each
+        if isinstance(out[key], (list, tuple)):
+            out[key] = "\n".join("- %s" % str(x).strip() for x in out[key] if str(x).strip()) or None
+        elif out[key] is not None and not isinstance(out[key], str):
+            out[key] = str(out[key])
+    out["description"] = out["description"] or ""
     if provider and not out["provider"]:
         out["provider"] = provider
     return out

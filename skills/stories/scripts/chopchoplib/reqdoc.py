@@ -271,6 +271,10 @@ def _facts(issue, keys):
 
 
 def _body(md, levels):
+    if isinstance(md, (list, tuple)):  # a list of lines, like acceptance criteria from some trackers
+        md = "\n".join("- %s" % str(x).strip() for x in md if str(x).strip())
+    elif md is not None and not isinstance(md, str):
+        md = str(md)
     return demote_headings(md.strip(), levels) if md and md.strip() else ""
 
 
