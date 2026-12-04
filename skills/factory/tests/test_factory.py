@@ -190,6 +190,24 @@ class DropTest(Base):
         self.assertEqual(d["dropped"]["by"], "Asha")
         self.assertIn("Next:     nothing. This feature was dropped.", run("--where", "", "--no-dashboard", ws=self.ws))
 
+    def test_a_dropped_feature_shows_only_the_stations_it_reached(self):
+        self.triage()
+        self.scope()
+        self.design(status="approved", approved_by="Lee")
+        run("--drop", "1", "--why", "Not now.", ws=self.ws)
+        d = self.where()
+        self.assertEqual((d["stage"], d["reached"], d["waiting_on"]), ("dropped", "spec", None))
+        states = {x["id"]: x["state"] for x in d["steps"]}
+        self.assertEqual([states[k] for k in ("intake", "triage", "design")], ["done"] * 3)
+        self.assertEqual({states[k] for k in ("spec", "build", "land", "done")}, {"skipped"})
+
+    def test_built_tasks_are_counted_once(self):
+        self.built(status="in-review")
+        self.fl.auto.write_text(json.dumps({"tasks": {"T01": {"state": "committed", "repo": "payments-api"}},
+                                            "repos": {}, "queue": ["T01"]}))
+        t = self.where()["tasks"]
+        self.assertEqual((t["total"], t["built"], t["committed"], t["in-review"]), (1, 1, 1, 1))
+
 
 class StationHookTest(Base):
     def test_proof_station(self):

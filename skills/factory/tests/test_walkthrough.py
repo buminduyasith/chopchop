@@ -891,7 +891,7 @@ class WalkthroughTest(Walk):
         self.set_world(world)
         out = self.land("--refresh", "1")
         self.assertIn("--pack", out)
-        out = self.land("--pack", "--feature", "1")
+        out = self.land("--pack", "1")
         self.assertIn("chopchop:triager", out)
         answer = self.write_json("triage-land.json", {"mode": "land", "items": {
             "api#1:r3001": verdict("fix", FIX, "G1", fix="Refuse an empty reason."),
@@ -903,7 +903,7 @@ class WalkthroughTest(Walk):
             "groups": [{"id": "G1", "title": "Empty reason", "fix": "Refuse an empty reason.",
                         "files": ["api/src/refund.py"]}]})
         self.land("--triage", answer, "--feature", "1")
-        out = self.land("--fix-group", "G1", "--feature", "1")
+        out = self.land("--fix-group", "G1", "1")
         self.assertIn("--commit-group G1", out)
         (tree / "src" / "refund.py").write_text((tree / "src" / "refund.py").read_text().replace(
             "    reason = reason.strip()\n", "    reason = (reason or '').strip()\n"))
