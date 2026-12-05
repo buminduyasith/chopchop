@@ -194,6 +194,18 @@ class RetroTest(Base):
         self.assertEqual([i["id"] for i in lessons.open_proposals(self.ws, FEATURE)], [a["id"]])
         self.assertIn("ask yes or no", out)
 
+    def test_a_merged_lesson_names_every_source(self):
+        # trial 1, issue 17: a note made from the CI fix said only "gate change, gate scope scope.md"
+        a = self.candidate(lands_in=lessons.LEARNED, signal="gate_change")
+        b = lessons.write_candidate(self.ws, self.feature, "ci_after_local",
+                                    {"kind": "check", "ref": "humanize#1:changelog", "url": None, "text": "No (#N)."},
+                                    {"lands_in": lessons.LEARNED, "repo": "payments-api", "text": "x"})
+        self.retro([self.propose(a, candidates=[a["id"], b["id"]], text="The CHANGES line ends with (#N).",
+                                 lands_in=lessons.LEARNED, rule=None, **{"for": None})])
+        self.cli("--take", a["id"], "--by", "Asha")
+        text = layout.workspace(self.ws).learned_notes.read_text()
+        self.assertIn("also check humanize#1:changelog", text)
+
     def test_bad_shape_refused_and_nothing_changes(self):
         a, b = self.candidate(), self.candidate()
         cases = [

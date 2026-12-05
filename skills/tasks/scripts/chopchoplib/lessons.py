@@ -503,6 +503,10 @@ def _from_text(item):
     bits = [item.get("feature") or "no feature", (item.get("signal") or "").replace("_", " ")]
     if src.get("ref"):
         bits.append("%s %s" % (src.get("kind") or "source", src["ref"]))
+    # a lesson the retro made from several candidates names every source, not only the first one
+    for other in (item.get("sources") or [])[1:]:
+        if isinstance(other, dict) and other.get("ref"):
+            bits.append("also %s %s" % (other.get("kind") or "source", other["ref"]))
     bits.append((item.get("created") or now())[:10])
     return ", ".join(b for b in bits if b)
 
