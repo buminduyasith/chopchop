@@ -164,6 +164,11 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --pr <repo> <url>
 No way to open it: ask the user to open it from the branch the script names into the branch it
 names, and send the link. Never ask for a token.
 
+When you open a PR yourself, name the repo of the `origin` remote (`gh pr create --repo
+owner/name ...`). A clone can have an `upstream` remote too, and gh's default repo may be that
+one. Never change the user's git or gh setup to make it work: no `gh repo set-default`, no new
+remotes, no edits to `.git/info/exclude` or git config.
+
 ## 5. Reply
 
 Short:

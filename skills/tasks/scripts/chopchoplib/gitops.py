@@ -211,10 +211,35 @@ def _url(text):
     return found[-1] if found else None
 
 
-def find_pr(path, head, base):
+REMOTE_URL = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/]+(?:\d+/)?([^/]+)/([^/]+?)(?:\.git)?/?$", re.I)
+
+
+def slug_of_url(url):
+    """owner/name (github.com) or host/owner/name (another host) from a remote URL, or None."""
+    m = REMOTE_URL.match(str(url or "").strip())
+    if not m or "." not in m.group(1) and m.group(1) != "localhost":
+        return None
+    host, owner, name = m.group(1).lower(), m.group(2), m.group(3)
+    return "%s/%s" % (owner, name) if host in ("github.com", "www.github.com") else "%s/%s/%s" % (host, owner, name)
+
+
+def origin_slug(path, remote="origin"):
+    """The repo every gh call about a PR names with --repo: the one the origin remote points to.
+
+    Reads the URL as written (not after url.insteadOf), so a clone with an upstream remote, or a gh
+    default set to another repo, never sends a PR to the wrong place. None when origin is not a
+    hosted repo: then chopchop does not call gh for PRs at all."""
+    code, out, _ = git(path, "config", "--get", "remote.%s.url" % remote)
+    return slug_of_url(out) if code == 0 else None
+
+
+def find_pr(path, head, base, slug=None):
     """The URL of the open PR from head into base, or None."""
-    code, out, _ = gh(path, "pr", "list", "--head", head, "--base", base, "--state", "open", "--json", "url",
-                      "--jq", ".[0].url")
+    slug = slug or origin_slug(path)
+    if not slug:
+        return None
+    code, out, _ = gh(path, "pr", "list", "--repo", slug, "--head", head, "--base", base, "--state", "open",
+                      "--json", "url", "--jq", ".[0].url")
     return _url(out) if code == 0 else None
 
 
@@ -227,10 +252,15 @@ def open_pr(path, head, base, title, body_file, draft=True):
     why = gh_ready()
     if why:
         return {"status": "no_gh", "url": None, "message": why}
-    url = find_pr(path, head, base)
+    slug = origin_slug(path)
+    if not slug:
+        return {"status": "failed", "url": None,
+                "message": "the origin remote is not a GitHub repo, so chopchop does not know where to open it"}
+    url = find_pr(path, head, base, slug)
     if url:
         return {"status": "exists", "url": url, "message": "already open"}
-    args = ["pr", "create", "--head", head, "--base", base, "--title", title, "--body-file", str(body_file)]
+    args = ["pr", "create", "--repo", slug, "--head", head, "--base", base, "--title", title,
+            "--body-file", str(body_file)]
     if draft:
         args.append("--draft")
     code, out, err = gh(path, *args)
@@ -244,5 +274,5 @@ def open_pr(path, head, base, title, body_file, draft=True):
 
 def edit_pr_body(path, url, body_file):
     """Write a new PR text. Returns (ok, message)."""
-    code, out, err = gh(path, "pr", "edit", url, "--body-file", str(body_file))
+    code, out, err = gh(path, "pr", "edit", url, "--body-file", str(body_file))  # a full PR URL names its repo
     return code == 0, ("updated" if code == 0 else "gh pr edit failed: %s" % (err or out))

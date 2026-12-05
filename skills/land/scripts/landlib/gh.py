@@ -69,12 +69,12 @@ def pr_view(url):
     return run_json(["pr", "view", url, "--json", VIEW_FIELDS]) or {}
 
 
-def pr_list(branch, slug=None, cwd=None):
-    """PRs whose head is this branch, open or not."""
-    args = ["pr", "list", "--head", branch, "--state", "all", "--json", LIST_FIELDS]
-    if slug:
-        args += ["--repo", slug]
-    return run_json(args, cwd) or []
+def pr_list(branch, slug, cwd=None):
+    """PRs whose head is this branch, open or not, in the repo slug names (never gh's default repo)."""
+    if not slug:
+        return []
+    return run_json(["pr", "list", "--repo", slug, "--head", branch, "--state", "all", "--json", LIST_FIELDS],
+                    cwd) or []
 
 
 def pr_ready(url):
@@ -124,8 +124,16 @@ def check_state(item):
     return "pass" if c in PASS else "fail" if c in FAIL else "running"
 
 
+RANK = {"fail": 2, "running": 1, "pass": 0}
+
+
 def checks(view):
-    """[{"name", "state", "url"}] from a pr view, the newest run of each name."""
+    """[{"name", "state", "url", "runs"}] from a pr view: every check of the PR's head commit.
+
+    The same name can come more than once: a workflow that runs on push and on pull_request, two
+    workflows with a job of the same name, required or not. GitHub keeps only the newest attempt of
+    each run in the list, so two entries with one name are two different runs. A fail on any of them
+    is a fail (its link is the one kept, for the log), then running, then pass."""
     out = {}
     for item in view.get("statusCheckRollup") or []:
         if not isinstance(item, dict):
@@ -133,7 +141,14 @@ def checks(view):
         name = item.get("name") or item.get("context")
         if not name:
             continue
-        out[name] = {"name": name, "state": check_state(item), "url": item.get("detailsUrl") or item.get("targetUrl")}
+        row = {"name": name, "state": check_state(item), "url": item.get("detailsUrl") or item.get("targetUrl")}
+        have = out.get(name)
+        if have is None:
+            out[name] = dict(row, runs=1)
+            continue
+        have["runs"] += 1
+        if RANK[row["state"]] > RANK[have["state"]]:
+            have.update(state=row["state"], url=row["url"])
     return list(out.values())
 
 

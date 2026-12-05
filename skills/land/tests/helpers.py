@@ -193,7 +193,8 @@ class Base(unittest.TestCase):
         (repo / "src" / "refund.py").write_text("def refund():\n    return 0\n")
         git(repo, "add", ".")
         git(repo, "commit", "-q", "-m", "start")
-        git(repo, "remote", "add", "origin", str(remote))
+        git(repo, "remote", "add", "origin", "https://github.com/%s.git" % SLUG)  # what gh is told with --repo
+        git(repo, "config", "url.%s.insteadOf" % remote, "https://github.com/%s.git" % SLUG)  # git uses the bare one
         git(repo, "push", "-q", "origin", "dev")
         git(repo, "checkout", "-q", "-b", HEAD)
         (repo / "src" / "refund.py").write_text(REFUND)

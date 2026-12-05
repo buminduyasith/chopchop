@@ -146,7 +146,11 @@ class Base(unittest.TestCase):
             (repo / ("f%d.txt" % i)).write_text(subject)
             git(repo, "add", ".")
             git(repo, "commit", "-q", "-m", subject)
-        git(repo, "remote", "add", "origin", str(remote))
+        # origin names the GitHub repo (gh gets it with --repo); git reaches the bare remote instead
+        url = "https://github.com/acme/%s.git" % name
+        git(repo, "remote", "add", "origin", url)
+        git(repo, "config", "url.%s.insteadOf" % remote, url)
+        git(repo, "remote", "add", "upstream", "https://github.com/public/%s.git" % name)
         git(repo, "push", "-q", "origin", "dev")
         return repo
 
@@ -238,6 +242,11 @@ class WorktreeFlowTest(Base):
             self.assertEqual(argv[argv.index("--base") + 1], "dev")
             self.assertEqual(argv[argv.index("--head") + 1], BRANCH)
             self.assertIn("--draft", argv)
+        # every PR call names the origin repo, never gh's default (this clone has an upstream too)
+        self.assertEqual([c["argv"][c["argv"].index("--repo") + 1] for c in creates], ["acme/web", "acme/app"])
+        lists = [c for c in self.gh_calls() if c["argv"][:2] == ["pr", "list"]]
+        self.assertTrue(lists)
+        self.assertTrue(all("--repo" in c["argv"] for c in lists))
         self.assertEqual([Path(c["cwd"]).name for c in creates], ["web", "app"])  # run in the worktrees, in merge order
         self.assertEqual(len([c for c in self.gh_calls() if c["argv"][:2] == ["pr", "edit"]]), 2)  # links added after
 

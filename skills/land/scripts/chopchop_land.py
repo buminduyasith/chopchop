@@ -292,7 +292,8 @@ def gh_prs(ctx):
     for name, repo in ctx.cfg.repos().items():
         for branch in branch_names(ctx):
             try:
-                found = gh.pr_list(branch, cwd=ctx.workdir(name) or repo.path)
+                where = ctx.workdir(name) or repo.path
+                found = gh.pr_list(branch, gitops.origin_slug(where), cwd=where)
             except gh.GhError:
                 continue
             found = sorted(found, key=lambda x: str(x.get("state")).upper() != "OPEN")

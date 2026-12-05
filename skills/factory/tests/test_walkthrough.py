@@ -460,7 +460,10 @@ class Walk(unittest.TestCase):
             (repo / "CHANGES.txt").write_text(subject + "\n")
             git(repo, "add", ".")
             git(repo, "commit", "-q", "-m", subject)
-        git(repo, "remote", "add", "origin", str(remote))
+        url = "https://github.com/acme/%s.git" % name   # what gh is told with --repo
+        git(repo, "remote", "add", "origin", url)
+        git(repo, "config", "url.%s.insteadOf" % remote, url)  # git reaches the bare remote
+        git(repo, "remote", "add", "upstream", "https://github.com/public/%s.git" % name)
         git(repo, "push", "-q", "origin", BASE)
         return repo
 

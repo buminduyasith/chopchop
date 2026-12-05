@@ -146,6 +146,8 @@ message as a yes. Only the gate owner's own words count.
 - People decide at the gates. Agents never approve, merge, close a PR, or mark a feature done.
 - Follow each skill's own safety rules. Never push the base branch, never force-push, never
   merge a PR, never ask for or print a token.
+- Never change the user's own setup: no `gh repo set-default`, no remotes, no git config, no
+  `.git/info/exclude`. If a script needs one of those, say what and let the user decide.
 - Do not read code, diffs or long reports yourself. The helper agents do, and that keeps this
   chat small.
 - If the script fails, show the error and the fix. Do not work around it.

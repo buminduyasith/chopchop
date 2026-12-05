@@ -62,6 +62,37 @@ class NoDangerousCallTest(unittest.TestCase):
         self.assertEqual(hits, [])
 
 
+class RepoNamedTest(unittest.TestCase):
+    """Every gh call that lists or opens a PR names the repo of the origin remote (trial 1, issue 9)."""
+
+    def test_no_pr_list_or_create_without_repo(self):
+        call = re.compile(r'"pr",\s*"(create|list)"[^\n]*')
+        hits = ["%s: %s" % (p.relative_to(SKILLS), m.group(0)) for p, t in scripts() for m in call.finditer(t)
+                if "--repo" not in m.group(0)]
+        self.assertEqual(hits, [])
+
+    def test_the_slug_comes_from_origin_as_written(self):
+        self.assertEqual(gitops.slug_of_url("git@github.com:acme/api.git"), "acme/api")
+        self.assertEqual(gitops.slug_of_url("https://github.com/acme/api"), "acme/api")
+        self.assertEqual(gitops.slug_of_url("https://ghe.corp.example/acme/api.git"), "ghe.corp.example/acme/api")
+        self.assertIsNone(gitops.slug_of_url("/tmp/api.git"))
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            self.assertIsNone(gitops.origin_slug(tmp))
+            git(tmp, "remote", "add", "upstream", "https://github.com/public/api.git")
+            git(tmp, "remote", "add", "origin", "https://github.com/acme/api.git")
+            git(tmp, "config", "url./nowhere/api.git.insteadOf", "https://github.com/acme/api.git")
+            self.assertEqual(gitops.origin_slug(tmp), "acme/api")
+
+    def test_no_origin_slug_opens_no_pr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            git(tmp, "remote", "add", "origin", "/tmp/somewhere.git")
+            res = gitops.open_pr(tmp, "feature/X-1-a", "main", "t", Path(tmp) / "b.md")
+            self.assertIn(res["status"], ("failed", "no_gh"))
+            self.assertIsNone(res["url"])
+
+
 class PushTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

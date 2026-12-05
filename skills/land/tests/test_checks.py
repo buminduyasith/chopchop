@@ -26,6 +26,30 @@ class ChecksTest(Base):
         self.assertEqual(self.pr()["state"], "open")
         self.assertFalse(self.load_world()["prs"]["acme/app#12"]["view"]["isDraft"])
 
+    def test_a_red_run_counts_when_a_green_run_has_the_same_name(self):
+        # the workflow runs on push (green) and on pull_request (red): the PR must read red, in either order
+        for order in ((check("changelog", run=300), check("changelog", "FAILURE", run=301)),
+                      (check("changelog", "FAILURE", run=301), check("changelog", run=300))):
+            land_json = self.fpath / "work" / "land.json"
+            if land_json.exists():
+                land_json.unlink()
+            self.world["logs"]["301"] = "src/humanize/ changed but CHANGES.md has no new entry."
+            self.set_pr(draft=True, checks=list(order) + [check("test", run=302)])
+            out = self.run_land("--start", "1")
+            c = {x["name"]: x for x in self.pr()["checks"]}["changelog"]
+            self.assertEqual(c["state"], "fail")
+            self.assertIn("/runs/301/", c["url"])
+            self.assertIn("--fix-check app#12 changelog", out)
+            self.assertNotIn("--ready", out)
+            self.run_land("--ready", "app#12", code=2)
+            self.run_land("--fix-check", "app#12", "changelog")
+            self.assertIn(["run", "view", "301", "--log-failed", "--job", "1", "--repo", "acme/app"], self.calls())
+
+    def test_a_running_run_waits_even_when_another_run_passed(self):
+        self.set_pr(draft=True, checks=[check("test", run=400), check("test", run=401, status="IN_PROGRESS")])
+        self.run_land("--start", "1")
+        self.assertEqual(self.pr()["checks"][0]["state"], "running")
+
     def test_ready_refuses_a_red_draft(self):
         self.set_pr(draft=True, checks=[check("build", "FAILURE")])
         self.run_land("--start", "1")
