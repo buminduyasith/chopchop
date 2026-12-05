@@ -127,6 +127,18 @@ class LandRulesTest(unittest.TestCase):
         text = (SKILLS / "land" / "scripts" / "landlib" / "replies.py").read_text(encoding="utf-8")
         self.assertIn("decline", text)
 
+    def test_git_and_gh_errors_never_show_a_token(self):
+        self.assertEqual(gitops.scrub("fatal: https://x-access-token:ghs_abcdefghijkl@github.com/a/b.git"),
+                         "fatal: https://[hidden]@github.com/a/b.git")
+        self.assertNotIn("ghp_ABCDEFGHIJKL", gitops.scrub("bad token ghp_ABCDEFGHIJKL"))
+        self.assertEqual(gitops.scrub("https://github.com/a/b/pull/1"), "https://github.com/a/b/pull/1")
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            code, _, err = gitops.git(tmp, "rev-parse", "ghp_ABCDEFGHIJKLMNOP")  # git echoes the bad name
+            self.assertNotEqual(code, 0)
+            self.assertIn("[hidden]", err)
+            self.assertNotIn("ghp_ABCDEFGHIJKLMNOP", err)
+
     def test_tokens_are_scrubbed_from_gh_output(self):
         from landlib import gh
         out = gh.scrub("error: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 is bad")

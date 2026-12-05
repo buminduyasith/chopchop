@@ -13,8 +13,17 @@ from pathlib import Path
 PROTECTED = {"main", "master", "dev", "develop", "development", "release", "staging", "production"}
 
 
+# A GitHub token, or the login part of a URL like https://x-access-token:ghs_xxx@github.com.
+SECRET = re.compile(r"\b(gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})|(?<=://)[^/@\s:]+:[^/@\s]+(?=@)")
+
+
 class GitError(Exception):
     pass
+
+
+def scrub(text):
+    """The text with every token hidden. Errors from git and gh are scrubbed before anyone sees them."""
+    return SECRET.sub("[hidden]", str(text or ""))
 
 
 def git(path, *args, timeout=120):
@@ -23,7 +32,7 @@ def git(path, *args, timeout=120):
                              timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         raise GitError("git %s failed: %s" % (" ".join(args), e))
-    return out.returncode, (out.stdout or "").strip(), (out.stderr or "").strip()
+    return out.returncode, (out.stdout or "").strip(), scrub((out.stderr or "").strip())
 
 
 def is_repo(path):
@@ -194,7 +203,7 @@ def gh(path, *args, timeout=120):
         out = subprocess.run(["gh"] + list(args), cwd=str(path), capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as e:
         return 1, "", "gh could not run: %s" % e
-    return out.returncode, (out.stdout or "").strip(), (out.stderr or "").strip()
+    return out.returncode, scrub((out.stdout or "").strip()), scrub((out.stderr or "").strip())
 
 
 def _url(text):
