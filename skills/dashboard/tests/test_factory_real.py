@@ -85,7 +85,7 @@ class Stations(Workspace):
         self.assertEqual(w["kind"], "gate")
         self.assertEqual(w["do"], "Read the scope. Say approve, or say what to change.")
         self.assertEqual(w["say"], "approve the scope")
-        self.assertEqual(w["link"], "doc/brief")
+        self.assertEqual(w["link"], "doc/scope")  # trial 1, issue 5: a v2 scope has the key scope
 
     def test_the_design_gate_waits_for_the_lead(self):
         r = self.check(3, "design", "lead", "design", "waiting")

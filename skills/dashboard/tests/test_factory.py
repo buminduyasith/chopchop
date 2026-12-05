@@ -373,6 +373,21 @@ class StationPages(unittest.TestCase):
         self.assertIn("A test needs a reason.", got)
         self.assertLess(got.index("Should finance see"), got.index("Reason can be empty."))
 
+    def test_the_overview_pr_card_reads_land(self):
+        # trial 1, issue 14: the card said "feature -> feature" and "No review comments yet" while land had 5
+        f = dict(self.feature)
+        f["run"] = {"feature_branch": "feature/IDEA-1-x", "repos": {"payments-api": {
+            "build_branch": "feature/IDEA-1-x", "pr": "https://github.com/acme/payments-api/pull/1"}}}
+        f["links"], f["counts"] = [], {"comments": {}}
+        f["land"] = dict(f["land"], prs=[dict(f["land"]["prs"][0], branch="feature/IDEA-1-x", into="main", state="merged")])
+        got = run_page(LAND_FUNCS + ["prTags", "landPrSection", "prSection"], [c for c in LAND_CONSTS] + [c for c in ("PR_STATE", "PR_REVIEW") if c not in LAND_CONSTS],
+                       "function fhash(n) { return '#/f/' + n; } const s = prSection(%s);"
+                       "console.log(JSON.stringify(txt(s)));" % json.dumps(f))
+        self.assertIn("feature/IDEA-1-x → into main", got)
+        self.assertIn("Merged", got)
+        self.assertNotIn("No review comments yet", got)
+        self.assertRegex(got, r"\d+ review comments?")
+
     def test_land_without_data_says_what_will_show(self):
         got = run_page(LAND_FUNCS, LAND_CONSTS,
                        "const b = mk('div'); landTab(b, {number: 2, factory: true, land: null, comments: {threads: []}});"

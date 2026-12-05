@@ -600,7 +600,8 @@ def waiting(ws, rows, cfg=None, lands=None):
             elif not gate and at == "triage":
                 say = cmd
             out.append(dict(base, kind="gate", who=who, at=at, text=r.get("waiting") or "",
-                            link="doc/" + ({"triage": "brief", "design": "design", "spec": "spec"}[at]),
+                            link="doc/" + ({"triage": "scope" if r.get("layout") == 2 else "brief",
+                                            "design": "design", "spec": "spec"}[at]),
                             do=gate_do(at, who, r.get("stage"), r.get("layout") == 2, gate), say=say))
         elif at == "land" and who == "you" and not to_you and (land or {}).get("state") == "ready":
             prs = [p for p in (land or {}).get("prs") or [] if p.get("state") in ("open", "draft")]

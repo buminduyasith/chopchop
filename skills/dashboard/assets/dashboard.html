@@ -1825,7 +1825,7 @@ function actionSteps(f) {
     out.title = sc.open_questions ? "Answer the open questions" : "Read the scope and say yes";
     out.lead = sc.open_questions ? plural(sc.open_questions, "question") + (sc.open_questions === 1 ? " waits" : " wait") + " for you. Each has answers to pick and an \"ask the BA\" choice."
                                  : "This is what we will build, in plain words. Nothing is designed until you agree.";
-    out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/brief", sc.open_questions ? "Open the verdicts and questions" : "Open the scope"]]);
+    out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/" + (f.layout === 2 ? "scope" : "brief"), sc.open_questions ? "Open the verdicts and questions" : "Open the scope"]]);
     out.steps.push([sc.open_questions ? "Answer them" : "Say yes, or what to change", "chopchop carries on from there.", sc.open_questions ? run2 + n : run2 + "approve"]);
     return out;
   }
@@ -1974,8 +1974,34 @@ function cardHead(iconName, title, more) {
   return el("div", { class: "chead" }, el("span", { class: "ictile", "aria-hidden": "true" }, ico(iconName)), el("h3", null, title), more || null);
 }
 
+// The PRs as land sees them (work/land.json): the base each one goes into, its real state, its comments.
+function landPrSection(f) {
+  const n = f.number, land = f.land, lc = land.counts || {};
+  const card = el("section", { class: "card wide prsec", "aria-label": "Pull requests" },
+    cardHead("git", "Pull requests", el("a", { class: "textbtn more", href: fhash(n) + "/review" }, "Open the review", ico("arrow"))));
+  const list = el("ul", { class: "prrows" });
+  (land.prs || []).forEach(function (p) {
+    const st = p.state === "merged" ? ["Merged", "ok", "check"] : (p.state === "closed" ? ["Closed", "", "git"] :
+               (p.state === "draft" ? ["Draft", "accent", "git"] : ["Open", "accent", "git"]));
+    const state = el("span", { class: "pill " + st[1] }, ico(st[2]), st[0]);
+    const route = p.branch ? el("span", { class: "route mono" }, p.branch, el("span", { class: "arr", "aria-hidden": "true" }, " → "),
+                                el("span", { class: "sr" }, " into "), p.into || "") : null;
+    const action = p.url ? el("a", { class: "btn", href: p.url, target: "_blank", rel: "noopener noreferrer" }, "Open pull request", icon("ext")) : null;
+    list.append(el("li", { class: "prrow" },
+      el("div", { class: "pl" }, el("div", { class: "pt" }, el("span", { class: "chipid" }, p.id || p.repo || "PR"), state), route),
+      el("div", { class: "pa" }, action)));
+  });
+  card.append(list);
+  const n_c = lc.comments || 0;
+  card.append(el("p", { class: "meta" }, n_c ? plural(n_c, "review comment") + (lc.to_you ? " · " + lc.to_you + " need your call" : "") +
+    (lc.failing ? " · " + plural(lc.failing, "check") + " failing" : "")
+    : "No review comments yet. chopchop explains each one here as it comes in."));
+  return card;
+}
+
 function prSection(f, opts) {
   opts = opts || {};
+  if (f.land && (f.land.prs || []).length) return landPrSection(f);
   const n = f.number, run = f.run || {}, repos = run.repos || {};
   const links = (f.links || []).slice();
   const cc = (f.counts && f.counts.comments) || {};
