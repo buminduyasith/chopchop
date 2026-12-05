@@ -300,14 +300,17 @@ class ProfileTest(Base):
         self.assertEqual(plain.summary_points(text), [
             "What: how to build, lint and test app, and the rules its code follows.",
             "Commands: build yarn run build, lint yarn run lint, test yarn test",
-            "Pull requests: not set yet", "Status: a draft. A person checks it, then confirms it."])
+            "Pull requests: not set yet", "Status: drafted from the repo's own files and used as it is. Edit it any time."])
         out = self.cli("T01", "--preview")  # the look step: still there for the skill, no longer offered to the user
         self.assertIn("DRAFT", out)
+        # trial 1: "profile ok" was asked over and over. A profile that exists is never asked about.
+        self.assertNotIn("Confirm", out)
+        self.assertNotIn("confirm it", text)
         self.assertIn("PRs:      not set in the profile", out)
         self.cli("--profile", "app", "--confirm")
         text = profile.path_for(self.ws, "app").read_text()
         self.assertIn("confirmed: true", text)
-        self.assertNotIn("Draft written", text)
+        self.assertNotIn("Drafted by chopchop", text)
         self.assertEqual(plain.summary_points(text)[3], "Status: confirmed by a person.")
         self.assertEqual(text.count("## Summary"), 1)
         self.assertIn("(confirmed)", self.cli("--profile", "app"))

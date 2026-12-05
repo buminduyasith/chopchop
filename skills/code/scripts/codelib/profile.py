@@ -255,7 +255,7 @@ def summary_points(repo, meta):
             ("Commands", cmds or "none found yet. Add them to the front matter."),
             ("Pull requests", meta.get("pr") or "not set yet"),
             ("Status", "confirmed by a person." if meta.get("confirmed")
-             else "a draft. A person checks it, then confirms it.")]
+             else "drafted from the repo's own files and used as it is. Edit it any time.")]
 
 
 def with_summary(repo, meta, body):
@@ -273,8 +273,8 @@ def render_draft(repo, found):
     meta["detected"] = date.today().isoformat()
     lines = [render_front_matter(meta).rstrip(), "",
              "# How to work in %s" % repo, "",
-             "_Draft written by chopchop from what it found in the repo. Check the commands, fill in the "
-             "rules, then confirm it with `/chopchop:code --profile %s --confirm`. Edit it any time._" % repo, "",
+             "_Drafted by chopchop from what it found in the repo, and used as it is. Edit it any time, or set "
+             "`checks:` for %s in chopchop.yaml._" % repo, "",
              plain.summary_block(summary_points(repo, meta)),
              "## Commands", "",
              "chopchop runs these, in this order, before it opens a PR. They live in the front matter above.", "",
@@ -304,7 +304,7 @@ def confirm(ws, repo):
     p = path_for(ws, repo)
     meta, body = parse_front_matter(p.read_text(encoding="utf-8"))
     meta["confirmed"] = True
-    body = re.sub(r"(?m)^_Draft written by chopchop[^\n]*\n\n?", "", body)
+    body = re.sub(r"(?m)^_Draft(?:ed by| written by) chopchop[^\n]*\n\n?", "", body)
     body = with_summary(repo, meta, body)  # the commands and the status as they are now
     p.write_text(render_front_matter(meta) + body, encoding="utf-8")
     return meta

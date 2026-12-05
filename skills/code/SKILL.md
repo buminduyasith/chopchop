@@ -169,8 +169,8 @@ Reply with:
 - the PR link
 - the checks that passed
 - any changelog entries and who to tell
-- if you made the repo profile in this run: the commands and the PR method, and ask "Is
-  this right?". On yes, run `--profile <repo> --confirm`.
+- if you made the repo profile in this run: the commands and the PR method, in one line. Do
+  not ask about a profile that already existed.
 
 ## Review comments
 

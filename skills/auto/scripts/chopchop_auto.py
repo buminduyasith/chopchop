@@ -339,8 +339,6 @@ def make_plan(ws, cfg, feature, args):
         meta, _ = profile.load(ws, name)
         if meta is None or not meta.get("test"):
             blockers.append("chopchop does not know how to test %s. Run /chopchop:code --profile %s first." % (name, name))
-        elif not meta.get("confirmed"):
-            warnings.append("The %s profile is a draft. Its commands decide if a task passes." % name)
         missing = [s["file"] for s in chopchop_code.style_files(path, options, ws) if not s["exists"]]
         if missing:
             blockers.append("Style file %s (repos.%s.style) is not there. Fix the path." % (", ".join(missing), name))

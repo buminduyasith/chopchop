@@ -42,8 +42,8 @@ Exit 1 means blocked.
   check them against the repo's guides (CLAUDE.md, README, package.json, pyproject.toml, CI), and
   fix the front matter if one is wrong. A lint command that changes files (a `--fix`, or a tool
   whose config turns fixing on) must get its "check only" form. Then `--plan` again. Say the
-  commands you used in one line, and ask the user at the end of the run to confirm the profile
-  (`--profile <repo> --confirm`). Stop only when you cannot find a test command at all.
+  commands you used in one line. Do not ask the user to confirm the profile: a profile file that
+  exists is used as it is. Stop only when you cannot find a test command at all.
 
 For the other blocks, tell the user each fix in one line and stop:
 - Uncommitted files: ask them to commit or stash. Never do it for them.

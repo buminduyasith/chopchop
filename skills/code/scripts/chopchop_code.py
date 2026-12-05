@@ -246,8 +246,7 @@ def check_start(ctx):
                         % (", ".join(missing), ctx["repo"]))
     if not ctx["profile"]["exists"] and not ctx["profile"]["known"]:
         warnings.append("No profile for %s yet. Run --profile %s." % (ctx["repo"], ctx["repo"]))
-    elif not ctx["profile"]["confirmed"]:
-        warnings.append("The %s profile is a draft. Confirm it with the user." % ctx["repo"])
+    # A draft profile that exists is used as it is: chopchop never asks about it again (trial 1).
     return blockers, warnings
 
 
@@ -482,8 +481,6 @@ def cmd_verify(args, ws):
         raise UsageError("The %s profile has no build, lint or test command. Add them to %s."
                          % (task.get("repo"), rel(ws, profile.path_for(ws, task.get("repo")))))
     ok = all(r["ok"] for r in results if r["ok"] is not None) and not any(r.get("skipped") for r in results)
-    if not meta.get("confirmed"):
-        lines.append("Warning:  the profile is a draft. Confirm the commands with the user.")
     lines.append("Result:   %s" % ("all passed" if ok else "FAILED. Fix it and run --verify again."))
     save_verify(feature, task, path, ok, results)
     failed = [r["step"] for r in results if r["ok"] is False]
