@@ -115,6 +115,11 @@ class Workspace:
         name = "%s.md" % repo
         return _pick(self.notes_dir / name, self.root / "repos" / name, self.version == V1)
 
+    def style_file(self, repo):
+        """A style file init writes from the code: notes/<repo>-style.md, or v1 styles/<repo>.md."""
+        return _pick(self.notes_dir / ("%s-style.md" % repo), self.root / "styles" / ("%s.md" % repo),
+                     self.version == V1)
+
     @property
     def learned_notes(self):
         return self.notes_dir / "learned.md"

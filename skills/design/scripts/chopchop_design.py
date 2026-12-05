@@ -618,12 +618,14 @@ def main(argv=None):
             s = helpers.settings(cfg)
             try:
                 path = helpers.write_block(str(cfg.path), args.max if args.max is not None else s["max"],
-                                           args.model or s["model"], args.effort or s["effort"], s["roles"])
+                                           args.model or s["model"], args.effort or s["effort"], s["roles"],
+                                           shape=cfg.shape)
             except ValueError as e:
                 raise UsageError(str(e))
-            out = {"config": path, "backup": path + ".bak"}
+            backup = path + ".bak" if cfg.shape == "old" else None
+            out = {"config": path, "backup": backup}
             if not args.json:
-                print("Saved:    helper settings in %s (old file kept as %s)" % (path, out["backup"]))
+                print("Saved:    helper settings in %s%s" % (path, " (old file kept as %s)" % backup if backup else ""))
                 return 0
         elif args.scaffold:
             out = scaffold(ws, args.ref, args.size, args.title)

@@ -72,7 +72,9 @@ def prepare(ws, cfg, only=None):
     return {"workspace": str(ws), "map": str(systemmap.path_of(ws)), "map_exists": systemmap.path_of(ws).is_file(),
             "work": str(work), "repos": out,
             "to_read": [f["name"] for f in out if f["mode"] in ("full", "refresh")],
-            "calls": {"explorer": helpers.for_role(helpers.settings(cfg), "explorer")}}
+            "calls": {"explorer": helpers.for_role(helpers.settings(cfg), "explorer")},
+            # only an old config without agents: asks the helper questions; the new shape has defaults
+            "helpers_ask": not helpers.settings(cfg)["set"]}
 
 
 def write(ws, cfg, files):

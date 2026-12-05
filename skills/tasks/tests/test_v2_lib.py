@@ -138,5 +138,35 @@ class HelperSettingsTest(Base):
         self.assertEqual(helpers.settings(cfg), helpers.settings(cfg.raw))
 
 
+class NewShapeHelpersTest(unittest.TestCase):
+    """Trial 1, issue 1: saving helper settings wrote an old agents: block that the new config refused."""
+
+    def test_helper_settings_in_the_new_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "_chopchop"
+            ws.mkdir()
+            (Path(tmp) / "api").mkdir()
+            cfg = ws / "chopchop.yaml"
+            cfg.write_text("project:\n  name: shop\n  base_branch: main\nrepos:\n  api:\n    path: ../api\n"
+                           "limits:\n  fix_rounds: 3\nagents:\n  reviewer: {model: opus}\n")
+            helpers.write_block(str(cfg), 1, "sonnet", "high", shape="new")
+            text = cfg.read_text()
+            self.assertNotIn("max:", text)
+            self.assertFalse((ws / "chopchop.yaml.bak").exists())
+            c = config.load(ws)  # strict: a wrong key raises
+            self.assertEqual(c.limit("helpers_at_once"), 1)
+            self.assertEqual(c.limit("fix_rounds"), 3)                 # other limits stay
+            self.assertEqual(c.agent("developer"), {"model": "sonnet", "effort": "high"})
+            self.assertEqual(c.agent("reviewer")["model"], "opus")     # other roles stay
+            helpers.write_block(str(cfg), 2, "inherit", "inherit", shape="new")  # twice: no duplicate keys
+            c = config.load(ws)
+            self.assertEqual(c.limit("helpers_at_once"), 2)
+            self.assertEqual(cfg.read_text().count("helpers_at_once"), 1)
+            cfg.write_text("project:\n  name: shop\n  base_branch: main\nrepos:\n  api:\n    path: ../api\nagents:\n  default: {model: opus}\n")
+            helpers.write_block(str(cfg), 1, "inherit", "inherit", shape="new")
+            self.assertNotIn("agents:", cfg.read_text())
+            config.load(ws)
+
+
 if __name__ == "__main__":
     unittest.main()

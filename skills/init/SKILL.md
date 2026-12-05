@@ -68,10 +68,11 @@ CLAUDE.md and AGENTS.md.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_init.py --style-skeleton <repo> --repo-path <path> --workspace <_chopchop path>
 ```
 
-Then fill in every section of `_chopchop/styles/<repo>.md`. Read the repo's guides, its
-formatter and linter configs, and four or five real files from different layers, plus two
-tests. Write short rules that you actually saw, each with a file to look at. Do not invent
-rules. Mark anything unsure with "(check)". Use `styles/<repo>.md` as that repo's style.
+Then fill in every section of the file it names (`_chopchop/notes/<repo>-style.md`). Read the
+repo's guides, its formatter and linter configs, and four or five real files from different
+layers, plus two tests. Write short rules that you actually saw, each with a file to look at. Do
+not invent rules. Mark anything unsure with "(check)". Use the `style:` path it prints as that
+repo's style. Say where the file is in one line; do not ask the user to read it.
 
 ## 4. Helpers
 
@@ -155,7 +156,7 @@ Keep it short:
 ## Rules
 
 - Never ask for, show or store tokens or passwords.
-- Do not change code repos. Style files you write go in `_chopchop/styles/`. The only change in
+- Do not change code repos. Style files you write go in `_chopchop/notes/`. The only change in
   a repo is the `_chopchop/` line in `.git/info/exclude` (local to this machine, never
   committed, so the tree stays clean) when the folder sits inside that repo. Mention it. If
   `.gitignore` already has the line, nothing is added.

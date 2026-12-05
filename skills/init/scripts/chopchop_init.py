@@ -6,7 +6,7 @@ Usage
   chopchop_init.py --write answers.json             write chopchop.yaml (the new shape) and the v2 folders
   chopchop_init.py --check [--workspace WS]          check chopchop.yaml: every problem with its line
   chopchop_init.py --move-to-v2 [--workspace WS]     move a v1 workspace to v2, with a backup
-  chopchop_init.py --style-skeleton NAME --repo-path PATH   start _chopchop/styles/NAME.md from what the code uses
+  chopchop_init.py --style-skeleton NAME --repo-path PATH   start notes/NAME-style.md from what the code uses
 
 answers.json:
   {"workspace": "/work/_chopchop", "project": "payments", "base_branch": "dev", "tracker": "jira",
@@ -532,7 +532,7 @@ def main(argv=None):
     p.add_argument("--write", metavar="ANSWERS_JSON", help="write chopchop.yaml from an answers file")
     p.add_argument("--check", action="store_true", help="check chopchop.yaml and list every problem with its line")
     p.add_argument("--move-to-v2", dest="move", action="store_true", help="move a v1 workspace to v2, with a backup")
-    p.add_argument("--style-skeleton", metavar="NAME", help="start _chopchop/styles/NAME.md from the code")
+    p.add_argument("--style-skeleton", metavar="NAME", help="start _chopchop/notes/NAME-style.md from the code")
     p.add_argument("--repo-path", help="with --style-skeleton: the repo folder")
     p.add_argument("--workspace", help="the _chopchop folder (default: found from here)")
     p.add_argument("--force", action="store_true", help="with --style-skeleton: overwrite")
@@ -612,13 +612,14 @@ def main(argv=None):
         if args.style_skeleton:
             if not args.repo_path or not args.workspace:
                 raise UsageError("--style-skeleton needs --repo-path and --workspace")
-            target = Path(args.workspace) / "styles" / ("%s.md" % args.style_skeleton)
+            wsl = layout.workspace(args.workspace)
+            target = wsl.style_file(args.style_skeleton)
             if target.exists() and not args.force:
                 raise UsageError("%s exists. Use --force to start it again." % target)
             facts = style_facts(args.repo_path)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(style_skeleton(args.style_skeleton, facts), encoding="utf-8")
-            data = {"path": str(target), "style": "styles/%s.md" % args.style_skeleton, **facts}
+            data = {"path": str(target), "style": target.relative_to(wsl.root).as_posix(), **facts}
             print(json.dumps(data, indent=2) if args.json else "Started:   %s (in chopchop.yaml: style: %s)\nFound:     %s · %s"
                   % (target, data["style"], ", ".join(facts["languages"]) or "?", ", ".join(facts["tools"]) or "no formatter config"))
             return 0

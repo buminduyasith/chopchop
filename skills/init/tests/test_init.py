@@ -272,19 +272,20 @@ class StyleTest(Base):
         (self.web / ".prettierrc").write_text("{}")
         ws = self.root / "_chopchop"
         out = self.cli("--style-skeleton", "payments-web", "--repo-path", str(self.web), "--workspace", str(ws))
-        self.assertIn("style: styles/payments-web.md", out)
-        text = (ws / "styles" / "payments-web.md").read_text()
+        self.assertIn("style: notes/payments-web-style.md", out)
+        text = (ws / "notes" / "payments-web-style.md").read_text()
+        self.assertFalse((ws / "styles").exists())  # trial 1, issue 2: no folder outside the layout
         self.assertIn("**Languages:** TypeScript", text)
         self.assertIn("Prettier", text)
         self.assertIn("## Naming", text)
         self.assertIn("exists", self.cli("--style-skeleton", "payments-web", "--repo-path", str(self.web),
                                          "--workspace", str(ws), code=2))
         self.cli("--write", self.answers(repos=[{"name": "payments-web", "path": str(self.web),
-                                                 "style": "styles/payments-web.md"}]))
+                                                 "style": "notes/payments-web-style.md"}]))
         raw = load_config(ws)
-        self.assertEqual(raw["repos"]["payments-web"]["knowledge"], ["../_chopchop/styles/payments-web.md"])
+        self.assertEqual(raw["repos"]["payments-web"]["knowledge"], ["../_chopchop/notes/payments-web-style.md"])
         cfg = configlib.load(ws)
-        self.assertEqual(cfg.repo("payments-web").knowledge, [str(ws / "styles" / "payments-web.md")])
+        self.assertEqual(cfg.repo("payments-web").knowledge, [str(ws / "notes" / "payments-web-style.md")])
         self.assertTrue(Path(cfg.repo("payments-web").knowledge[0]).is_file())
 
 
