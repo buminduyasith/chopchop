@@ -384,10 +384,15 @@ class Scope(Base):
         p.write_text(p.read_text(encoding="utf-8").replace(
             "A customer can ask for a refund without calling support.",
             "A new endpoint in `RefundController` writes to the refunds table via refund_service."), encoding="utf-8")
-        text = run("--scope", ws=self.ws, code=1)
-        self.assertIn("no technical words", text)
+        text = run("--scope", ws=self.ws)            # trial 2, row 1: a warning, never a block
+        self.assertIn("Warning:", text)
         self.assertIn('"endpoint"', text)
         self.assertIn("RefundController", text)
+        self.assertIn("ready for approval", text)
+        # a word the requirement uses is the user's own word: no warning for it
+        req = self.fl.requirement
+        req.write_text(req.read_text(encoding="utf-8") + "\nThe endpoint must stay.\n", encoding="utf-8")
+        self.assertNotIn('"endpoint"', run("--scope", ws=self.ws))
 
     def test_feedback_writes_the_scope_again_and_reopens_the_gate(self):
         self.approved_scope()

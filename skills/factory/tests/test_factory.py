@@ -331,6 +331,13 @@ class IntentTest(Base):
         self.assertEqual((d["kind"], d["by"]), ("approve", "Trial Lead (delegated)"))
         self.assertEqual(self.where("approved by asha")["by"], "asha")
 
+    def test_words_that_start_with_two_dashes_stay_in_the_change(self):
+        # trial 2, row 10: "--max-rows" and "--setting" were dropped from the change text
+        self.scope(approved=False)
+        self.triage()
+        d = self.where("the story changed: refuse 0, like --max-rows and --setting do --auto")
+        self.assertEqual(d["change"], "refuse 0, like --max-rows and --setting do")
+
     def test_ideas_that_start_like_an_intent_are_ideas(self):
         for text in ("Approve refunds automatically under 10 dollars", "Status page for orders",
                      "Drop support for old browsers", "Notify the customer when the ticket was updated by support"):

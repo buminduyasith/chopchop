@@ -75,10 +75,15 @@ def emit(args, data, lines):
 # --------------------------------------------------------------------------- what is the text
 
 
+OWN_FLAGS = ("--auto", "--locked", "--open", "--list", "--step")
+
+
 def strip_flags(text):
-    """The words the user typed, without the flags a skill reads (--auto and friends)."""
-    flags = re.findall(r"(?<!\S)--[a-z][\w-]*", text or "")
-    clean = re.sub(r"(?<!\S)--[a-z][\w-]*", " ", text or "")
+    """The words the user typed, without the flags chopchop's skills read (--auto and friends). Any other
+    word that starts with -- is the user's own (--max-rows in a change) and stays (trial 2, row 10)."""
+    own = r"(?<!\S)(?:%s)(?![\w-])" % "|".join(re.escape(f) for f in OWN_FLAGS)
+    flags = re.findall(own, text or "")
+    clean = re.sub(own, " ", text or "")
     return re.sub(r"\s+", " ", clean).strip().strip("\"'"), flags
 
 

@@ -990,10 +990,20 @@ def check_scope(fl, state):
             errors.append("the generated block chopchop:%s is missing. Put back:\n<!-- chopchop:%s -->\n"
                           "<!-- /chopchop:%s -->" % (name, name, name))
     first = "\n".join(secs.get(h, "") for h in FIRST_PART)
-    tech = tech_words(first)
+    # Trial 2, row 1: never a block. A word the requirement or the user's own notes use is allowed
+    # ("database" for a database tool); what is left is a warning for the writer.
+    said = " ".join([fl.requirement.read_text(encoding="utf-8") if fl.requirement.is_file() else ""] +
+                    [str(f.get("text") or "") for f in state.get("feedback") or []] +
+                    [str((state.get("idea") or {}).get("text") or "")]).lower()
+
+    def theirs(hit):
+        word = hit.split(" (")[0].strip('"').lower()
+        return bool(word) and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(word), said) is not None
+
+    tech = [w for w in tech_words(first) if not theirs(w)]
     if tech:
-        errors.append("the first part (Summary to How to use it) is for anyone, so no technical words. Say it in "
-                      "everyday words: %s" % ", ".join(tech[:8]))
+        warnings.append("the first part (Summary to How to use it) is for anyone: use everyday words where you "
+                        "can: %s" % ", ".join(tech[:8]))
     ins, outs = secs.get("In scope", ""), secs.get("Out of scope", "")
     for s in state["stories"]:
         pat = r"(?<![\w-])%s(?!\d)" % re.escape(s["id"])
