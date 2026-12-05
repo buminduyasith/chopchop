@@ -908,10 +908,26 @@ class WalkthroughTest(Walk):
         (tree / "src" / "refund.py").write_text((tree / "src" / "refund.py").read_text().replace(
             "    reason = reason.strip()\n", "    reason = (reason or '').strip()\n"))
         self.land("--commit-group", "G1", "--message", "fix: refuse an empty reason", "--feature", "1")
+        sha = git(tree, "rev-parse", "--short", "HEAD")
+        # land.replies: fixed. Fix and part replies go out, the decline and the answer wait for a yes
+        cfg = self.ws / "chopchop.yaml"
+        cfg.write_text(cfg.read_text() + "land:\n  replies: fixed\n")
         out = self.land("--post", "--feature", "1")
         posted = self.world().get("posted", [])
-        self.assertEqual(len(posted), 4)                     # land.replies: all. to_you posts nothing
+        self.assertEqual(len(posted), 2, out)
+        bodies = [" ".join(p) for p in posted]
+        self.assertTrue(any("body=Fixed in %s." % sha in b for b in bodies), bodies)
+        self.assertTrue(any("body=Fixed in part." in b for b in bodies), bodies)
+        self.assertIn("Only after a yes: --post api#1:r3003,api#1:r3004 --yes", out)
+        held = {c["id"]: c["state"] for c in self.land_json()["comments"]}
+        self.assertEqual((held["api#1:r3003"], held["api#1:r3004"]), ("reply_ready", "reply_ready"))
+        # the user said yes to both
+        self.land("--post", "api#1:r3003,api#1:r3004", "--yes", "--feature", "1")
+        posted = self.world().get("posted", [])
+        self.assertEqual(len(posted), 4)                     # to_you posts nothing
+        self.assertTrue(any("body=Not changing this." in " ".join(p) for p in posted))
         self.assertFalse(any("3005" in " ".join(p) for p in posted))
+        self.assertEqual(next(c for c in self.land_json()["comments"] if c["id"] == "api#1:r3003")["pushed_back"], 1)
         st = self.at("land", "you", "land")
         self.assertIn("api#1:r3005", [c["id"] for c in self.land_json()["comments"] if c["state"] == "to_you"])
         # the user decides on the to_you comment with their own words
@@ -930,8 +946,10 @@ class WalkthroughTest(Walk):
         calls = [json.loads(l)["argv"] for l in (self.gh_home / "calls.jsonl").read_text().splitlines()]
         self.assertFalse([c for c in calls if c[:2] in (["pr", "merge"], ["pr", "close"])])
         self.assertFalse((self.ws / ".worktrees" / self.feature().name).exists())   # worktrees removed
-        for p in self.repos.values():
+        for name, p in self.repos.items():
             self.assertTrue(git(p, "branch", "--list", self.branch))                # the branches stay
+            self.assertEqual(git(self.root.parent / ("%s.git" % name), "rev-parse", BASE),
+                             git(p, "rev-parse", BASE), "%s: the base branch was pushed" % name)
         inbox = layout.workspace(self.ws).lessons_inbox
         signals = sorted(json.loads(f.read_text())["signal"] for f in inbox.glob("*.json"))
         self.assertIn("review_fix", signals)
