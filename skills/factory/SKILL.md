@@ -53,7 +53,7 @@ It starts the dashboard by itself and prints its link. Say the link once, the fi
 | `new idea` | Start the `groom` skill with the idea, word for word. Then step 1 again. |
 | `feature` | Step 2. |
 | `approve` | A yes at the open gate: step 3. The `By:` line is the name they gave. |
-| `changed` | The story changed. Start the `groom` skill with `<number> the story changed` and the user's words: for a tracker feature it reads the tracker again; for an idea it writes the change into the idea. It shows what changed and opens only the stories that changed. Show the changes in one line each. Then step 1. |
+| `changed` | The story changed. Start the `groom` skill with `<number> the story changed` and the `Change:` line (the words after the colon): for a tracker feature it reads the tracker again; for an idea it writes the change into the idea. It shows what changed and opens only the stories that changed. Show the changes in one line each. Then step 1. |
 | `status` | Show the lines (or run `--list` when there is more than one feature) and stop. |
 | `drop` | Ask why in one short question if they did not say. Then `--drop <number> --why "<reason>" --by "<name>"`. Say the branches and PRs are kept. Stop. |
 | `stop` | Stop after the station that is running. Say how to carry on: `/chopchop:factory`. |

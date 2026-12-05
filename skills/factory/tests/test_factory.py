@@ -316,6 +316,21 @@ class IntentTest(Base):
         self.assertIn("By:       Asha", out)
         self.assertIn("Gate:     you must approve the scope", out)
 
+    def test_the_change_after_a_colon_and_a_name_in_brackets(self):
+        # trial 1 round 2, issue 25: both were read as a new idea
+        self.scope(approved=False)
+        self.triage()
+        d = self.where("the story changed: only mainland Chinese, leave zh_HK as it is")
+        self.assertEqual((d["kind"], d["number"], d["change"]),
+                         ("changed", 1, "only mainland Chinese, leave zh_HK as it is"))
+        d = self.where("the story changed: 10**400 should still raise")  # a number in the change is not a feature
+        self.assertEqual((d["kind"], d["number"]), ("changed", 1))
+        out = run("--where", "the idea changed - None gives an empty string", "--no-dashboard", ws=self.ws)
+        self.assertIn("Change:   None gives an empty string", out)
+        d = self.where("approved by Trial Lead (delegated)")
+        self.assertEqual((d["kind"], d["by"]), ("approve", "Trial Lead (delegated)"))
+        self.assertEqual(self.where("approved by asha")["by"], "asha")
+
     def test_ideas_that_start_like_an_intent_are_ideas(self):
         for text in ("Approve refunds automatically under 10 dollars", "Status page for orders",
                      "Drop support for old browsers", "Notify the customer when the ticket was updated by support"):

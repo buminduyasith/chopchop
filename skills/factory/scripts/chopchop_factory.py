@@ -85,11 +85,16 @@ def strip_flags(text):
 # What a person says that is not a feature, a key or an idea. Checked before anything else, so
 # "where are we" or "drop it" never starts a new idea.
 INTENTS = [
+    # "approve", "approve Asha", "approved by Trial Lead (delegated)": after "by" any name, with a part in brackets
     ("approve", re.compile(r"^(?i:approved?|approves|looks good|lgtm|go ahead|ship it|yes,? approved?)"
-                           r"(?:\s+(?i:by\s+)?(?:[A-Z][\w.'-]*)(?:\s+[A-Z][\w.'-]*)?)?(?:\s+\d{1,4})?[.!]?$")),
-    ("changed", re.compile(r"^(?:\S+\s+){0,3}(?:story|stories|epic|ticket|requirements?)\s+"
-                           r"(?:has\s+|have\s+|was\s+|were\s+|got\s+)?(?:changed|updated)(?:\s+(?:for|in|of|on)?\s*\S+)?[.!]?$",
-                           re.I)),
+                           r"(?:\s+(?i:by\s+)[\w.'-]+(?:\s+[\w.'-]+){0,3}(?:\s*\([^()]{1,40}\))?"
+                           r"|\s+[A-Z][\w.'-]*(?:\s+[A-Z][\w.'-]*)?(?:\s*\([^()]{1,40}\))?)?"
+                           r"(?:\s+\d{1,4})?[.!]?$")),
+    # "the story changed", "PAY-12 was updated", "the story changed: <what changed>" (the words after the colon)
+    ("changed", re.compile(r"^(?:\S+\s+){0,3}(?:story|stories|epic|ticket|requirements?|idea)\s+"
+                           r"(?:has\s+|have\s+|was\s+|were\s+|got\s+)?(?:changed|updated)"
+                           r"(?:\s+(?:for|in|of|on)?\s*\S+)?(?:\s*[:,-]\s*(?P<change>\S.*))?[.!]?$",
+                           re.I | re.S)),
     ("status", re.compile(r"^(?:where are we|where is it|what is waiting|what'?s waiting|what is next|what'?s next|"
                           r"status|show (?:me )?the list)(?:\s+(?:on|with|for)?\s*\d{1,4})?[.?!]?$", re.I)),
     ("drop", re.compile(r"^drop(?: it| this| that| the feature| feature)?(?:\s+\d{1,4})?[.!]?$", re.I)),
@@ -97,7 +102,8 @@ INTENTS = [
 ]
 INTENT_NEXT = {
     "approve": "a yes at the open gate: step 3 (--approve <number> <gate> --by \"<name>\")",
-    "changed": "the groom skill with `<number> the story changed`: it reads the tracker again and reopens only what changed",
+    "changed": "the groom skill with `<number> the story changed` and the Change: line: a tracker feature is read "
+               "again, an idea gets the change (--changed <number> --text \"<change>\"). It reopens only what changed",
     "status": "show the lines, stop",
     "drop": "ask why if they did not say, then --drop <number> --why \"<reason>\" --by \"<name>\"",
     "stop": "stop after the station that is running. Say: /chopchop:factory carries on from here",
@@ -110,9 +116,11 @@ def intent_of(ws, text):
         m = rx.search(text or "")
         if not m:
             continue
+        change = (m.groupdict().get("change") or "").strip() or None
+        head = text[:m.start("change")] if change else text  # a number inside the change is not a feature
         rest = re.sub(r"^(?i:approved?|approves|looks good|lgtm|go ahead|ship it|yes,? approved?)\s*(?i:by\s+)?", "",
                       text.strip()).strip(" .,!:-")
-        number = re.search(r"\b(\d{1,4})\b", text or "")
+        number = re.search(r"\b(\d{1,4})\b", head or "")
         found = features.all_features(ws)
         feature = None
         if number:
@@ -124,8 +132,8 @@ def intent_of(ws, text):
         if name == "approve" and rest:
             words = [w for w in re.split(r"\s+", re.sub(r"^(by|from)\s+", "", rest, flags=re.I))
                      if w and not w.isdigit()]
-            by = " ".join(words[:3]).strip(".,") or None
-        return {"kind": "intent", "intent": name, "feature": feature, "by": by, "features": found}
+            by = " ".join(words[:5]).strip(".,") or None
+        return {"kind": "intent", "intent": name, "feature": feature, "by": by, "features": found, "change": change}
     return None
 
 
@@ -282,6 +290,9 @@ def cmd_where(args, ws):
             lines += ["Which feature?" if rows else "Features: none yet."] + ["  " + stage.line(r) for r in rows]
         if found["by"]:
             lines.append("By:       %s" % found["by"])
+        if found.get("change"):
+            data["change"] = found["change"]
+            lines.append("Change:   %s" % found["change"])
         lines.append("Do:       %s" % INTENT_NEXT[found["intent"]])
         emit(args, data, lines + extra)
         return 0
