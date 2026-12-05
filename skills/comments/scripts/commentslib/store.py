@@ -1,7 +1,7 @@
 """Where the review comments of a feature (or of one loose PR) live, and how to find the right one.
 
   <feature>/work/comments/              prs.json  threads.json  triage.json  pack.md  replies.md  fix/
-  <feature>/comments.md                 the report people read
+  <feature>/comments.md                 the report people read (v2: <feature>/work/comments.md)
   _chopchop/prs/<owner>-<repo>-<n>/     the same, for a PR that belongs to no feature
 """
 
@@ -160,7 +160,9 @@ class Store:
     def __init__(self, ws, root, feature=None):
         self.ws, self.root, self.feature = Path(ws), Path(root), feature
         self.dir = comments_dir(self.root)
-        self.report = self.root / REPORT
+        fl = layout.feature(self.root)
+        # v1 and loose PRs: comments.md on top. v2: work/comments.md (land.md is the land report there)
+        self.report = fl.work / REPORT if fl.is_v2 else self.root / REPORT
         self.reload()
 
     def reload(self):

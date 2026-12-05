@@ -324,6 +324,20 @@ class Base(unittest.TestCase):
         return self.triage_with(self.default_triage())
 
 
+class V2ReportTest(unittest.TestCase):
+    def test_a_v2_feature_keeps_the_comments_report_under_work(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "_chopchop"
+            folder = ws / "features" / "001-IDEA-1-refunds"
+            folder.mkdir(parents=True)
+            (folder / "requirement.md").write_text("# Refunds\n")
+            self.assertEqual(storelib.Store(ws, folder).report, folder / "work" / "comments.md")
+            old = ws / "002-IDEA-2-old"
+            (old / "requirements").mkdir(parents=True)
+            (old / "requirements" / "requirement.md").write_text("# Old\n")
+            self.assertEqual(storelib.Store(ws, old).report, old / "comments.md")
+
+
 class FindTest(Base):
     def test_only_feature_with_prs(self):
         out = self.run_cc("--prs")
