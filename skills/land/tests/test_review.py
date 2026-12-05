@@ -234,6 +234,27 @@ class ReviewTest(Base):
         self.start(inline(2001, "bumindu", "Why keep it?"), inline(2002, "asha", "Why?", line=1))
         self.assertEqual([c["id"] for c in self.land()["comments"]], ["app#12:r2002"])
 
+    def test_a_fix_the_user_asks_for_goes_through_land(self):
+        # trial 1, issue 23: the chat wrote and pushed the CHANGES fix itself. Now land takes it.
+        self.set_pr(draft=False, checks=[check("build")])
+        self.run_land("--start", "1")
+        out = self.run_land("--fix-request", "app#12", "--text", "Add the PR number to the CHANGES line.")
+        self.assertIn("Next:     --fix-group G1", out)
+        out = self.run_land("--fix-group", "G1")
+        with open(self.fpath / "work" / "land" / "fix" / "G1.md") as fh:
+            brief = fh.read()
+        self.assertIn("Add the PR number to the CHANGES line.", brief)
+        self.assertIn("Asked by the user", brief)
+        self.assertIn("--commit-group G1", out)
+        (self.repo / "CHANGES.md").write_text("- A refund keeps its reason (#12).\n")
+        self.run_land("--commit-group", "G1", "--message", "docs: add the PR number to the changelog")
+        sha = git(self.repo, "rev-parse", "--short", "HEAD")
+        self.assertEqual(git(self.root / "app.git", "rev-parse", "--short", "feature/PAY-120-refund-reason"), sha)
+        self.assertEqual(self.land()["groups"][0]["commit"], sha)
+        self.assertEqual(self.posts(), [])                       # nothing to reply to
+        self.run_land("--commit-group", "G1", "--message", "again", code=2)   # done once
+        self.run_land("--fix-request", "app#12", code=2)                       # needs the words
+
     def test_our_own_reply_does_not_reopen_the_comment(self):
         self.start(inline(2001, "asha", "Why keep it?"))
         self.triage({"app#12:r2001": item("answer", ANSWER)})

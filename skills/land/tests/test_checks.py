@@ -68,6 +68,8 @@ class ChecksTest(Base):
             brief = fh.read()
         self.assertIn("The cause first", brief)
         self.assertIn("test_refuses_empty_reason", brief)
+        # trial 1, issue 21: work that needs the PR (a changelog line with its number) gets the number
+        self.assertIn("This PR is #12 (https://github.com/acme/app/pull/12)", brief)
         self.assertIn(["run", "view", "101", "--log-failed", "--job", "1", "--repo", "acme/app"], self.calls())
         self.assertIn("--check-done app#12 build", out)
         # the builder fixed the code and wrote its answer

@@ -277,6 +277,8 @@ waits for feedback (above).
 - Plain, simple English, with no long dashes. See `references/writing.md`. This holds for the
   files, your questions and your replies.
 - Markdown only. Never write HTML, slides or a page.
+- Never invent release or process steps the repo does not have (a PR label, a version bump, a
+  release note tool). Name one only when you found it in the repo, with its file.
 - Never ask what the brief or the grooming answers already say.
 - Never change code, commit, push or open PRs. This skill writes only in `_chopchop/`.
 - Never ask for, store or copy secrets.

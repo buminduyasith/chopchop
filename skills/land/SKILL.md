@@ -41,6 +41,7 @@ and the branch, and says what happened since the last look. Then loop on `Next:`
 | `--fix-group G1` | Run it. Start one `chopchop:builder`: "Fix the review comments in `<brief>`." Then `--commit-group G1 --message "<the builder's commit line>"`. |
 | `--commit-group` exit 2 | Send the output to the same builder, then run it again. |
 | `--post` | Run it. It posts only what `land.replies` allows. `Ask:` lines: show those replies to the user, and only after their yes run the `--post <ids> --yes` it names. |
+| the user asks for a change on a PR | A red check: `--fix-check`. Anything else: `--fix-request <pr> --text "<their words>"`, then `--fix-group G<n>` and `--commit-group`. Never write, commit or push the change yourself, even when the user says "fix it". |
 | `--sync <repo>` | Run it. Someone else pushed: their commits come in first. |
 | `--merge-base <repo>` | Run it. On `Conflict:` start one `chopchop:builder`: "Finish the merge in `<brief>`." Then `--merge-done <repo>`. |
 | `--watch` | Run it in the foreground with a 10 minute timeout. It waits only while checks run (at most 9 minutes) and never for a person. Exit 0: follow its `Next:`. Exit 4: only people can move: say its `Waiting:` line and end the turn. Exit 3: checks still run: say so and end the turn. Exit 2: every PR is merged or closed. Exit 1: say why in one line and stop. |
@@ -79,6 +80,8 @@ question for the user.
 
 - Never merge, close or reopen a PR. Never force-push. Never push to the base branch.
 - Never post a reply without the script. It checks every reply first.
+- Never write, commit or push code yourself. A builder writes it, land commits and pushes it.
+- Say times as the script prints them (your local time). Never quote a time from GitHub: it is UTC.
 - `--yes` only after the user said yes in this chat, for those replies.
 - Never resolve a review thread, react to a comment or dismiss a review.
 - Never ask for, store or print a login or a token.

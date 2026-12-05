@@ -202,6 +202,8 @@ warns, and does not stop, when it cuts tasks from a spec nobody approved.
 
 ## Safety rules
 
+- Never invent release or process steps the repo does not have (a PR label, a version bump, a
+  release note tool). Name one only when you found it in the repo, with its file.
 - Read only in the repos. Never change code, never run their tests, never push.
 - Never ask for, store or put secrets in the spec. Code you copy is masked if it looks like a
   key or a password.

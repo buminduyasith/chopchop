@@ -165,7 +165,7 @@ class Ctx:
     def pr_hint(self):
         a = self.args
         for v in (getattr(a, "ready", None), (getattr(a, "fix_check", None) or [None])[0],
-                  (getattr(a, "check_done", None) or [None])[0]):
+                  (getattr(a, "check_done", None) or [None])[0], getattr(a, "fix_request", None)):
             if v:
                 return str(v)
         return None
@@ -792,6 +792,9 @@ def cmd_fix_check(args, ctx):
              "Work in `%s`, on branch `%s`. It is checked out. Stay on it. Do not commit or push: chopchop does." % (
                  path, p["branch"]), "",
              "Try %d of %d for this check. Link: %s" % (c["tries"], limit, c.get("url") or "none"), "",
+             "This PR is #%s (%s), from `%s` into `%s`. Some checks need what only exists once the PR is open, like "
+             "a changelog line that ends with the PR number: use #%s." % (
+                 p.get("number"), p.get("url"), p.get("branch"), p.get("into"), p.get("number")), "",
              "## 1. The cause first", "",
              "Read the log below. Say the cause in one sentence before you change anything.", "",
              "- A code cause: a test, the build, lint or types fail because of this change. Fix it in the code.",
@@ -1059,9 +1062,36 @@ def group_comments(ctx, gid):
     if g is None:
         raise UsageError("No group %s. Groups: %s." % (gid, ", ".join(x["id"] for x in ctx.land["groups"]) or "none"))
     members = [c for c in ctx.land["comments"] if c.get("group") == gid and c["state"] == "fixing"]
-    if not members:
+    if not members and not g.get("pr"):
         raise UsageError("Group %s has no comment to fix." % gid)
+    if not members and g.get("commit"):
+        raise UsageError("Group %s is fixed already (%s)." % (gid, g["commit"]))
     return g, members
+
+
+def group_prs(ctx, g, members):
+    """{pr id: pr} a group touches: the PRs of its comments, and the PR the user named (--fix-request)."""
+    prs = {c["pr"]: state.pr(ctx.land, c["pr"]) for c in members}
+    if g.get("pr") and g["pr"] not in prs:
+        prs[g["pr"]] = state.pr(ctx.land, g["pr"])
+    return prs
+
+
+def cmd_fix_request(args, ctx):
+    """A fix the user asks for on a PR with no review comment (trial 1, issue 23): it goes through the
+    builder, the local checks and land's commit and push like any other fix. The chat never writes it."""
+    p = need_pr(ctx, args.fix_request)
+    if not (args.text or "").strip():
+        raise UsageError("Say what to fix, in the user's words: --fix-request %s --text \"...\"" % p["id"])
+    gid = next_group_id(ctx.land)
+    ctx.land["groups"].append({"id": gid, "title": "Asked by the user on %s" % p["id"], "fix": args.text.strip(),
+                               "files": [], "tries": 0, "commit": None, "pr": p["id"], "by_user": True})
+    ctx.log("fix", "%s: the user asked for a fix on %s: %s" % (gid, p["id"], args.text.strip()[:120]), pr=p["id"])
+    ctx.save()
+    emit(args, {"group": gid, "pr": p["id"]}, ["Group:    %s on %s: %s" % (gid, p["id"], args.text.strip()),
+                                              "Next:     --fix-group %s   (the builder fixes it, then --commit-group)"
+                                              % gid])
+    return 0
 
 
 def check_cmds(ctx, repo):
@@ -1073,7 +1103,7 @@ def check_cmds(ctx, repo):
 
 def cmd_fix_group(args, ctx):
     g, members = group_comments(ctx, args.fix_group)
-    prs = {c["pr"]: state.pr(ctx.land, c["pr"]) for c in members}
+    prs = group_prs(ctx, g, members)
     folder = ctx.dir / "fix"
     folder.mkdir(parents=True, exist_ok=True)
     brief = folder / ("%s.md" % g["id"])
@@ -1087,7 +1117,7 @@ def cmd_fix_group(args, ctx):
         out += ["", "## The fix", "", g["fix"]]
     if g.get("files"):
         out += ["", "Files: %s" % ", ".join("`%s`" % f for f in g["files"])]
-    out += ["", "## The comments", ""]
+    out += ["", "## The comments", ""] if members else ["", "Asked by the user. No review comment goes with it.", ""]
     for c in members:
         out += ["### %s (%s)" % (c["id"], c["verdict"]), "",
                 "%s on %s:%s said:" % (c["author"], c.get("file") or "the PR", c.get("line") or ""), "",
@@ -1119,10 +1149,7 @@ def cmd_commit_group(args, ctx):
     g, members = group_comments(ctx, args.commit_group)
     if not args.message:
         raise UsageError("Give the commit subject: --message \"...\" (the builder's commit line).")
-    prs = {}
-    for c in members:
-        p = state.pr(ctx.land, c["pr"])
-        prs[p["id"]] = p
+    prs = group_prs(ctx, g, members)
     work = {pid: workpath(ctx, p) for pid, p in prs.items()}
     changed = {pid: dirty(path, ctx.ws) for pid, path in work.items()}
     if not any(changed.values()):
@@ -1435,7 +1462,9 @@ def build_parser():
     p.add_argument("--post", nargs="?", const="", metavar="IDS", help="post the replies land.replies allows")
     p.add_argument("--yes", action="store_true", help="with --post: the user said yes to these replies")
     p.add_argument("--decide", nargs=2, metavar=("ID", "CALL"), help="the user's call on a comment: post, reply, fix, skip")
-    p.add_argument("--text", help="with --decide reply: the user's own words. With --decide fix: what to fix")
+    p.add_argument("--fix-request", metavar="PR", help="a fix the user asks for on a PR, with --text: what to fix")
+    p.add_argument("--text", help="with --decide reply: the user's own words. With --decide fix or --fix-request: "
+                                  "what to fix")
     p.add_argument("--sync", metavar="REPO", help="pull in commits someone else pushed to the PR branch")
     p.add_argument("--merge-base", metavar="REPO", help="merge the PR's base into its branch (no rebase, no force)")
     p.add_argument("--merge-done", metavar="REPO", help="after the builder fixed the merge: checks, commit, push")
@@ -1488,7 +1517,8 @@ def main(argv=None):
 
 EXTRA = {"ready": cmd_ready, "fix-check": cmd_fix_check, "check-done": cmd_check_done, "pack": cmd_pack,
          "triage": cmd_triage, "fix-group": cmd_fix_group, "commit-group": cmd_commit_group, "post": cmd_post,
-         "decide": cmd_decide, "sync": cmd_sync, "merge-base": cmd_merge_base, "merge-done": cmd_merge_done}
+         "decide": cmd_decide, "sync": cmd_sync, "merge-base": cmd_merge_base, "merge-done": cmd_merge_done,
+         "fix-request": cmd_fix_request}
 
 
 

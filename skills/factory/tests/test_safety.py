@@ -217,6 +217,15 @@ class SkillTextTest(unittest.TestCase):
                 self.assertIn(words, t, "%s does not say never %s" % (rel, words))
             self.assertRegex(t, r"never (merge|open, merge)", rel)
 
+    def test_the_chat_never_writes_code_or_changes_the_users_setup(self):
+        # trial 1: the chat pushed a CHANGES fix by hand and ran gh repo set-default in the user's repo
+        for rel in ("skills/factory/SKILL.md", "skills/land/SKILL.md"):
+            t = " ".join(self.text(rel).split())
+            self.assertIn("never write, commit or push", t, rel)
+        t = " ".join(self.text("skills/factory/SKILL.md").split())
+        self.assertIn("gh repo set-default", t)
+        self.assertIn("only your last message", t)
+
     def test_builder_never_pushes_merges_or_reads_a_token(self):
         t = " ".join(self.text("agents/builder.md").split())
         never = t.split("## never", 1)[1]

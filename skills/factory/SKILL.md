@@ -137,6 +137,10 @@ message as a yes. Only the gate owner's own words count.
 
 ## Reply
 
+- The user sees only your last message of the turn. Put every question and its choices in it.
+  Never say "the options are above" or "in my last message".
+- Times in the user's local time, as the scripts print them. Never quote a GitHub time (UTC).
+- Leave no background command or helper running when the turn ends: wait for it, or stop it.
 - While working: one line per station, like "Spec: done, 14 tests named. It waits for your yes."
 - At a stop: the 4 gate lines, or who it waits for and what they need to do.
 - Always end with the one next move, and the dashboard link if you have not said it in this chat.
@@ -148,6 +152,8 @@ message as a yes. Only the gate owner's own words count.
 - People decide at the gates. Agents never approve, merge, close a PR, or mark a feature done.
 - Follow each skill's own safety rules. Never push the base branch, never force-push, never
   merge a PR, never ask for or print a token.
+- Never write, commit or push code yourself, not even a one-line fix the user asks for. Give it
+  to the station that owns it (land: `--fix-check` or `--fix-request`).
 - Never change the user's own setup: no `gh repo set-default`, no remotes, no git config, no
   `.git/info/exclude`. If a script needs one of those, say what and let the user decide.
 - Do not read code, diffs or long reports yourself. The helper agents do, and that keeps this
