@@ -429,7 +429,9 @@ def finish(ws, cfg, feature, st, args, matched):
         not_proved.append("The test suites were not run for this proof.")
     reports = proof.review_reports(feature)
     rules = proof.rules_numbers(reports)
-    if rules["broken"]:
+    for line in rules.get("broken_lines") or []:
+        not_proved.append("Still broken after review: %s." % line.rstrip("."))
+    if rules["broken"] and not rules.get("broken_lines"):
         not_proved.append("%s still broken after review." % proof._plural(rules["broken"], "rule check"))
     match_part = None
     if matched is not None:
@@ -447,6 +449,7 @@ def finish(ws, cfg, feature, st, args, matched):
                 rules={k: rules[k] for k in ("checked", "broken", "fixed", "notes")},
                 spec_match=match_part, not_proved=not_proved, fixes=st.get("fixes") or [])
     data["rules"]["note_lines"] = rules["note_lines"]
+    data["rules"]["broken_lines"] = rules["broken_lines"]
     data = proof.save(feature, data)
     data["pr_section"] = proof.section(data)
     proof.save(feature, data)

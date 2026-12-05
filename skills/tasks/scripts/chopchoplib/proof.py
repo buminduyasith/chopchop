@@ -241,19 +241,27 @@ def rules_numbers(reports):
     broken: a broken check with a finding still not fixed. fixed: broken, then fixed.
     notes: broken `should` rules (result note). note_lines: their words, for people."""
     checked = broken = fixed = notes = 0
-    note_lines = []
+    note_lines, broken_lines = [], []
     for rep in reports:
-        state = {f.get("id"): f.get("state") for f in rep.get("findings") or [] if isinstance(f, dict)}
+        found_by_id = {f.get("id"): f for f in rep.get("findings") or [] if isinstance(f, dict)}
+        state = {k: f.get("state") for k, f in found_by_id.items()}
         for entry in list(rep.get("rules") or []) + list(rep.get("base") or []):
             if not isinstance(entry, dict) or entry.get("result") == "off":
                 continue
             checked += 1
             if entry.get("result") == "broken":
                 found = entry.get("findings") or []
-                if found and all(state.get(f) == "fixed" for f in found):
-                    fixed += 1
+                left = [f for f in found if state.get(f) not in ("fixed", "parked")]
+                if found and not left:
+                    if any(state.get(f) == "fixed" for f in found):
+                        fixed += 1  # only parked ideas left: an idea for later is not a broken rule
                 else:
                     broken += 1
+                    words = "; ".join(str(found_by_id[f].get("text") or found_by_id[f].get("what") or "")
+                                      for f in left if f in found_by_id and (found_by_id[f].get("text") or
+                                                                              found_by_id[f].get("what")))
+                    broken_lines.append("%s%s%s" % ("%s " % rep.get("task") if rep.get("task") else "", entry.get("id"),
+                                                    ": %s" % words if words else ""))
             elif entry.get("result") == "note":
                 notes += 1
         for line in rep.get("notes") or []:
@@ -261,7 +269,7 @@ def rules_numbers(reports):
             if line not in note_lines:
                 note_lines.append(line)
     return {"checked": checked, "broken": broken, "fixed": fixed, "notes": max(notes, len(note_lines)),
-            "note_lines": note_lines}
+            "note_lines": note_lines, "broken_lines": broken_lines}
 
 
 # --------------------------------------------------------------------------- tests
@@ -430,7 +438,8 @@ def _tests_line(t, ran=True):
 def _rules_line(r):
     if not r.get("checked"):
         return "no review report yet, so no rule was checked."
-    text = "%d checked, %s" % (r["checked"], "none broken" if not r.get("broken") else "%d broken" % r["broken"])
+    text = "%d checked, %s" % (r["checked"], "none broken" if not r.get("broken") else "%d broken (%s)" % (
+        r["broken"], "; ".join(r.get("broken_lines") or []) or "see the review reports"))
     if r.get("fixed"):
         text += ", %d fixed in review" % r["fixed"]
     if r.get("notes"):

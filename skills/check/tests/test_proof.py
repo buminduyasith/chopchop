@@ -269,13 +269,21 @@ class Rules(Base):
             "version": 1, "task": "T02", "repo": "api", "verdict": "stopped",
             "rules": [{"id": "api:R1", "level": "must", "files": ["src/reason.py"], "result": "broken", "findings": ["F1"]}],
             "base": [{"id": "B1", "result": "pass", "findings": []}],
-            "findings": [{"id": "F1", "rule": "api:R1", "group": "fix", "state": "open"}], "notes": []}))
+            "findings": [{"id": "F1", "rule": "api:R1", "group": "fix", "state": "open",
+                          "text": "reason is not checked for null."}], "notes": []}))
+        # trial 1, issue 11: a base check whose only finding was parked as an idea is not broken
+        (self.fl.review_report("T03")).write_text(json.dumps({
+            "version": 1, "task": "T03", "repo": "api", "verdict": "clean", "rules": [],
+            "base": [{"id": "B2", "result": "broken", "findings": ["F9"]}],
+            "findings": [{"id": "F9", "rule": "B2", "group": "park", "state": "parked", "text": "an upper limit"}],
+            "notes": []}))
 
     def test_numbers_from_review_reports(self):
         self.reports()
         n = proof.rules_numbers(proof.review_reports(self.feature))
-        self.assertEqual(n["checked"], 6)
+        self.assertEqual(n["checked"], 7)
         self.assertEqual(n["broken"], 1)
+        self.assertEqual(n["broken_lines"], ["T02 api:R1: reason is not checked for null."])
         self.assertEqual(n["fixed"], 1)
         self.assertEqual(n["notes"], 1)
         self.assertEqual(n["note_lines"], ["T01: all:R2 (should): the migration cannot run twice."])
@@ -285,11 +293,12 @@ class Rules(Base):
         self.cli("1", "--proof")
         self.cli("1", "--proof", "--match", self.results())
         d = self.data()
-        self.assertEqual(d["rules"]["checked"], 6)
+        self.assertEqual(d["rules"]["checked"], 7)
         self.assertEqual(d["rules"]["broken"], 1)
         self.assertEqual(d["rules"]["notes"], 1)
-        self.assertIn("1 rule check still broken after review.", d["not_proved"])
-        self.assertIn("Rules: 6 checked, 1 broken, 1 fixed in review, 1 note.", d["pr_section"])
+        self.assertIn("Still broken after review: T02 api:R1: reason is not checked for null.", d["not_proved"])
+        self.assertIn("Rules: 7 checked, 1 broken (T02 api:R1: reason is not checked for null.), 1 fixed in review, "
+                      "1 note.", d["pr_section"])
         self.assertIn("the migration cannot run twice", (self.feature / "proof.md").read_text())
 
 
