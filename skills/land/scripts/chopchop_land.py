@@ -368,9 +368,13 @@ def read_threads(ctx, p):
     entry = {"id": p["id"], "repo": p["repo"], "url": p["url"], "slug": slug_of(p["url"]), "number": p["number"]}
     raw = threadhosts.fetch(entry)
     o = ctx.cfg.land()
-    _, threads, _ = threadhosts.normalise(entry, raw, o.get("ignore") or (), o.get("keep") or ())
+    # chopchop knows its own comments by the ids it posted, not by login: a developer who reviews
+    # their own PR (same login as chopchop) is a reviewer like any other. land.ignore still drops a login.
+    _, threads, left = threadhosts.normalise(entry, raw, o.get("ignore") or (), o.get("keep") or (),
+                                             posted=state.posted_ids(ctx.land))
     if raw.get("me") and not ctx.land.get("me"):
         ctx.land["me"] = raw["me"]
+    p["left_out"] = left
     return threads
 
 
@@ -1142,6 +1146,11 @@ def post_one(ctx, c, body):
     except threadhosts.GhError as e:
         raise gh.GhError(str(e))
     c.update(state="replied", posted=link, reply=body, seen_replies=len(c.get("thread") or []) + 1)
+    pid = state.posted_id(link)
+    if pid:
+        ctx.land.setdefault("posted_ids", [])
+        if pid not in ctx.land["posted_ids"]:
+            ctx.land["posted_ids"].append(pid)
     if c.get("verdict") == "decline":
         c["pushed_back"] = int(c.get("pushed_back") or 0) + 1
     if c.get("verdict") == "part" and c.get("follow_up"):

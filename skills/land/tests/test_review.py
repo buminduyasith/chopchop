@@ -188,6 +188,52 @@ class ReviewTest(Base):
         self.assertEqual(c["state"], "to_you")
         self.assertIn("pushed back 1 time", c["why"])
 
+    def test_a_solo_developer_reviews_their_own_pr(self):
+        # trial 1, issue 13: the PR author, chopchop and the reviewer are one login (bumindu)
+        self.start(inline(2001, "bumindu", "Why keep it?"), inline(2002, "bumindu", "Say 1 KiB here.", line=1))
+        self.assertEqual({c["id"] for c in self.land()["comments"]}, {"app#12:r2001", "app#12:r2002"})
+        self.triage({"app#12:r2001": item("answer", ANSWER), "app#12:r2002": item("none", "")})
+        self.run_land("--post")
+        self.assertEqual(len(self.posts()), 1)
+        self.assertIn("20010", self.land()["posted_ids"])
+        # our reply shows up in the thread: it is ours by id, so nothing opens again
+        self.set_pr(draft=False, checks=[check("build")],
+                    threads=[inline(2001, "bumindu", "Why keep it?", replies=[("bumindu", ANSWER)]),
+                             inline(2002, "bumindu", "Say 1 KiB here.", line=1)])
+        self.run_land("--refresh")
+        self.assertEqual(self.comment()["state"], "replied")
+        # the same login answers after our reply: that is the reviewer speaking, so it opens again
+        self.set_pr(draft=False, checks=[check("build")],
+                    threads=[inline(2001, "bumindu", "Why keep it?", replies=[("bumindu", ANSWER),
+                                                                               ("bumindu", "Still not sure.")])])
+        self.run_land("--refresh")
+        self.assertEqual(self.comment()["state"], "new")
+
+    def test_our_own_general_reply_is_never_a_comment(self):
+        self.start(inline(2001, "asha", "Why keep it?"))
+        land_json = self.fpath / "work" / "land.json"
+        land = json.loads(land_json.read_text())
+        land["posted_ids"] = ["555"]
+        land_json.write_text(json.dumps(land))
+        at = "2026-12-03T09:00:00Z"
+        self.set_pr(draft=False, checks=[check("build")], threads=[inline(2001, "asha", "Why keep it?")],
+                    comments=[{"databaseId": 555, "author": {"login": "bumindu", "__typename": "User"},
+                               "body": "Fixed in abc1234. See src/refund.py:2.", "createdAt": at, "updatedAt": at,
+                               "url": "https://github.com/acme/app/pull/12#issuecomment-555"},
+                              {"databaseId": 556, "author": {"login": "bumindu", "__typename": "User"},
+                               "body": "Please also log the reason.", "createdAt": at, "updatedAt": at,
+                               "url": "https://github.com/acme/app/pull/12#issuecomment-556"}])
+        self.run_land("--refresh")
+        ids = {c["id"] for c in self.land()["comments"]}
+        self.assertNotIn("app#12:c555", ids)
+        self.assertIn("app#12:c556", ids)
+
+    def test_land_ignore_still_drops_a_login(self):
+        cfg = self.ws / "chopchop.yaml"
+        cfg.write_text(cfg.read_text() + "land:\n  ignore: [bumindu]\n")
+        self.start(inline(2001, "bumindu", "Why keep it?"), inline(2002, "asha", "Why?", line=1))
+        self.assertEqual([c["id"] for c in self.land()["comments"]], ["app#12:r2002"])
+
     def test_our_own_reply_does_not_reopen_the_comment(self):
         self.start(inline(2001, "asha", "Why keep it?"))
         self.triage({"app#12:r2001": item("answer", ANSWER)})

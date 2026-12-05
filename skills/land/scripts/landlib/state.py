@@ -4,6 +4,7 @@ The script keeps all of the state here. The skill only runs the move this file s
 """
 
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -114,6 +115,22 @@ def merge_checks(p, fresh):
 # --------------------------------------------------------------------------- comments
 
 
+POSTED_ID = re.compile(r"(?:discussion_r|issuecomment-|/comments/)(\d+)")
+
+
+def posted_id(link):
+    """The GitHub id of a comment from its link, or None."""
+    m = POSTED_ID.search(str(link or ""))
+    return m.group(1) if m else None
+
+
+def posted_ids(land):
+    """Every comment id chopchop posted on the feature's PRs: the ones it kept, and the ones in old links."""
+    ids = {str(x) for x in land.get("posted_ids") or []}
+    ids |= {i for i in (posted_id(c.get("posted")) for c in land.get("comments") or []) if i}
+    return ids
+
+
 def last_voice(thread):
     return str((thread.get("replies") or [{}])[-1].get("author") if thread.get("replies") else thread.get("author"))
 
@@ -131,6 +148,9 @@ def merge_threads(land, pr_id, threads, me, settle=SETTLE):
         c = have.get(t["id"])
         voice = last_voice(t).lower()
         replies = len(t.get("replies") or [])
+        last = (t.get("replies") or [None])[-1]
+        # ours: known by the ids chopchop posted when the thread says so, else by login (older data)
+        ours_last = bool(last.get("ours")) if isinstance(last, dict) and "ours" in last else bool(me and voice == me)
         if c is None:
             if t.get("resolved"):
                 continue
@@ -155,7 +175,7 @@ def merge_threads(land, pr_id, threads, me, settle=SETTLE):
                 c["state"] = "done"
                 events.append("%s: resolved by a person." % c["id"])
             continue
-        if not changed or (me and voice == me):
+        if not changed or ours_last:
             continue
         if c["state"] in ("replied", "done") and replies > int(c.get("seen_replies") or 0):
             c["was"] = c.get("verdict")

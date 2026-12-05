@@ -88,7 +88,11 @@ if argv[:2] == ["api", "graphql"]:
     print(json.dumps({"data": out}))
     sys.exit(0)
 if argv[:1] == ["api"] and "POST" in argv:
-    print("https://github.com/posted/%%d" %% len(open(os.path.join(home, "calls.jsonl")).readlines()))
+    # a reply in a thread gets the id the test helper inline() gives the first reply (n * 10)
+    m = re.search(r"/comments/(\d+)/replies", " ".join(argv))
+    n = len(open(os.path.join(home, "calls.jsonl")).readlines())
+    print("https://github.com/acme/app/pull/12#discussion_r%%d" %% (int(m.group(1)) * 10) if m else
+          "https://github.com/acme/app/pull/12#issuecomment-%%d" %% (900000 + n))
     sys.exit(0)
 sys.stderr.write("fake gh does not know %%s\n" %% argv)
 sys.exit(1)
