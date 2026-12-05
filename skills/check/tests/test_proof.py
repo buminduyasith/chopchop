@@ -300,6 +300,10 @@ class Rules(Base):
         self.assertIn("Rules: 7 checked, 1 broken (T02 api:R1: reason is not checked for null.), 1 fixed in review, "
                       "1 note.", d["pr_section"])
         self.assertIn("the migration cannot run twice", (self.feature / "proof.md").read_text())
+        # item (g): the broken rule is named in proof.md and the PR text, never a bare "1 broken"
+        md = (self.feature / "proof.md").read_text()
+        self.assertIn("T02 api:R1: reason is not checked for null.", md)
+        self.assertNotRegex(md + d["pr_section"], r"1 broken(?! \()")
 
 
 class Skip(Base):
