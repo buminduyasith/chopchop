@@ -1149,7 +1149,7 @@ def feature_title(feature):
 def earlier_pr(ws, name, branch):
     """The PR of the earlier feature whose build branch in repo `name` is `branch`, or None."""
     for f in features.all_features(ws):
-        file = f.path / "work" / STATE_FILE
+        file = layout.feature(f).auto
         if not file.is_file():
             continue
         try:

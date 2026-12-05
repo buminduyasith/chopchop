@@ -512,7 +512,7 @@ def cmd_check(args, ws):
 
 def branch_config(ws):
     """(Config or None, {repo: Path}, repos listed). None when there is no chopchop.yaml yet."""
-    if not (Path(ws) / "chopchop.yaml").is_file():
+    if not layout.workspace(ws).config.is_file():
         repos, configured = repos_of({}, ws)
         return None, {n: repo_dir(ws, p) for n, p in repos.items()}, configured
     conf = configlib.load(ws)

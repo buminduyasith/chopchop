@@ -308,7 +308,7 @@ def cleanup(ws, feature, repo_paths=None):
 
 def _plan_meta(feature_dir):
     from . import features
-    return features.read_front_matter(Path(feature_dir) / "tasks" / "plan.md")
+    return features.read_front_matter(layout.feature(feature_dir).tasks_dir / "plan.md")
 
 
 def model(feature, auto_state=None, repo_paths=None, build_branch=None):
@@ -319,7 +319,7 @@ def model(feature, auto_state=None, repo_paths=None, build_branch=None):
     fdir = Path(getattr(feature, "path", feature))
     st = auto_state
     if st is None:
-        f = fdir / "work" / "auto.json"
+        f = layout.feature(fdir).auto
         try:
             st = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
         except ValueError:

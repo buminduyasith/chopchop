@@ -101,7 +101,7 @@ def load_cfg(ws):
     try:
         return load_config(ws)
     except ConfigError:
-        if (Path(ws) / "chopchop.yaml").exists():
+        if layout.workspace(ws).config.exists():
             raise
         return {}
 
