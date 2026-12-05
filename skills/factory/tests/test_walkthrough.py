@@ -982,6 +982,10 @@ class WalkthroughTest(Walk):
         learned = layout.workspace(self.ws).rules_learned.read_text()
         self.assertIn("A refund reason is stripped", learned)
         self.assertIn("Asha", layout.workspace(self.ws).lessons_log.read_text())
+        # the PRs merged after the system map was made: the learn skill refreshes it (trial 1, issue 16)
+        self.at("done", "chopchop", "learn")
+        smap = layout.workspace(self.ws).system_map_md
+        smap.write_text(smap.read_text() + "- api: a refund keeps its reason.\n")   # what learn writes
         st = self.where()
         self.assertEqual((st["stage"], st["waiting_on"], st["next"]), ("done", None, None))
         self.assertEqual(self.checkouts(), self.before)

@@ -490,6 +490,7 @@ def on_merged(ctx):
     except Exception:  # noqa: BLE001  cleanup is a nicety: land is done either way
         pass
     land["lessons_written"] = True
+    land["merged_at"] = now()  # the system map is refreshed after this (stage.read names the learn skill)
     land["number"] = ctx.feature.number
     n = write_lessons(ctx)
     ctx.log("done", "Every PR of %s is merged.%s" % (ctx.feature.name, " %d lesson candidate(s)." % n if n else ""))

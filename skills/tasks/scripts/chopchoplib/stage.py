@@ -207,6 +207,25 @@ def proof_view(fl, cfg=None):
             "updated": data.get("updated")}
 
 
+def map_is_older_than_merge(fl):
+    """True when the feature's PRs merged (land.json merged_at) after the system map was last written.
+    No system map yet: False (learn has never run, so there is nothing to refresh)."""
+    data = _json(layout.feature(fl).land_json)
+    merged = data.get("merged_at") if isinstance(data, dict) else None
+    if not merged:
+        return False
+    ws = layout.workspace(layout.feature(fl).workspace)
+    maps = [p for p in (ws.system_map_json, ws.system_map_md) if p.is_file()]
+    if not maps:
+        return False
+    from datetime import datetime
+    try:
+        at = datetime.strptime(str(merged)[:19], "%Y-%m-%dT%H:%M:%S").timestamp()
+    except ValueError:
+        return False
+    return max(p.stat().st_mtime for p in maps) < at
+
+
 def land_view(fl):
     """work/land.json in short, or None when there is none (CONTRACTS.md 5.4)."""
     data = _json(layout.feature(fl).land_json)
@@ -465,6 +484,9 @@ def read(feature, cfg=None, _ignore_drop=False):
         elif lessons["proposed"] and mode == "ask":
             who, text = "you", "%d lesson(s) wait for your yes or no." % lessons["proposed"]
             nxt = {"skill": "lessons", "args": num, "say": None}
+    if v2 and stage == "done" and not nxt and map_is_older_than_merge(fl):
+        who, text = "chopchop", "The PRs are merged. Next: refresh the system map with what changed."
+        nxt = {"skill": "learn", "args": "", "say": None}
 
     order = STAGES_V2 if v2 else STAGES
     steps = []

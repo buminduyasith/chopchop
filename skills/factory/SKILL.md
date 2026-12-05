@@ -99,6 +99,7 @@ What each station's skill is given:
 | proof | `check` | the words on the `Next:` line (like `1 --proof`) |
 | land | `land` | the feature number. When it says no PR is open yet, run the build loop's `--finish --feature <number>` (the auto skill, step 4) and start land again. |
 | done | `lessons` when the line names it | the feature number. It sorts the lesson candidates (the retro), then asks the user yes or no. |
+| done | `learn` when the line names it | nothing. The PRs are merged: it refreshes the system map from what changed. |
 
 Never do a station's work yourself, and never skip one. If a skill stops with an error or a
 question for the user, stop too and pass it on in plain words.
