@@ -129,6 +129,18 @@ class SortRulesTest(unittest.TestCase):
             ("e", "a different direction from the spec")])
         self.assertEqual([i["what"] for i in out["stop"]], ["f", "g"])
 
+    def test_tool_leftovers_are_never_pending_work(self):
+        # trial 1, issue 12: tox-uv leaves a .venv file in the worktree
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            for rel in (".venv", "src/__pycache__/a.cpython-312.pyc", ".pytest_cache/v/x", "src/a.py",
+                        "pkg.egg-info/PKG-INFO", "node_modules/x/index.js"):
+                (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / rel).write_text("x\n")
+            self.assertEqual([x["path"] for x in review.pending(tmp)], ["src/a.py"])
+            git(tmp, "add", "-f", ".venv")  # once git tracks it, a change to it is real work
+            self.assertIn(".venv", [x["path"] for x in review.pending(tmp)])
+
     def test_banned_names_and_outside_files(self):
         diff = "+++ b/x\n+return ProblemDetail.of(422);\n-ProblemDetailOld\n+ProblemDetails x;\n"
         self.assertEqual(review.banned_uses(diff, self.RULES), ["ProblemDetail"])

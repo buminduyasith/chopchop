@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(COMMENTS_SCRIPTS))
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import events, features, gitops, layout  # noqa: E402
+from chopchoplib import events, features, gitops, layout, review  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -116,7 +116,8 @@ def dirty(path, ws=None):
     code, out, _ = git(path, "diff", "--name-only", "--no-renames", "HEAD")
     files = out.splitlines() if code == 0 else []
     code, out, _ = git(path, "ls-files", "--others", "--exclude-standard")
-    files = [f for f in dict.fromkeys(files + (out.splitlines() if code == 0 else [])) if f.strip()]
+    new = [f for f in (out.splitlines() if code == 0 else []) if not review.tool_leftover(f)]
+    files = [f for f in dict.fromkeys(files + new) if f.strip()]
     if ws is not None:
         try:
             inside = Path(ws).resolve().relative_to(Path(path).resolve()).as_posix().rstrip("/") + "/"

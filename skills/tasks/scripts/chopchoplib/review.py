@@ -61,8 +61,22 @@ def git_dir(repo):
 # --------------------------------------------------------------------------- what changed
 
 
+# Folders and files that test and build tools leave behind (tox-uv leaves a .venv file, for one). When git
+# does not track them and the repo does not ignore them, they are still never a task's work.
+TOOL_LEFTOVERS = {".venv", "venv", ".tox", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+                  "node_modules", ".coverage", ".DS_Store", ".nox", ".eggs", ".hypothesis", ".gradle", ".idea"}
+
+
+def tool_leftover(path):
+    """True when an untracked path is a tool's leftover (a part of it is in TOOL_LEFTOVERS, or a .pyc)."""
+    parts = str(path).replace("\\", "/").strip("/").split("/")
+    return any(x in TOOL_LEFTOVERS for x in parts) or parts[-1].endswith((".pyc", ".egg-info")) or \
+        any(x.endswith(".egg-info") for x in parts)
+
+
 def pending(repo):
-    """Uncommitted changes, new files included: [{"path", "change", "untracked"}]. Ignored files are left out."""
+    """Uncommitted changes, new files included: [{"path", "change", "untracked"}]. Ignored files are left out,
+    and so are untracked tool leftovers (TOOL_LEFTOVERS)."""
     code, out, err = _git(repo, "status", "--porcelain", "--untracked-files=all", "-z")
     if code:
         raise ReviewError("git status failed in %s: %s" % (repo, err))
@@ -76,6 +90,8 @@ def pending(repo):
         if "R" in xy or "C" in xy:
             i += 1  # the old name follows a rename
         change = "new" if xy == "??" or "A" in xy else "delete" if "D" in xy else "change"
+        if xy == "??" and tool_leftover(path):
+            continue
         items.append({"path": path, "change": change, "untracked": xy == "??"})
     return items
 
