@@ -190,6 +190,24 @@ class DropTest(Base):
         self.assertEqual(d["dropped"]["by"], "Asha")
         self.assertIn("Next:     nothing. This feature was dropped.", run("--where", "", "--no-dashboard", ws=self.ws))
 
+    def test_a_dropped_feature_shows_only_the_stations_it_reached(self):
+        self.triage()
+        self.scope()
+        self.design(status="approved", approved_by="Lee")
+        run("--drop", "1", "--why", "Not now.", ws=self.ws)
+        d = self.where()
+        self.assertEqual((d["stage"], d["reached"], d["waiting_on"]), ("dropped", "spec", None))
+        states = {x["id"]: x["state"] for x in d["steps"]}
+        self.assertEqual([states[k] for k in ("intake", "triage", "design")], ["done"] * 3)
+        self.assertEqual({states[k] for k in ("spec", "build", "land", "done")}, {"skipped"})
+
+    def test_built_tasks_are_counted_once(self):
+        self.built(status="in-review")
+        self.fl.auto.write_text(json.dumps({"tasks": {"T01": {"state": "committed", "repo": "payments-api"}},
+                                            "repos": {}, "queue": ["T01"]}))
+        t = self.where()["tasks"]
+        self.assertEqual((t["total"], t["built"], t["committed"], t["in-review"]), (1, 1, 1, 1))
+
 
 class StationHookTest(Base):
     def test_proof_station(self):
@@ -276,6 +294,36 @@ class GateLessonTest(Base):
 
     def test_feedback_needs_notes(self):
         self.assertIn("Give the notes", run("--feedback", "1", "spec", ws=self.ws, code=2))
+
+
+class IntentTest(Base):
+    """What a person types that is not a feature, a key or an idea never starts a new idea."""
+
+    def test_words_people_say(self):
+        self.scope(approved=False)
+        self.triage()
+        cases = {"approve": ("approve", None), "approve Asha": ("approve", "Asha"),
+                 "Approved by Lee Chan": ("approve", "Lee Chan"), "looks good": ("approve", None),
+                 "the story changed": ("changed", None), "the stories were updated": ("changed", None),
+                 "where are we": ("status", None), "what is next?": ("status", None),
+                 "drop it": ("drop", None), "stop": ("stop", None)}
+        for text, (intent, by) in cases.items():
+            d = self.where(text)
+            self.assertEqual((d["kind"], d["intent"], d["by"]), (intent, intent, by), text)
+            self.assertEqual(d["number"], 1, text)  # the only feature
+        out = run("--where", "approve Asha", "--no-dashboard", ws=self.ws)
+        self.assertIn("Kind:     approve", out)
+        self.assertIn("By:       Asha", out)
+        self.assertIn("Gate:     you must approve the scope", out)
+
+    def test_ideas_that_start_like_an_intent_are_ideas(self):
+        for text in ("Approve refunds automatically under 10 dollars", "Status page for orders",
+                     "Drop support for old browsers", "Notify the customer when the ticket was updated by support"):
+            self.assertEqual(self.where(text)["kind"], "idea", text)
+
+    def test_a_number_picks_the_feature(self):
+        d = self.where("drop 1")
+        self.assertEqual((d["kind"], d["number"]), ("drop", 1))
 
 
 if __name__ == "__main__":

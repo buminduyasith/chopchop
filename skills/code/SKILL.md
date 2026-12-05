@@ -1,6 +1,6 @@
 ---
 name: code
-description: Build one chopchop task end to end in one go. Claim it, cut its branch from the feature branch, learn how the repo codes and tests, write the unit tests and code, run all the checks, push, and open a PR into the feature branch with the tools the team already uses. Use when the user gives a task id (T02) or asks to build, code or implement a task; --done marks a task done. Also use to fix review comments on a task's PR, or when the user asks what to work on next.
+description: Build one chopchop task end to end in one go. Claim it, work where the feature says (new features: the feature branch in its git worktree, no task branch; older ones: a task branch cut from the feature branch), learn how the repo codes and tests, write the unit tests and code, run all the checks, and for older features push and open a PR into the feature branch with the tools the team already uses. Use when the user gives a task id (T02) or asks to build, code or implement a task; --done marks a task done. Also use to fix review comments on a task's PR, or when the user asks what to work on next.
 argument-hint: "<task-id> | --done <task-id>"
 user-invocable: false
 ---

@@ -537,7 +537,8 @@ class Config:
     """The normalized chopchop.yaml. Build it with load(ws)."""
 
     def __init__(self, workspace, raw, text=""):
-        self.workspace = Path(workspace)
+        # every path it gives is absolute, whatever path it was given (symlinks are kept as given)
+        self.workspace = Path(os.path.abspath(os.path.expanduser(str(workspace))))
         self.path = self.workspace / CONFIG_FILE
         self.raw = raw
         self.missing_env = list(raw.get("_missing_env") or [])

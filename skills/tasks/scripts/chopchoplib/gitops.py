@@ -96,10 +96,12 @@ def create_branch(path, name, base, push=True, remote="origin", start=None):
     return {"status": "created", "message": "created from %s and pushed to %s" % (begin, remote)}
 
 
-def push(path, branch, remote="origin"):
-    """Push one branch, never with force. Returns (ok, message)."""
+def push(path, branch, remote="origin", base=None):
+    """Push one branch, never with force, never the base branch. Returns (ok, message)."""
     if "/" not in (branch or "") or branch.lower() in PROTECTED:
         return False, "chopchop pushes only a branch with a prefix like feature/, never %s" % branch
+    if base and branch.strip().lower() == str(base).strip().lower():
+        return False, "%s is the base branch. chopchop never pushes the base branch" % branch
     if not has_remote(path, remote):
         return False, "no %s remote" % remote
     code, out, err = git(path, "push", "-u", remote, "refs/heads/%s:refs/heads/%s" % (branch, branch))

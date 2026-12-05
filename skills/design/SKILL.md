@@ -49,7 +49,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
 - **More than one feature**: the script asks which one. Pick the one that matches the idea,
   or ask.
 - **A brief or grooming notes** (`brief.exists`, `grooming.exists`, the `Brief:` and
-  `Grooming:` lines): read `requirements/brief.md` and `requirements/grooming.md` first, before
+  `Grooming:` lines): read the brief (the scope) and the grooming notes those lines name first, before
   anything else. Three rules:
   - The brief wins on **what to build**. Something the brief puts out of scope stays out, even
     when a story mentions it.
@@ -165,9 +165,10 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --scaffold --size <size>
 ```
 
 Then follow the diagram skill (`${CLAUDE_SKILL_DIR}/../diagram/SKILL.md`) to write
-`design/architecture.json` (the high-level design: parts and repos, no steps) and
-`design/flow.json` (the main flow: numbered messages and failure answers), and run its
-`--draw` until it is clean. Then write the prose of `design/design.md`, following
+`architecture.json` (the high-level design: parts and repos, no steps) and
+`flow.json` (the main flow: numbered messages and failure answers) at the paths `--prepare`
+prints (`design/` in older features, `work/design/` in new ones), and run its
+`--draw` until it is clean. Then write the prose of `design.md` (the `files.design` path), following
 `references/writing.md`. Do not edit the four generated blocks: the script fills them.
 Section 1 is the Summary of the file: a busy reader stops there, so it must stand alone.
 
@@ -216,7 +217,7 @@ and next steps:
 - The review message from the build, word for word, as a quote (each line starting with `> `),
   never in a code block: the user copies it into chat or email for the lead.
 - Where to read it: the dashboard link (`/chopchop:design --open` prints it), Design tab. The
-  file is `design/design.md`.
+  file is the `files.design` path of `--prepare`.
 - After the review: `/chopchop:design --approve "Name"`.
 - Then `/chopchop:spec`: the full plan to build it. It can start while the lead reviews.
   Tasks are cut from the spec, not from the design.

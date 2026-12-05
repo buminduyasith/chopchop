@@ -85,5 +85,29 @@ class StartTest(Base):
         self.assertEqual(data["land"]["prs"][0]["id"], "app#12")
 
 
+
+class FeatureRefTest(Base):
+    """Every land command takes the feature like the other scripts: a number after it, or --feature."""
+
+    def test_a_number_after_the_command_or_feature(self):
+        self.set_pr(draft=False, checks=[check("build")], threads=[inline(2001, "asha", "Reason can be empty.")])
+        self.run_land("--start", "1")
+        self.assertIn("chopchop:triager", self.run_land("--pack", "1"))
+        self.assertIn("chopchop:triager", self.run_land("--pack", "--feature", "1"))
+        self.assertIn("Two features named", self.run_land("--pack", "1", "--feature", "2", code=2))
+        self.assertIn("No feature", self.run_land("--pack", "9", code=2))
+
+    def test_a_pr_id_names_its_feature(self):
+        other = self.ws / "features" / "002-PAY-200-other"
+        other.mkdir(parents=True)
+        (other / "requirement.md").write_text("# Other\n")
+        (other / "work").mkdir()
+        (other / "work" / "land.json").write_text(json.dumps({"version": 1, "prs": [], "comments": []}))
+        self.set_pr(draft=True, checks=[check("build")])
+        self.run_land("--start", "1")
+        self.run_land("--ready", "app#12")              # no feature given: the PR names it
+        self.assertEqual(self.pr()["state"], "open")
+
+
 if __name__ == "__main__":
     unittest.main()

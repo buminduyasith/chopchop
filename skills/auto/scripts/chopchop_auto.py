@@ -392,7 +392,7 @@ def plan_lines(ws, plan):
 def cmd_plan(args, ws):
     cfg = configlib.load(ws)
     feature = features.resolve(ws, args.plan or args.feature or "")
-    plan = make_plan(ws, cfg.raw, feature, args)  # make_plan (stream B) still reads the raw map
+    plan = make_plan(ws, cfg, feature, args)
     lines = plan_lines(ws, plan)
     lines.append("Next:     %s" % ("fix what is blocked, then --plan again" if plan["blockers"] else
                                    "show this to the user, ask once, then --start with the same options"))
@@ -570,6 +570,13 @@ def write_brief(run, tid, ctx, forbid=()):
         lines += ["- %s (%s, %s) %s: %s" % (x, b["repo"], b.get("commit"), b["title"], b.get("note") or "no note")
                   for x, b in built]
         lines.append("")
+    style = gitops.commit_style(ctx["repo_path"]) if Path(ctx["repo_path"]).is_dir() else {}
+    if style.get("examples"):
+        lines += ["## Commit style", "",
+                  "Write the `commit` subject the way this repo does. Its last subjects:", ""]
+        lines += ["- `%s`" % x for x in style["examples"][:5]]
+        lines += ["", "The script fixes the form (conventional or not) and adds the task id. Never commit yourself.",
+                  ""]
     example = {"task": tid, "ok": True, "blocked": None, "files": ["path/of/each/file/you/changed"],
                "tests": ["the_test_names_you_wrote"],
                "notes": "1 to 3 lines later tasks need: what you added and where.",
@@ -616,8 +623,9 @@ def cmd_next(args, ws):
         skipped = [(x, st["tasks"][x]) for x in st["queue"] if st["tasks"][x]["state"] == "skipped"]
         lines = ["Next:     nothing left to build."]
         lines += ["Skipped:  %s: %s" % (x, t["why"]) for x, t in skipped]
-        lines.append("Then:     --finish")
-        emit(args, {"next": None, "skipped": [x for x, _ in skipped]}, lines)
+        then = next_step(run)
+        lines.append("Then:     %s" % then)
+        emit(args, {"next": None, "then": then, "skipped": [x for x, _ in skipped]}, lines)
         return 0
     t = st["tasks"][tid]
     r = run.repo(t)
@@ -748,6 +756,7 @@ def task_report(run, tid, t, match):
     """Write the task's review report (work/reviews/<TID>.json) from every round so far.
     Then write lesson candidates for a rule broken in 3 or more tasks. Returns the report."""
     rounds = []
+    ran = {}  # every reviewer that ran a round, also when it found nothing
     for k in range(1, t["round"] + 1):
         f = run.dir(tid) / ("review-%d" % k) / review.SORTED
         if f.is_file():
@@ -755,7 +764,12 @@ def task_report(run, tid, t, match):
                 rounds.append(json.loads(f.read_text(encoding="utf-8")))
             except ValueError:
                 continue
-    report = review.build_report(tid, t["repo"], rounds, match)
+            ran["base"] = ran.get("base", 0) + 1
+            for extra in sorted(run.dir(tid).glob("review-%d-*" % k)):
+                if (extra / "findings.json").is_file():
+                    name = extra.name[len("review-%d-" % k):]
+                    ran[name] = ran.get(name, 0) + 1
+    report = review.build_report(tid, t["repo"], rounds, match, reviewers=ran or None)
     review.write_report(layout.feature(run.feature.path).review_report(tid), report)
     try:
         lessons = ruleslib.context(run.ws, t["repo"], []).get("lessons", "off")
@@ -1501,7 +1515,7 @@ def finish_worktrees(args, ws, run):
             except gitops.GitError as e:
                 synced, row["result"] = None, "not pushed: %s" % e
             if synced is not None:
-                ok, msg = gitops.push(path, fb)
+                ok, msg = gitops.push(path, fb, base=st.get("pr_into") or st.get("base_branch"))
                 if ok:
                     r["pushed"] = now()
                     msg = "pushed" + (", %s first" % synced if synced.startswith("merged") else "")
@@ -1560,6 +1574,15 @@ def cmd_pr(args, ws):
 # --------------------------------------------------------------------------- status
 
 
+def proof_first(run):
+    """True when the proof station must run before the PRs open: a v2 feature, the proof installed and on, and
+    the proof not done yet (chopchoplib/stage.py decides, so the factory and this script agree)."""
+    try:
+        return stage.read(run.feature)["stage"] == "proof"
+    except Exception:  # noqa: BLE001  never block the run on a status read
+        return False
+
+
 def next_step(run):
     st = run.state
     cur = st.get("current")
@@ -1582,6 +1605,9 @@ def next_step(run):
     unpushed = [n for n, r in st["repos"].items() if not r.get("pushed") and not r.get("paused") and any(
         t["repo"] == n and t["state"] == "committed" for t in st["tasks"].values())]
     if unpushed and not st.get("finished"):
+        if st.get("git_model") == worktrees.WORKTREE and proof_first(run):
+            return ("nothing to build. The proof comes before the PRs: back to /chopchop:factory, which runs "
+                    "the check skill with `%d --proof`. The land station runs --finish after it." % run.feature.number)
         return "--finish"
     no_pr = [n for n, r in st["repos"].items() if r.get("pushed") and not r.get("pr")]
     if no_pr and st["options"]["pr"] != "push":

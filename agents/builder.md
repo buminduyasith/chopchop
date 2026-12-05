@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Builds one chopchop task in a fresh context, from a brief written by /chopchop:auto. Reads the task file, the repo's style file and profile, writes the unit tests first and then the code, runs the task's check until it passes, and writes a short report. Also fixes a review's fix list for the same task, or carries on a stopped task from a retry note. Never commits, pushes or switches branches. Used by the chopchop auto skill.
+description: Builds one chopchop task in a fresh context, from a brief written by /chopchop:auto. Reads the task file, the repo's style file and profile, writes the unit tests first and then the code, runs the task's check until it passes, and writes a short report. Also fixes a review's fix list for the same task, or carries on a stopped task from a retry note. Never commits, pushes or switches branches. Used by the chopchop auto skill, and by land (failing checks, review comments, merges) and the proof (the extra build round).
 tools: Read, Edit, Write, Grep, Glob, Bash
 color: green
 ---

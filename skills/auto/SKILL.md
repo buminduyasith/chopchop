@@ -1,6 +1,6 @@
 ---
 name: auto
-description: Build a feature's tasks automatically, one task at a time. For each task a fresh builder agent writes the tests and code and runs the checks, a fresh reviewer reviews the pending changes, fixes that fit the spec are made, ideas that change the direction are parked, and the task is committed on one build branch per repo. At the end it pushes and opens one PR per repo into the feature branch, never into the base branch. Resumable from a new chat. Use when the user runs auto, wants to build all the tasks, build the feature automatically, run the tasks in a loop, or carry on an auto run.
+description: Build a feature's tasks automatically, one task at a time. For each task a fresh builder agent writes the tests and code and runs the checks, a fresh reviewer reviews the pending changes, fixes that fit the spec are made, ideas that change the direction are parked, and the task is committed: in new features on the feature branch in a git worktree per repo, in older ones on one build branch per repo. New features stop for the proof, then --finish pushes and opens one draft PR per repo into the base branch; older ones open their PRs into the feature branch. Resumable from a new chat. Use when the user runs auto, wants to build all the tasks, build the feature automatically, run the tasks in a loop, or carry on an auto run.
 argument-hint: "[feature] [--max N] [--only T01,T02] [--repo name] [--step | --wave] | --status | --resume | --retry T02"
 user-invocable: false
 ---
@@ -144,7 +144,9 @@ review pack, so the reviewer does not raise it again.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --finish
 ```
 
-**Worktree model:** it pushes the feature branch of each repo and opens one PR per repo into
+**Worktree model:** when the loop is done, `--next` says the proof comes first: go back to
+`/chopchop:factory` (it runs the proof). The land station then runs `--finish --feature <ref>`.
+It pushes the feature branch of each repo and opens one PR per repo into
 the base branch (`land.pr_into`) with `gh`, as a draft when `land.open_as` is `draft`. The PR
 text follows the repo's PR template when there is one, links the other PRs of the feature and
 says the merge order. When `gh` cannot open one, the script says so: open it as below, then

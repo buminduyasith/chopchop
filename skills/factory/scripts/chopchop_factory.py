@@ -82,8 +82,58 @@ def strip_flags(text):
     return re.sub(r"\s+", " ", clean).strip().strip("\"'"), flags
 
 
+# What a person says that is not a feature, a key or an idea. Checked before anything else, so
+# "where are we" or "drop it" never starts a new idea.
+INTENTS = [
+    ("approve", re.compile(r"^(?i:approved?|approves|looks good|lgtm|go ahead|ship it|yes,? approved?)"
+                           r"(?:\s+(?i:by\s+)?(?:[A-Z][\w.'-]*)(?:\s+[A-Z][\w.'-]*)?)?(?:\s+\d{1,4})?[.!]?$")),
+    ("changed", re.compile(r"^(?:\S+\s+){0,3}(?:story|stories|epic|ticket|requirements?)\s+"
+                           r"(?:has\s+|have\s+|was\s+|were\s+|got\s+)?(?:changed|updated)(?:\s+(?:for|in|of|on)?\s*\S+)?[.!]?$",
+                           re.I)),
+    ("status", re.compile(r"^(?:where are we|where is it|what is waiting|what'?s waiting|what is next|what'?s next|"
+                          r"status|show (?:me )?the list)(?:\s+(?:on|with|for)?\s*\d{1,4})?[.?!]?$", re.I)),
+    ("drop", re.compile(r"^drop(?: it| this| that| the feature| feature)?(?:\s+\d{1,4})?[.!]?$", re.I)),
+    ("stop", re.compile(r"^(?:stop|pause|hold on)(?:\s+\d{1,4})?[.!]?$", re.I)),
+]
+INTENT_NEXT = {
+    "approve": "a yes at the open gate: step 3 (--approve <number> <gate> --by \"<name>\")",
+    "changed": "the groom skill with `<number> the story changed`: it reads the tracker again and reopens only what changed",
+    "status": "show the lines, stop",
+    "drop": "ask why if they did not say, then --drop <number> --why \"<reason>\" --by \"<name>\"",
+    "stop": "stop after the station that is running. Say: /chopchop:factory carries on from here",
+}
+
+
+def intent_of(ws, text):
+    """{"kind": "intent", "intent", "feature" (or None), "by", "features"} or None."""
+    for name, rx in INTENTS:
+        m = rx.search(text or "")
+        if not m:
+            continue
+        rest = re.sub(r"^(?i:approved?|approves|looks good|lgtm|go ahead|ship it|yes,? approved?)\s*(?i:by\s+)?", "",
+                      text.strip()).strip(" .,!:-")
+        number = re.search(r"\b(\d{1,4})\b", text or "")
+        found = features.all_features(ws)
+        feature = None
+        if number:
+            feature = next((f for f in found if f.number == int(number.group(1))), None)
+        else:
+            live = [f for f in found if stage.read(f)["stage"] not in ("done", "dropped")]
+            feature = live[0] if len(live) == 1 else (found[0] if len(found) == 1 else None)
+        by = None
+        if name == "approve" and rest:
+            words = [w for w in re.split(r"\s+", re.sub(r"^(by|from)\s+", "", rest, flags=re.I))
+                     if w and not w.isdigit()]
+            by = " ".join(words[:3]).strip(".,") or None
+        return {"kind": "intent", "intent": name, "feature": feature, "by": by, "features": found}
+    return None
+
+
 def classify(ws, text):
-    """Returns {"kind": feature|epic|idea|list|empty|choose, ...}."""
+    """Returns {"kind": feature|epic|idea|list|empty|choose|intent, ...}."""
+    hit = intent_of(ws, text) if text else None
+    if hit:
+        return hit
     found = features.all_features(ws)
     if not text:
         if not found:
@@ -206,6 +256,23 @@ def cmd_where(args, ws):
         emit(args, data, lines)
         return 0
     extra = ["Dashboard: %s" % url] if url else []
+    if kind == "intent":
+        lines = ["Kind:     %s" % found["intent"]]
+        data = {"kind": found["intent"], "intent": found["intent"], "by": found["by"], "dashboard": url}
+        if found["feature"] is not None:
+            view, flines = feature_view(found["feature"], url, cfg)
+            data.update(view, kind=found["intent"], intent=found["intent"], by=found["by"])
+            lines += [l for l in flines if not l.startswith("Kind:")]
+        else:
+            rows = sorted((stage.read(f, cfg) for f in found["features"]),
+                          key=lambda st: (ORDER.get(st["waiting_on"], 5), st["number"]))
+            data["features"] = rows
+            lines += ["Which feature?" if rows else "Features: none yet."] + ["  " + stage.line(r) for r in rows]
+        if found["by"]:
+            lines.append("By:       %s" % found["by"])
+        lines.append("Do:       %s" % INTENT_NEXT[found["intent"]])
+        emit(args, data, lines + extra)
+        return 0
     if kind == "empty":
         emit(args, {"kind": kind, "dashboard": url},
              ["Kind:     empty", "Features: none yet.",

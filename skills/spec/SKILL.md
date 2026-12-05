@@ -113,7 +113,7 @@ Fill `spec/spec.json` as `SCHEMA.md` says:
   - Two packages in the same wave and repo never touch the same file.
   - Each package has `copy` (the closest code), `reuse` (existing methods), `sketch` (the new
     code in the repo's style), `tests` (names in the repo's style, with values) and `run`.
-  - Every failure answer in `design/flow.json` gets a test: put `"2.twice"` in that test's
+  - Every failure answer in the design's `flow.json` gets a test: put `"2.twice"` in that test's
     `failures`. A risk a person accepted needs no test.
 - **journeys**: the end-to-end paths a user takes, 1 to 4 for most features. Steps in plain
   words (do, see), test data, the repo whose e2e suite runs it, the run command and the test

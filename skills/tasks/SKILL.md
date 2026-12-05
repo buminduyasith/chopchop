@@ -174,15 +174,19 @@ Only when the user says yes:
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_tasks.py --branch <ref> --create
 ```
 
-That creates the branch in each repo, pushes it, and writes the exact branch commands into
-every task file. If the user wants another name, pass `--branch-name <name>`. Then run
+That creates the branch in each repo and writes where to work into every task file. New
+features (the worktree model): the branch is cut from the base and built in a git worktree per
+repo under `_chopchop/.worktrees/`; it is pushed only when the PRs open, and the user's own
+checkout is never touched. Older features: the branch is pushed now, and each task cuts its own
+branch from it. If the user wants another name, pass `--branch-name <name>`. Then run
 `--status <ref>` and say where to see the board: the dashboard, Tasks tab.
 
 ## Safety rules
 
 - Only push the new feature branch chopchop just created. Never push to the base branch, main,
   or any branch that already exists. Never merge, never force-push, never check out.
-- Task PRs go into the feature branch. Only a person merges anything.
+- New features: one PR per repo, from the feature branch into the base branch, opened after the
+  proof. Older features: task PRs go into the feature branch. Only a person merges anything.
 - Never edit `plan.md` (except its `## Notes`), `status.md` or any `## Branch` section by
   hand. The script rewrites them. It also keeps the Summary of `changelog.md` up to date.
 - Markdown only. Never write HTML.

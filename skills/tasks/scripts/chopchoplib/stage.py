@@ -301,10 +301,11 @@ def triage_size(feature):
 # --------------------------------------------------------------------------- the stage
 
 
-def read(feature, cfg=None):
+def read(feature, cfg=None, _ignore_drop=False):
     """Everything /chopchop:factory, /chopchop:run and the dashboard need to know about one feature.
 
-    cfg is the workspace's Config. Left out, it is loaded from the feature's workspace."""
+    cfg is the workspace's Config. Left out, it is loaded from the feature's workspace.
+    A dropped feature has stage "dropped", and `reached`: the station it was on when it was dropped."""
     fl = layout.feature(feature)
     v2 = fl.is_v2
     if cfg is None:
@@ -348,7 +349,7 @@ def read(feature, cfg=None):
                     else "%s the %s and approves it.%s" % (reader, doc_word, extra))
         return at(s, owner, sentence, None, None, "approve the %s" % doc_word)
 
-    dropped = _json(f["dropped"]) if exists["dropped"] else None
+    dropped = _json(f["dropped"]) if exists["dropped"] and not _ignore_drop else None
     first = "intake" if v2 else "groom"
     scope_stage = "triage" if v2 else "brief"
     tasks_stage = "build" if v2 else "tasks"
@@ -455,15 +456,20 @@ def read(feature, cfg=None):
                 stage, who, text, nxt = at(prs_stage, "reviewers", "The PRs wait for review and merge.", "comments")
 
     lessons = None
-    if v2 and stage == "done" and station_on("lessons") and (cfg is None or cfg.lessons() == "ask"):
+    mode = cfg.lessons() if cfg is not None else "ask"
+    if v2 and stage == "done" and station_on("lessons") and mode != "off":
         lessons = lessons_view(fl.workspace, fl, cfg)
-        if lessons["proposed"]:
+        if lessons["candidate"]:  # the retro has not sorted them yet: that is chopchop's work
+            who, text = "chopchop", "%d lesson candidate(s). Next: the retro sorts them." % lessons["candidate"]
+            nxt = {"skill": "lessons", "args": num, "say": None}
+        elif lessons["proposed"] and mode == "ask":
             who, text = "you", "%d lesson(s) wait for your yes or no." % lessons["proposed"]
             nxt = {"skill": "lessons", "args": num, "say": None}
 
     order = STAGES_V2 if v2 else STAGES
     steps = []
-    i = order.index(stage) if stage in order else len(order)
+    reached = read(feature, cfg, _ignore_drop=True)["stage"] if stage == "dropped" else None
+    i = order.index(stage) if stage in order else order.index(reached) if reached in order else len(order)
     for n, s in enumerate(order):
         if (legacy and s in ("groom", "brief")) or (s == "proof" and not station_on("proof")):
             state = "skipped"
@@ -492,7 +498,10 @@ def read(feature, cfg=None):
                    "spec_ok": approved(spec), "design_reviewed": reviewed(design, f["design"]),
                    "spec_reviewed": reviewed(spec, f["spec"]),
                    "reviewed_by": (spec or {}).get("reviewed_by") or (design or {}).get("reviewed_by")},
-        "tasks": dict(counts, total=len(found), committed=len(committed)),
+        # built: committed by the build loop, or past it (in review, done). Each task counted once.
+        "tasks": dict(counts, total=len(found), committed=len(committed),
+                      built=sum(1 for t in found if t.id in committed or t.get("status") in ("in-review", "done"))),
+        "reached": reached,
         "auto": auto, "comments": {k: v for k, v in com.items() if k != "prs"}, "prs": com["prs"],
         "triage": {k: triage.get(k) for k in ("size", "has_states", "ready", "open")} if triage else None,
         "proof": proof_view(fl, cfg) if v2 else None, "land": land_view(fl) if v2 else None, "lessons": lessons,

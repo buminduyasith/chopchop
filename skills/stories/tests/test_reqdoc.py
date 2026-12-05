@@ -32,6 +32,15 @@ class ReqDocTest(unittest.TestCase):
         self.assertEqual(old["meta"]["feature"], "003")
         self.assertEqual(reqdoc.compare(old, epic, [tricky])["unchanged"], ["E-2"])
 
+    def test_acceptance_criteria_as_a_list(self):
+        epic = story("E-1", title="Epic", type="Epic", acceptance_criteria=["Goal one", "Goal two"])
+        listed = story("E-2", acceptance_criteria=["Within 30 days", " ", "Pending at once"])
+        self.assertEqual(listed["acceptance_criteria"], "- Within 30 days\n- Pending at once")
+        old = self.roundtrip(epic, [listed])
+        self.assertEqual(reqdoc.compare(old, epic, [listed])["unchanged"], ["E-2"])
+        raw = dict(listed, acceptance_criteria=["One", "Two"])          # not normalized: still renders
+        self.assertIn("- One\n- Two", reqdoc.render_story(raw))
+
     def test_compare_parts(self):
         epic = story("E-1", title="Epic")
         old = self.roundtrip(epic, [story("E-2"), story("E-3")])

@@ -8,8 +8,11 @@ Usage
   chopchop_land.py --status [REF]                   where it stands, and the one next move
   chopchop_land.py --stop [REF]                     watching off
 
-REF is a feature (number, key, part of the name). With no REF: the only feature that has a land.json,
-else the only feature. Every call ends with one `Next:` line.
+REF is a feature (number, key, part of the name). Every command takes it the way the other chopchop
+scripts do: a number after the command (`--pack 1`, `--fix-group G1 1`) or `--feature 1`. With no REF:
+the only feature that has a land.json, the feature that holds the PR named (`--ready api#12`), else the
+only feature. `--post` takes its ids as its value, so give the feature there with --feature.
+Every call ends with one `Next:` line.
 --watch exits 0 when something needs a move, 2 when every PR is merged or closed, 3 when nothing came in
 time, 1 when gh failed three times in a row.
 Options: --feature REF, --json, --workspace PATH, --settle SECONDS.
@@ -149,7 +152,21 @@ class Ctx:
         landed = [f for f in all_f if (layout.feature(f.path).land_json).is_file()]
         if len(landed) == 1:
             return landed[0]
+        pr = self.pr_hint()
+        if pr:  # a PR id like api#12 names its feature
+            hits = [f for f in landed if any(x.get("id") == pr for x in (state.load(
+                layout.feature(f.path).land_json, f.name).get("prs") or []))]
+            if len(hits) == 1:
+                return hits[0]
         return features.resolve(self.ws, "")
+
+    def pr_hint(self):
+        a = self.args
+        for v in (getattr(a, "ready", None), (getattr(a, "fix_check", None) or [None])[0],
+                  (getattr(a, "check_done", None) or [None])[0]):
+            if v:
+                return str(v)
+        return None
 
     @property
     def dir(self):
@@ -1354,6 +1371,8 @@ def build_parser():
                                 epilog="\n".join(__doc__.split("\n")[2:]))
     for name in REF_ACTIONS:
         p.add_argument("--" + name, nargs="?", const="", metavar="REF")
+    p.add_argument("ref", nargs="?", metavar="FEATURE",
+                   help="the feature (number, key, part of the name), as the other chopchop scripts take it")
     p.add_argument("--watch", nargs="?", const="", metavar="REF", help="look until something needs a move")
     p.add_argument("--ready", metavar="PR", help="mark a green draft PR ready for review")
     p.add_argument("--fix-check", nargs=2, metavar=("PR", "CHECK"), help="write the builder brief for a failing check")
@@ -1397,7 +1416,9 @@ def main(argv=None):
             raise UsageError("Use one of --%s." % ", --".join(names))
         action = chosen[0]
         value = getattr(args, action.replace("-", "_"))
-        ref = (value if action in REF_ACTIONS + ["watch"] else None) or args.feature
+        ref = (value if action in REF_ACTIONS + ["watch"] else None) or args.ref or args.feature
+        if args.ref and args.feature and str(args.ref) != str(args.feature):
+            raise UsageError("Two features named: %s and --feature %s. Give one." % (args.ref, args.feature))
         if action == "watch":
             return cmd_watch(args, ref)
         ctx = Ctx(args, ref)

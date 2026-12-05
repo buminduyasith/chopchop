@@ -75,10 +75,9 @@ def render_plan(feature, tasks, plan_meta, sources, notes, base=None):
     lines += ["## Design", ""]
     if sources:
         fl = layout.feature(feature)
-        to_design = os.path.relpath(str(fl.design_dir), str(fl.tasks_dir)).replace(os.sep, "/")
         for s in sources:
-            lines.append("- [%s](%s/%s), copied %s from `%s`" % (
-                s["file"], to_design, s["file"], s["copied"][:10], s["from"]))
+            link = os.path.relpath(str(fl.source(s["file"])), str(fl.tasks_dir)).replace(os.sep, "/")
+            lines.append("- [%s](%s), copied %s from `%s`" % (s["file"], link, s["copied"][:10], s["from"]))
     else:
         lines.append("_No design files copied._")
     lines += ["", "## Notes", "", (notes or "").strip() or NOTES_HINT, ""]

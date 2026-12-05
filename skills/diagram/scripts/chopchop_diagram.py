@@ -35,7 +35,7 @@ from chopchoplib import board, diagrams, features, plain  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
-from chopchoplib.requirements import requirement_items, story_ids  # noqa: E402
+from chopchoplib.requirements import feature_items, requirement_items, story_ids  # noqa: E402,F401
 
 PREVIEW = "diagrams.md"
 
@@ -68,7 +68,7 @@ def sources(args):
     cfg = configlib.load(ws)
     feature = features.resolve(ws, args.ref)
     fl = feature.layout
-    items = requirement_items(feature.file) if feature.file.is_file() else []
+    items = feature_items(feature) if feature.file.is_file() else []
     repos = set(cfg.repos()) if cfg.repos_listed() else None
     return {"arch": fl.architecture, "flow": fl.flow,
             "repos": repos, "stories": story_ids(items) if items else None,

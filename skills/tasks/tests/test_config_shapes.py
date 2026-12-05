@@ -64,6 +64,25 @@ class Base(unittest.TestCase):
         return str(cm.exception)
 
 
+class RelativeWorkspaceTest(Base):
+    def test_a_relative_workspace_gives_absolute_paths(self):
+        import os
+        self.write("project:\n  name: shop\n  base_branch: dev\n  knowledge: [../docs]\nrepos:\n  api:\n"
+                   "    path: ../api\n    knowledge: [README.md]\nreview:\n  policy: [../docs/review.md]\n")
+        here = os.getcwd()
+        os.chdir(str(self.root))
+        try:
+            for given in ("_chopchop", "./_chopchop", Path("_chopchop")):
+                c = config.load(given)
+                self.assertTrue(c.workspace.is_absolute(), given)
+                self.assertEqual(c.workspace, self.ws)
+                self.assertEqual(c.repo("api").path, self.root / "api")
+                for p in c.knowledge("api") + c.review_policy():
+                    self.assertTrue(Path(p).is_absolute(), p)
+        finally:
+            os.chdir(here)
+
+
 class NewShapeTest(Base):
     def setUp(self):
         super().setUp()

@@ -16,6 +16,10 @@ reply yourself.
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py`. Run it with `python3` from the user's
 project folder. Every call ends with one `Next:` line. Do what it says.
 
+Every command takes the feature the same way the other chopchop scripts do: its number after the
+command (`--pack 1`, `--fix-group G1 1`), or `--feature 1`. Pass it whenever more than one
+feature is landing. `--post` takes reply ids as its value, so use `--feature` there.
+
 ## Start (and catch up)
 
 ```

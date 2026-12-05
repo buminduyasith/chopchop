@@ -247,7 +247,7 @@ def copy_design(feature, inputs):
     known = {f["file"]: f for f in read_sources(feature)}
     report = []
     for src, name in collect_inputs(inputs):
-        target = design / name
+        target = layout.feature(feature).source(name)
         digest = sha(src)
         old = known.get(name)
         if target.exists() and target.resolve() == src:
@@ -282,9 +282,14 @@ def refresh(ws, feature, cfg):
     repos, _ = repos_of(cfg, ws)
     patterns = patterns_of(cfg, ws)
     fbranch = plan_meta.get("feature_branch")
+    in_trees = fbranch and worktrees.model(feature) == worktrees.WORKTREE
+    c = as_config(cfg, ws) if in_trees else None
+    pr_into = (c.land().get("pr_into") if c is not None else None) or plan_meta.get("base_branch")
     for t in found:
         branch = tasks.task_branch_name(feature, t, patterns)
-        section = tasks.branch_section(t, fbranch, branch, repos.get(t.get("repo"), None))
+        tree = worktrees.path(ws, feature, t.get("repo")) if in_trees and t.get("repo") else None
+        section = tasks.branch_section(t, fbranch, branch, repos.get(t.get("repo"), None),
+                                       worktree=tree and _short(ws, tree), pr_into=pr_into)
         t.body = tasks.replace_section(t.body, "Branch", section)
         t.save()
 
@@ -384,7 +389,7 @@ def cmd_new(args, ws):
             "config": cfg is not None}
     lines = ["Feature:  %s (%s)" % (feature.name, "new" if created else "existing")]
     for r in report:
-        lines.append("Design:   %s/%s (%s)" % (in_feature(feature, design_dir), r["file"], r["status"]))
+        lines.append("Design:   %s (%s)" % (in_feature(feature, layout.feature(feature).source(r["file"])), r["status"]))
     lines.append("Story:    %s" % (rel(ws, feature.file) if has_req else "no requirement.md (design only)"))
     lines.append("Tasks:    %s (%d task files)" % (rel(ws, tasks_dir(feature)), len(found)))
     lines.append("Base:     %s" % (base or "NOT SET. Ask the user, then run --base <branch>"))

@@ -211,14 +211,14 @@ def context(ws, cfg, feature, task):
         "waiting_on": tasklib.waiting_on(task, by_id),
         "changes": [c for c in log if c["task"] == task.id or task.id in c["affects"]],
         "heads_up": heads[1].strip() if heads else "",
-        "profile": {"path": str(profile.path_for(ws, name)), "exists": meta is not None,
+        "profile": {"path": str(profile.path_for(ws, name)), "exists": profile.path_for(ws, name).is_file(),
+                    "known": meta is not None,
                     "confirmed": bool(meta and meta.get("confirmed")),
                     "commands": {k: (meta or {}).get(k) for k in profile.COMMANDS},
                     "pr": (meta or {}).get("pr")},
         "guides": profile.guides(path) if is_repo else [],
         "style": style_files(path, options, ws),
-        # guidelines.py (stream D) still reads the raw map
-        "guidelines": guidelines.info(ws, conf.raw if conf is not None else {}),
+        "guidelines": guidelines.info(ws, conf if conf is not None else {}),
     }
     ctx["blockers"], ctx["warnings"] = check_start(ctx)
     return ctx
@@ -244,7 +244,7 @@ def check_start(ctx):
     if missing:
         blockers.append("Style file %s from chopchop.yaml (repos.%s.style) is not in the repo. Fix the path."
                         % (", ".join(missing), ctx["repo"]))
-    if not ctx["profile"]["exists"]:
+    if not ctx["profile"]["exists"] and not ctx["profile"]["known"]:
         warnings.append("No profile for %s yet. Run --profile %s." % (ctx["repo"], ctx["repo"]))
     elif not ctx["profile"]["confirmed"]:
         warnings.append("The %s profile is a draft. Confirm it with the user." % ctx["repo"])
@@ -257,6 +257,8 @@ def context_lines(ws, ctx, preview=False):
     if ctx["profile"]["exists"]:
         prof = "%s (%s) · %s" % (rel(ws, ctx["profile"]["path"]), "confirmed" if ctx["profile"]["confirmed"] else "DRAFT",
                                  " · ".join("%s: %s" % (k, v) for k, v in cmds.items() if v) or "no commands")
+    elif ctx["profile"]["known"]:
+        prof = "checks from chopchop.yaml · %s" % (" · ".join("%s: %s" % (k, v) for k, v in cmds.items() if v))
     else:
         prof = "missing. Run --profile %s" % ctx["repo"]
     if ctx["profile"]["exists"]:

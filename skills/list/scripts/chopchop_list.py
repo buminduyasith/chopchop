@@ -36,7 +36,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "stage.py").is_file():
 sys.path.insert(0, str(TASKS / "scripts"))
 sys.path.insert(0, str(HERE))
 
-from chopchoplib import events, features, lists, plain  # noqa: E402
+from chopchoplib import events, features, layout, lists, plain  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
@@ -320,6 +320,20 @@ def write_brief_sections(ws, number, fl, it):
     parts, num = it["parts"], "%03d" % fl.number
     others = [x["title"] for x in fl.state["items"] if x["n"] != it["n"]]
     message = clean_message(fl.state.get("message"))
+    if layout.feature(features.resolve(ws, str(number))).is_v2:   # the v2 scope has the list's own three parts
+        sections = {
+            "Summary": "- %s\n- Part of feature list %s: %s." % (parts["What you get"], num,
+                                                              it["list_title"].rstrip(".")),
+            "What you get": parts["What you get"], "What you see": parts["What you see"],
+            "How to use it": "\n\n".join([parts["How to use it"]] + list(it.get("more") or [])),
+            "In scope": "- R1 %s: %s" % (it["title"], parts["What you get"]),
+            "Out of scope": ("- The other features of list %s: %s." % (num, ", ".join(others))) if others else "None.",
+            "Rules": "- R1: %s" % parts["How to use it"],
+        }
+        for heading, text in sections.items():
+            body = replace_section(body, heading, text)
+        path.write_text(render_front_matter(meta) + body, encoding="utf-8")
+        return
     sections = {
         "Summary": "- %s\n- Part of feature list %s: %s." % (parts["What you get"], num, it["list_title"].rstrip(".")),
         "What we build": "\n\n".join([parts["What you see"], parts["How to use it"]] + list(it.get("more") or [])),
@@ -359,7 +373,7 @@ def make_child(ws, fl, it, parsed, by):
         json.dump(rules, fh, ensure_ascii=False)
         tmp = fh.name
     try:
-        run_script(GROOM, str(number), "--rules", tmp, ws=ws)             # story R1, so the spec has ids
+        run_script(GROOM, str(number), "--rules", tmp, "--source", via, ws=ws)   # story R1, so the spec has ids
     finally:
         try:
             Path(tmp).unlink()

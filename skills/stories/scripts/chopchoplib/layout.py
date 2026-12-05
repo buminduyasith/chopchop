@@ -405,6 +405,13 @@ class FeatureLayout:
         """"scope" for v2, "brief" for v1."""
         return self.gates[0]
 
+    def source(self, name):
+        """Where a design or spec file handed to tasks --new goes. In v2 a design.md or spec.md is the
+        feature's own document on top; any other file goes in the design folder."""
+        if self.is_v2 and name in ("design.md", "spec.md"):
+            return self.design if name == "design.md" else self.spec
+        return self.design_dir / name
+
     def gate_doc(self, gate):
         """The document a gate approves. "brief" and "scope" both mean the scope document."""
         if gate in ("brief", "scope"):

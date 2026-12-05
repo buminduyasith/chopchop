@@ -46,7 +46,7 @@ from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
-from chopchoplib.requirements import requirement_items, story_ids  # noqa: E402
+from chopchoplib.requirements import feature_items, requirement_items, story_ids  # noqa: E402,F401
 
 SPEC_TEMPLATE = HERE.parent / "templates" / "spec.md"
 SKELETON = {"version": 1, "title": "", "rules": [], "out_of_scope": [], "repos": {}, "contracts": [],
@@ -111,7 +111,7 @@ def load_json(path, what):
 def requirements(feature):
     if not feature.file.is_file():
         return [], []
-    items = requirement_items(feature.file)
+    items = feature_items(feature)
     return items, story_ids(items)
 
 
@@ -181,7 +181,7 @@ def prepare(ws, cfg, ref):
         "profiles": profiles(ws, list(repos)),
         "styles": {k: (v or None) for k, v in knowledge.items()},
         "knowledge": knowledge,
-        "guidelines": guidelines.info(ws, cfg.raw),
+        "guidelines": guidelines.info(ws, cfg),
         "reports": sorted(str(p) for p in (paths.work / "reports").glob("*")) if (paths.work / "reports").is_dir() else [],
         "helpers": dict(s, ask=not s["set"], calls={r: helpers.for_role(s, r) for r in helpers.ROLES}),
         "files": paths.as_dict(),
