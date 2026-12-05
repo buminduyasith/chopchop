@@ -505,6 +505,24 @@ class NumbersTest(Base):
         self.assertEqual(n["gate_changes"], {"scope": 0, "design": 1, "spec": 1})
         self.assertTrue(self.lesson_events())
 
+    def test_trial_numbers_a_red_check_and_a_scope_note(self):
+        # trial 1, issue 15: "CI failures after local checks passed: 0" and "Changes asked at gates: 0" were wrong
+        write_events(self.feature, [
+            {"ts": "2026-12-03T09:00:00", "kind": "intake", "text": "Copied IDEA-1."},
+            {"ts": "2026-12-03T09:10:00", "kind": "scope", "text": "Change asked at the scope gate: leave out the README",
+             "gate": "scope", "change": True, "note": "leave out the README"},
+            {"ts": "2026-12-03T09:10:01", "kind": "scope", "text": "Notes on the scope (N1): leave out the README",
+             "gate": "scope", "change": True, "note": "leave out the README"},
+            {"ts": "2026-12-03T09:20:00", "kind": "scope", "text": "Change asked at the scope gate: keep the CHANGES line"}])
+        fl = layout.feature(self.feature)
+        fl.land_json.write_text(json.dumps({"state": "merged", "updated": "2026-12-03T12:00:00", "comments": [],
+                                            "prs": [{"id": "h#1", "checks": [
+                                                {"name": "changelog", "state": "pass", "tries": 0, "fails": 1},
+                                                {"name": "test", "state": "pass", "tries": 0}]}]}))
+        n = lessons.numbers(self.ws, self.feature)
+        self.assertEqual(n["ci_failed_after_local"], 1)
+        self.assertEqual(n["gate_changes"], {"scope": 2, "design": 0, "spec": 0})
+
     def test_missing_sources_give_null(self):
         n = lessons.numbers(self.ws, self.feature)
         for key in ("started", "ready", "hours_to_ready", "questions_asked", "review_comments", "fix_rounds",

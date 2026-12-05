@@ -516,7 +516,7 @@ def lesson_candidates(ctx):
                                                   "rule": None, "text": c.get("why")}))
     for p in land["prs"]:
         for c in p["checks"]:
-            if c.get("commit"):
+            if c.get("commit") or c.get("fails"):
                 out.append(("ci_after_local", {"kind": "check", "ref": "%s:%s" % (p["id"], c["name"]), "url": c.get("url"),
                                                "text": c.get("cause")},
                             {"lands_in": "config", "repo": p["repo"], "for": None, "rule": None,

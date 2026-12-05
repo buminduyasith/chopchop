@@ -456,7 +456,8 @@ def cmd_feedback(args, c):
     c.save()
     t.mark_changed(c.fl)
     reopened = closed and not t.gate_closed(c.fl)
-    events.log(c.feature, "scope", "Notes on the scope (%s): %s" % (nid, text[:160]), by=args.by or None)
+    events.log(c.feature, "scope", "Notes on the scope (%s): %s" % (nid, text[:160]), by=args.by or None,
+               gate="scope", change=True, note=text)
     emit(args, {"feedback": item, "scope_reopened": reopened, "next": next_step(c)},
          ["Notes:    %s saved" % nid,
           "Scope:    %s" % ("was approved: it must be approved again" if reopened else "not approved yet"),

@@ -105,6 +105,8 @@ def merge_checks(p, fresh):
             state = "running"  # the run we acted on is still the one gh shows: the new run has not started yet
         if state == "pass" and c.get("rerun") and not c.get("commit"):
             state = "flaky"
+        if state == "fail" and was != "fail":
+            c["fails"] = int(c.get("fails") or 0) + 1  # every red run seen, for the numbers and the lessons
         c["state"], c["url"] = state, f.get("url") or c.get("url")
         if state != was and state in ("pass", "fail", "flaky"):
             events.append("%s: check %s %s." % (p["id"], c["name"], {"pass": "passed", "fail": "failed",

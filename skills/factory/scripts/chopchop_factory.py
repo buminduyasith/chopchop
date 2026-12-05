@@ -396,7 +396,7 @@ def cmd_feedback(args, ws):
     gate = gate_name(feature, what)
     for note in notes:
         events.log(feature, gate if gate in events.KINDS else "note", "Change asked at the %s gate: %s" % (gate, note),
-                   by=(args.by or "").strip() or None)
+                   by=(args.by or "").strip() or None, gate=gate, change=True, note=note)
     written = gate_lessons(ws, feature, gate, notes, (args.by or "").strip())
     skill = stage.GATE_SKILL[gate]
     emit(args, {"gate": gate, "notes": notes, "lessons": written, "next": {"skill": skill, "args": str(feature.number)}},

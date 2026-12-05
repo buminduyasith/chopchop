@@ -796,7 +796,7 @@ def _ts(text):
 
 
 GATE_OF = {"brief": "scope", "scope": "scope", "groom": "scope", "design": "design", "spec": "spec"}
-CHANGE_RE = re.compile(r"asked for changes|changes needed|changes-needed", re.I)
+CHANGE_RE = re.compile(r"asked for changes|changes needed|changes-needed|change asked at the|notes on the scope", re.I)
 
 
 def numbers(ws, feature):
@@ -858,17 +858,22 @@ def numbers(ws, feature):
         ci = 0
         for p in land.get("prs") or []:
             for c in (p or {}).get("checks") or []:
-                if isinstance(c, dict) and c.get("state") != "flaky" and (c.get("state") == "fail" or (c.get("tries") or 0) > 0):
+                if isinstance(c, dict) and c.get("state") != "flaky" and (
+                        c.get("state") == "fail" or (c.get("tries") or 0) > 0 or (c.get("fails") or 0) > 0):
                     ci += 1
 
     gates = None
     if evs:
         gates = {"scope": 0, "design": 0, "spec": 0}
+        seen = set()
         for e in evs:
-            if e.get("kind") == "approve" or not CHANGE_RE.search(e.get("text") or ""):
+            if e.get("kind") == "approve" or not (e.get("change") or CHANGE_RE.search(e.get("text") or "")):
                 continue
             gate = GATE_OF.get(e.get("gate") or e.get("kind"))
-            if gate:
+            # one note is logged by the factory and by the document's skill: count it once
+            note = re.sub(r"\s+", " ", str(e.get("note") or re.split(r": ", e.get("text") or "", 1)[-1])).strip().lower()
+            if gate and (gate, note) not in seen:
+                seen.add((gate, note))
                 gates[gate] += 1
 
     return {"version": VERSION, "feature": d.name, "updated": now(), "started": started, "ready": ready,

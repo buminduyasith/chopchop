@@ -38,6 +38,7 @@ class ChecksTest(Base):
             out = self.run_land("--start", "1")
             c = {x["name"]: x for x in self.pr()["checks"]}["changelog"]
             self.assertEqual(c["state"], "fail")
+            self.assertEqual(c["fails"], 1)  # counted for the numbers (issue 15)
             self.assertIn("/runs/301/", c["url"])
             self.assertIn("--fix-check app#12 changelog", out)
             self.assertNotIn("--ready", out)
