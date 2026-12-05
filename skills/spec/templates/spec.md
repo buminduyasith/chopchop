@@ -123,7 +123,8 @@ formats, time zones, money. Then three lists: Always, Ask first, Never. -->
 ## 19. Rollout and undo
 
 <!-- "**In short:**" and one line. Then the release order across repos (contracts and data
-first), flags and their defaults, what to watch after release, and how to roll back each step. -->
+first), flags and their defaults, what to watch after release, and how to roll back each step. Never a made-up label, version
+or release name: only what the repo has. -->
 
 ## 20. Done status
 

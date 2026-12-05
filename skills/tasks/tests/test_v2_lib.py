@@ -168,5 +168,27 @@ class NewShapeHelpersTest(unittest.TestCase):
             config.load(ws)
 
 
+class ReleaseNamesTest(unittest.TestCase):
+    """Trial 1, issue 20: the scope and design named a `changelog: Changed` label and a version bump
+    that the repo does not have."""
+
+    def test_names_no_repo_has_are_warned(self):
+        import subprocess
+        from chopchoplib import plain
+        text = ("Add the `changelog: Changed` label to the PR and bump to 4.13.0.\n"
+                "Use the \"bug\" label. Python 3.12 is fine. <!-- version 9.9.9 in a hint -->\n")
+        self.assertEqual(plain.release_names(text), ["changelog: Changed", "bug", "4.13.0"])
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            Path(tmp, ".github").mkdir()
+            Path(tmp, ".github", "labels.yml").write_text("- name: bug\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, check=True)
+            warned = plain.made_up_release_names(text, {"api": tmp})
+            self.assertEqual(len(warned), 2)
+            self.assertIn("`changelog: Changed`", warned[0])
+            self.assertIn("`4.13.0`", warned[1])
+        self.assertEqual(plain.made_up_release_names(text, {}), [])
+
+
 if __name__ == "__main__":
     unittest.main()

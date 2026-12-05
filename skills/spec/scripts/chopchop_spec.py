@@ -41,7 +41,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "specdata.py").is_file():
     sys.exit("Error: spec needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, layout, specdata, stage  # noqa: E402
+from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, layout, plain, specdata, stage  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
@@ -338,6 +338,7 @@ def build(ws, cfg, ref):
     e2, w2 = specdata.file_problems(spec, ctx["repos"])
     errors += e2
     warnings += w2
+    warnings += plain.made_up_release_names(body, ctx["repos"])
 
     st = specdata.status(spec, ctx["tasks"], ctx["verify"], ctx["proof"])
     body = fill_blocks(body, spec, ctx, results, st, meta)

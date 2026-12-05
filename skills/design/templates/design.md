@@ -56,7 +56,7 @@ from design/flow.json, which you write with the diagram skill. -->
 
 ## 9. Impact and rollout
 
-<!-- Bullets. Who else is affected (from the system map), flags, release order, how to roll back. -->
+<!-- Bullets. Who else is affected (from the system map), flags, release order, how to roll back. Name a release label or version only when the repo has it. -->
 
 ## 10. Risks
 

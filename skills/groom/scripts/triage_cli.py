@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 import triage as t
-from chopchoplib import events, layout
+from chopchoplib import events, layout, plain
 from chopchoplib.features import parse_front_matter, render_front_matter
 
 
@@ -418,6 +418,8 @@ def cmd_scope(args, c):
               "Next:     a chopchop:groomer (mode scope) writes each part, then --scope again to check it"])
         return 1
     meta, body, errors, warnings = t.check_scope(c.fl, c.state)
+    repos = {n: r.path for n, r in c.cfg.repos().items()} if c.cfg.repos_listed() else {}
+    warnings = list(warnings) + plain.made_up_release_names(body, repos)
     body = t.drop_guides(body)
     h = t.body_hash(body)
     if t.changed_since(meta, body):

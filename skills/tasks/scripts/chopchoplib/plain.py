@@ -175,3 +175,49 @@ def lint(text, need_summary=True, limit=LONG_SENTENCE, name="the file"):
 def lint_text(text, limit=LONG_SENTENCE):
     """Warnings for a short piece of text (a question, a reply, one field). No Summary needed."""
     return lint(text, need_summary=False, limit=limit)
+
+
+# --------------------------------------------------------------------------- made-up release names
+
+LABEL_AFTER = re.compile(r"(?i)\blabels?\b[^.\n`\"']{0,30}[`\"']([^`\"'\n]{2,40})[`\"']")
+LABEL_BEFORE = re.compile(r"(?i)[`\"']([^`\"'\n]{2,40})[`\"']\s+(?:PR\s+)?labels?\b")
+VERSION = re.compile(r"(?i)(?:\bversion\s+|\brelease\s+|\bbump(?:ed)?\s+(?:it\s+)?to\s+)v?(\d+\.\d+(?:\.\d+)?)\b"
+                     r"|\bv?(\d+\.\d+\.\d+)\b")
+
+
+def release_names(text):
+    """Release labels and version numbers a document names: `changelog: Changed` label, version 4.13.0."""
+    text = re.sub(r"(?s)<!--.*?-->", " ", str(text or ""))
+    text = re.sub(r"(?s)```.*?```", " ", text)
+    found = [m.group(1).strip() for rx in (LABEL_AFTER, LABEL_BEFORE) for m in rx.finditer(text)]
+    found += [m.group(1) or m.group(2) for m in VERSION.finditer(text)]
+    out = []
+    for x in found:
+        if x and x not in out:
+            out.append(x)
+    return out
+
+
+def made_up_release_names(text, repo_paths):
+    """Warnings for release labels and version numbers that no repo has (trial 1, issue 20). chopchop
+    names only what the repo says. No repo to search: nothing is said."""
+    import subprocess
+    paths = [p for p in (repo_paths or {}).values() if p]
+    if not paths:
+        return []
+    out = []
+    for name in release_names(text):
+        hit = False
+        for path in paths:
+            try:
+                r = subprocess.run(["git", "grep", "-q", "-I", "-F", "--", name], cwd=str(path),
+                                   capture_output=True, text=True, timeout=30)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if r.returncode == 0:
+                hit = True
+                break
+        if not hit:
+            out.append("`%s` (a release label or version) is in no repo. Name only what the repo has, or say "
+                       "nothing about it." % name)
+    return out

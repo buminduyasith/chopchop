@@ -168,3 +168,5 @@ paste the file into the reply.
 - Read only. No edits outside the output file, no builds, no installs, no pushes.
 - Never open `.env` files, key files or anything that holds secrets.
 - Do not start other helpers.
+- Never invent a release label, a version number or a release name. Name one only when the repo
+  has it (a label config, a changelog, a release workflow), or say nothing about it.

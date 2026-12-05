@@ -48,7 +48,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "designdoc.py").is_file():
     sys.exit("Error: design needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import board, cite, designdoc, diagrams, events, features, helpers, layout, options, stage, systemmap  # noqa: E402
+from chopchoplib import board, cite, designdoc, diagrams, events, features, helpers, layout, options, plain, stage, systemmap  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
@@ -448,6 +448,7 @@ def build(ws, cfg, ref):
     lint_e, lint_w = designdoc.lint(body, meta.get("size"), stories)
     errors += lint_e
     warnings += lint_w
+    warnings += plain.made_up_release_names(body, repos)
     write_design(paths, meta, body)
 
     report = {"ready": not errors, "errors": errors, "warnings": warnings,
