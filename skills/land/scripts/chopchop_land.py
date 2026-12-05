@@ -41,7 +41,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(COMMENTS_SCRIPTS))
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import events, features, gitops, layout, review  # noqa: E402
+from chopchoplib import events, features, gitops, layout, proof, review  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -446,10 +446,11 @@ def refresh(ctx):
     return [l for l in out if l]
 
 
-def update_pr_text(ctx, p):
-    """Put land's part (flaky checks, follow-ups) into the PR text. The rest of the text stays as it is."""
+def update_pr_text(ctx, p, proof_part=None):
+    """Put land's part (flaky checks, follow-ups) into the PR text, and the Proof part when it was written
+    again. The rest of the text stays as it is."""
     body = gh.pr_body(p["url"])
-    new = report.with_block(body, report.pr_block(ctx.land, p))
+    new = report.with_block(proof.with_section(body, proof_part) if proof_part else body, report.pr_block(ctx.land, p))
     if new.strip() == body.strip():
         return False
     ctx.dir.mkdir(parents=True, exist_ok=True)
@@ -458,6 +459,20 @@ def update_pr_text(ctx, p):
     gh.pr_edit_body(p["url"], tmp)
     ctx.log("land", "%s: the PR text is updated." % p["id"], repo=p["repo"], pr=p["id"])
     return True
+
+
+def proof_after_fix(ctx, p, sha, what):
+    """A fix is pushed after the proof: the Proof part of every open PR of the feature is written again,
+    so its "Not proved" list is not left stale (trial 1 round 2, issue 26)."""
+    part = proof.note_landed(ctx.feature, p["id"], sha, what)
+    if not part:
+        return
+    for other in ctx.land["prs"]:
+        if other.get("state") not in ("merged", "closed") and other.get("url"):
+            try:
+                update_pr_text(ctx, other, part)
+            except gh.GhError as e:
+                ctx.log("land", "%s: the Proof part was not updated: %s" % (other["id"], e), pr=other["id"])
 
 
 def settle_seconds(ctx):
@@ -860,6 +875,7 @@ def cmd_check_done(args, ctx):
         subject = str(answer.get("subject") or "").strip() or "fix: make the %s check pass" % c["name"]
         sha = commit_push(ctx, p, work, subject)
         c.update(commit=sha, state="running")
+        proof_after_fix(ctx, p, sha, "check %s: %s" % (c["name"], c.get("cause") or subject))
         c.pop("brief", None)
         ctx.log("fix", "%s: check %s fixed in %s. %s" % (p["id"], c["name"], sha, c["cause"]),
                 repo=p["repo"], pr=p["id"])
@@ -1178,6 +1194,8 @@ def cmd_commit_group(args, ctx):
             shas[pid] = commit_push(ctx, prs[pid], work[pid], args.message, files)
     first = next(iter(shas.values()))
     g["commit"] = ", ".join(shas.values())
+    for pid, sha in shas.items():
+        proof_after_fix(ctx, prs[pid], sha, g.get("title") or args.message)
     lines = ["Pushed:   %s" % ", ".join("%s on %s" % (sha, pid) for pid, sha in shas.items())]
     for c in members:
         c["commit"] = shas.get(c["pr"], first)

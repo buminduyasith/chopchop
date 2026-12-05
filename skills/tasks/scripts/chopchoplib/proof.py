@@ -464,12 +464,42 @@ def section(data):
              "- Rules: %s" % _rules_line(data.get("rules") or {}),
              "- Spec match: %s" % _match_line(data.get("spec_match"))]
     left = data.get("not_proved") or []
+    landed = [x for x in data.get("landed") or [] if isinstance(x, dict)]
+    head = "Not proved when the PR opened" if landed else "Not proved"
     if left:
-        lines.append("- Not proved:")
+        lines.append("- %s:" % head)
         lines += ["  - %s" % x for x in left]
     else:
-        lines.append("- Not proved: nothing.")
+        lines.append("- %s: nothing." % head)
+    if landed:  # fixes land pushed after the proof: the list above may be done by now (trial 1, issue 26)
+        lines.append("- Fixed while landing:")
+        lines += ["  - %s on %s: %s" % (x.get("commit"), x.get("pr"), x.get("what")) for x in landed]
     return "\n".join(lines) + "\n"
+
+
+PROOF_PART = re.compile(r"(?ms)^### Proof\n.*?(?=^#{1,3} |^<!--|\Z)")
+
+
+def note_landed(feature, pr, commit, what):
+    """Land pushed a fix after the proof: keep it in the proof data and write the Proof part again.
+    Returns the new Proof part, or None when the feature has no finished proof."""
+    data = load(feature)
+    if not data or data.get("state") != "done":
+        return None
+    data.setdefault("landed", [])
+    if not any(x.get("commit") == commit for x in data["landed"] if isinstance(x, dict)):
+        data["landed"].append({"pr": pr, "commit": commit, "what": " ".join(str(what or "").split())[:200]})
+    data["pr_section"] = section(data)
+    save(feature, data)
+    return data["pr_section"]
+
+
+def with_section(body, part):
+    """The PR text with its Proof part replaced (or added at the end)."""
+    body = str(body or "")
+    if PROOF_PART.search(body):
+        return PROOF_PART.sub(lambda m: part.rstrip("\n") + "\n\n", body, count=1).rstrip("\n") + "\n"
+    return body.rstrip("\n") + "\n\n" + part
 
 
 def pr_section(feature):

@@ -46,6 +46,30 @@ class ChecksTest(Base):
             self.run_land("--fix-check", "app#12", "changelog")
             self.assertIn(["run", "view", "301", "--log-failed", "--job", "1", "--repo", "acme/app"], self.calls())
 
+    def test_the_proof_part_is_written_again_after_a_fix(self):
+        # trial 1 round 2, issue 26: "Not proved" still listed what land had fixed
+        from chopchoplib import proof
+        data = {"state": "done", "tests": {"new": 1, "total": 3, "failed": 0}, "tests_ran": True,
+                "rules": {"checked": 4, "broken": 0}, "spec_match": None,
+                "not_proved": ["CHANGES.md has no entry with the PR number yet."]}
+        data["pr_section"] = proof.section(data)
+        proof.save(self.fpath, data)
+        self.world["prs"]["acme/app#12"]["body"] = "Refund.\n\n" + data["pr_section"] + "\n### Review ideas\n\n- none\n"
+        self.world["logs"]["101"] = "src changed but CHANGES.md has no new entry."
+        self.set_pr(checks=[check("changelog", "FAILURE", run=101)])
+        self.run_land("--start", "1")
+        self.run_land("--fix-check", "app#12", "changelog")
+        (self.repo / "CHANGES.md").write_text("- Refund reason (#12).\n")
+        self.answer("CHANGES.md had no line with the PR number.", subject="docs: add the changelog line")
+        self.run_land("--check-done", "app#12", "changelog")
+        sha = self.remote_head()
+        body = self.load_world()["prs"]["acme/app#12"]["body"]
+        self.assertIn("- Not proved when the PR opened:", body)
+        self.assertIn("- Fixed while landing:\n  - %s on app#12: check changelog: CHANGES.md had no line" % sha, body)
+        self.assertEqual(body.count("### Proof"), 1)
+        self.assertIn("### Review ideas", body)              # the rest of the text stays
+        self.assertEqual(proof.load(self.fpath)["landed"][0]["commit"], sha)
+
     def test_a_running_run_waits_even_when_another_run_passed(self):
         self.set_pr(draft=True, checks=[check("test", run=400), check("test", run=401, status="IN_PROGRESS")])
         self.run_land("--start", "1")
