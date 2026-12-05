@@ -78,8 +78,9 @@ Read the feature's lines:
   printed. Then step 1. An agent's mark is never an approval.
 - **`Waiting: on the BA`**: start the `groom` skill with the feature number. It shows the
   questions to paste. Then stop. Say: "Bring me the BA's answers and I will go on."
-- **`Waiting: on the reviewers`**: say the PRs wait for review, give the PR links from the
-  dashboard, and say chopchop keeps watching them.
+- **`Waiting: on the reviewers`** (or on a person to merge): say so in one line with the PR links
+  from the dashboard, and that `/chopchop:factory` picks it up again. End the turn. Never hold a
+  turn open to wait for a person.
 - **`Next: nothing`**: the feature is done or dropped. Say so in one line.
 
 How to start a skill: use the skill tool with its name (`chopchop:groom`, `chopchop:design`,

@@ -43,9 +43,10 @@ and the branch, and says what happened since the last look. Then loop on `Next:`
 | `--post` | Run it. It posts only what `land.replies` allows. `Ask:` lines: show those replies to the user, and only after their yes run the `--post <ids> --yes` it names. |
 | `--sync <repo>` | Run it. Someone else pushed: their commits come in first. |
 | `--merge-base <repo>` | Run it. On `Conflict:` start one `chopchop:builder`: "Finish the merge in `<brief>`." Then `--merge-done <repo>`. |
-| `--watch` | Start the script with `--watch` as a background command. Tell the user in one line that chopchop watches the PRs. When it ends: exit 0, follow its `Next:`; exit 3, start it again; exit 2, every PR is merged or closed; exit 1, say why in one line and stop. |
+| `--watch` | Run it in the foreground with a 10 minute timeout. It waits only while checks run (at most 9 minutes) and never for a person. Exit 0: follow its `Next:`. Exit 4: only people can move: say its `Waiting:` line and end the turn. Exit 3: checks still run: say so and end the turn. Exit 2: every PR is merged or closed. Exit 1: say why in one line and stop. |
+| `Waiting:` | Say who it waits for in one line (the reviewers, or a person to merge) and that `/chopchop:factory` picks it up again. End the turn. Do not start `--watch` to wait for people. |
 | the user decides | See "To you". |
-| ready to merge | Tell the user: ready to merge, a person merges. Then `--watch` to see the merge. |
+| ready to merge | Tell the user: ready to merge, a person merges, and `/chopchop:factory` sees the merge next time. End the turn. |
 | `/chopchop:lessons`, `/chopchop:learn` | Merged. Say so, and offer those two. |
 
 If the script names a model or effort for an agent, pass it.
@@ -66,8 +67,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_land.py --decide <id> skip         
 
 ## Status and stop
 
-`--status` shows where it stands. `--stop`: stop the background `--watch` first, then
-run it. `land.md` (next to the feature's other documents) and the dashboard show everything:
+`--status` shows where it stands. `--stop` turns watching off. `land.md` (next to the feature's other documents) and the dashboard show everything:
 each PR, each check, each comment with its facts, verdict and reply.
 
 ## Reply

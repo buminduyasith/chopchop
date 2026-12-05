@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from helpers import BASE, HEAD, URL, Base, check, inline
+from helpers import BASE, HEAD, URL, Base, check, cl, inline
 
 
 class StartTest(Base):
@@ -70,6 +70,30 @@ class StartTest(Base):
         out = self.run_land("--watch", "1", "--every", "0.05", "--for", "5", code=0)
         self.assertIn("check build failed", out)
         self.assertIn("Next:     --fix-check app#12 build", out)
+
+    def test_watch_ends_at_once_when_only_people_can_move(self):
+        # trial 1: a watch held the turn open for 30 minutes while it waited for reviewers
+        self.set_pr(draft=False, checks=[check("build")], decision="REVIEW_REQUIRED", merge_state="blocked")
+        self.run_land("--start", "1")
+        out = self.run_land("--watch", "1", "--every", "5", "--for", "60", code=4)
+        self.assertIn("Waiting:  on the reviewers.", out)
+        self.assertIn("/chopchop:factory picks it up again", out)
+        self.assertNotIn("Next:     --watch", out)
+        # ready to merge: a person merges, chopchop does not wait for it
+        self.set_pr(draft=False, checks=[check("build")], decision="APPROVED", merge_state="clean")
+        self.run_land("--refresh", "1")
+        out = self.run_land("--watch", "1", "--every", "5", "--for", "60", code=4)
+        self.assertIn("Waiting:  on a person to merge.", out)
+
+    def test_watch_holds_only_while_checks_run(self):
+        self.set_pr(draft=False, checks=[check("build", status="IN_PROGRESS")])
+        out = self.run_land("--start", "1")
+        self.assertIn("Next:     --watch", out)
+        self.assertIn("check build", out)
+        out = self.run_land("--watch", "1", "--every", "0.05", "--for", "0.1", code=3)
+        self.assertIn("check build still runs", out)
+        self.assertIn("/chopchop:factory picks it up again", out)
+        self.assertNotIn("1800", cl.__doc__ or "")
 
     def test_gh_failing_three_times_stops_watch(self):
         self.run_land("--start", "1")

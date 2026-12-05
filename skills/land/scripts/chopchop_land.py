@@ -4,7 +4,7 @@
 Usage
   chopchop_land.py --start [REF]                    find the PRs, write land.json, catch up on what happened
   chopchop_land.py --refresh [REF]                  look once now: PRs, checks, comments, base, other commits
-  chopchop_land.py --watch [REF] [--every 60] [--for 1800]   look again and again until something needs a move
+  chopchop_land.py --watch [REF] [--every 60] [--for 540]    look while checks run, until something needs a move
   chopchop_land.py --status [REF]                   where it stands, and the one next move
   chopchop_land.py --stop [REF]                     watching off
 
@@ -13,8 +13,9 @@ scripts do: a number after the command (`--pack 1`, `--fix-group G1 1`) or `--fe
 the only feature that has a land.json, the feature that holds the PR named (`--ready api#12`), else the
 only feature. `--post` takes its ids as its value, so give the feature there with --feature.
 Every call ends with one `Next:` line.
---watch exits 0 when something needs a move, 2 when every PR is merged or closed, 3 when nothing came in
-time, 1 when gh failed three times in a row.
+--watch exits 0 when something needs a move, 2 when every PR is merged or closed, 3 when checks still
+run after --for seconds, 4 at once when only people can move (reviewers, a merge, the user), 1 when gh
+failed three times in a row. It never holds the turn open to wait for a person.
 Options: --feature REF, --json, --workspace PATH, --settle SECONDS.
 
 It never merges or closes a PR, never force-pushes, never pushes to the base branch and never asks
@@ -229,17 +230,40 @@ def agent_line(ctx, role, repo=None):
     return ["Agent:    chopchop:%s, %s" % (role, ", ".join(parts))] if parts else []
 
 
+WATCH_FOR = 540  # seconds one --watch may hold the turn: it waits only for checks that are running
+
+
+def waits_soon(land, at=None):
+    """What chopchop itself waits for that ends soon: running checks, and fresh general comments that are
+    still settling. [] means only people can move now (reviewers, a merge, the user)."""
+    at = at or now()
+    live = [p for p in land.get("prs") or [] if p.get("state") not in ("merged", "closed")]
+    out = ["check %s" % c["name"] for p in live for c in p.get("checks") or [] if c.get("state") == "running"]
+    ids = {p["id"] for p in live}
+    out += ["comment %s" % c["id"] for c in land.get("comments") or []
+            if c.get("pr") in ids and c.get("state") == "new" and not state.settled(c, at)]
+    return out
+
+
+AGAIN = "End the turn. /chopchop:factory picks it up again."
+
+
 def next_lines(land):
     n = land.get("next") or {}
     if n.get("who") == "chopchop" and n.get("cmd"):
         return ["Next:     %s   (%s)" % (n["cmd"], n.get("say"))]
     if n.get("who") == "reviewers":
-        return ["Next:     --watch   (%s)" % n.get("say")]
+        soon = waits_soon(land)
+        if soon:
+            return ["Next:     --watch   (%s It waits for %s, at most %d minutes.)" % (
+                n.get("say"), ", ".join(soon[:3]), WATCH_FOR // 60)]
+        return ["Waiting:  on the reviewers. %s" % n.get("say"), "Next:     nothing now. %s" % AGAIN]
     if land.get("state") == "merged":
         return ["Next:     /chopchop:lessons %d to sort the lessons, then /chopchop:learn to refresh the system map."
                 % int(land.get("number") or 0)]
     if land.get("state") == "ready":
-        return ["Next:     tell the user: ready to merge. A person merges. Then --watch to see the merge."]
+        return ["Waiting:  on a person to merge.",
+                "Next:     tell the user: ready to merge. A person merges. %s" % AGAIN]
     return ["Next:     the user decides. %s" % (n.get("say") or land.get("text") or "")]
 
 
@@ -613,9 +637,13 @@ def cmd_watch(args, ref):
             if seen or act:
                 emit(args, dict(data, result="move"), lines + status_lines(ctx)[1:] + next_lines(ctx.land))
                 return 0
+            if seen is not None and not waits_soon(ctx.land):  # seen is None: gh failed, look again
+                # only people can move now: do not hold the turn open for them
+                emit(args, dict(data, result="people"), lines + status_lines(ctx)[1:] + next_lines(ctx.land))
+                return 4
             if time.monotonic() + every > deadline:
-                emit(args, dict(data, result="quiet"), ["Quiet:    nothing new on %s in %d seconds." % (
-                    ctx.feature.name, round(limit))] + next_lines(ctx.land))
+                emit(args, dict(data, result="quiet"), ["Quiet:    %s still runs after %d seconds." % (
+                    ", ".join(waits_soon(ctx.land)[:3]), round(limit)), "Next:     nothing now. %s" % AGAIN])
                 return 3
             time.sleep(every)
     except KeyboardInterrupt:
@@ -1412,7 +1440,8 @@ def build_parser():
     p.add_argument("--merge-done", metavar="REPO", help="after the builder fixed the merge: checks, commit, push")
     p.add_argument("--file", metavar="FILE", help="with --check-done: the answer file, when not the one the brief named")
     p.add_argument("--every", type=float, default=60, metavar="SECONDS", help="with --watch: seconds between looks")
-    p.add_argument("--for", dest="for_", type=float, default=1800, metavar="SECONDS", help="with --watch: give up after")
+    p.add_argument("--for", dest="for_", type=float, default=WATCH_FOR, metavar="SECONDS",
+                   help="with --watch: give up after (default %d)" % WATCH_FOR)
     p.add_argument("--settle", type=int, default=None, metavar="SECONDS",
                    help="a general comment must be quiet this long before chopchop acts (default %d)" % state.SETTLE)
     p.add_argument("--branch", metavar="NAME", help="with --start: the PR branch, when chopchop did not write it down")
