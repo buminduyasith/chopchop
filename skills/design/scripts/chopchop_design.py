@@ -187,9 +187,14 @@ def print_prepare(d):
     f = d["feature"]
     print("Feature:  %s" % f["folder"])
     req = d["requirements"]
-    print("Stories:  %s" % (", ".join(req["stories"]) if req["stories"] else
-                            "none. Write the rules you understood as stories (R1, R2) and ingest them first."))
     b = d["brief"]
+    if req["stories"]:
+        print("Stories:  %s" % ", ".join(req["stories"]))
+    elif b["exists"]:  # an idea that went through triage: the scope says what to build
+        print("Stories:  none: an idea. The scope is the requirement. Do not write or ingest stories, and do "
+              "not edit requirement.md.")
+    else:
+        print("Stories:  none. Write the rules you understood as stories (R1, R2) and ingest them first.")
     if b["exists"]:
         state = "approved by %s" % b["approved_by"] if b["approved_by"] else (b["status"] or "draft") + ", not approved yet"
         if b["approved_by"] and b["changed_since_approval"]:

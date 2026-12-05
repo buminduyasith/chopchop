@@ -52,7 +52,7 @@ For the other blocks, tell the user each fix in one line and stop:
 Otherwise show the plan in a few lines: the order, the branch and folder per repo, and where
 the PRs go. Ask once: "Start?". That one yes covers the whole run: building, committing on the
 build branches, pushing them and opening the PRs. If the user already said to go without
-questions, do not ask.
+questions, or the factory started you after the spec was approved, do not ask.
 
 ## 2. Start
 

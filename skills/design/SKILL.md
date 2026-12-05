@@ -41,7 +41,10 @@ diagrams follow the diagram skill (`${CLAUDE_SKILL_DIR}/../diagram/SKILL.md`).
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
 ```
 
-- **No stories** (`requirements.stories` is empty): write what the idea asks for as rules in
+- **No stories and a scope** (`requirements.stories` is empty, `brief.exists` is true): an idea
+  that went through triage. The scope is the requirement. Never write or ingest stories and never
+  edit `requirement.md`: that would ask for the scope's approval again.
+- **No stories and no scope**: write what the idea asks for as rules in
   the stories shape, with the epic id `IDEA-<next feature number>` and story ids `R1`, `R2`,
   and so on, each with acceptance criteria. Ingest them with
   `python3 ${CLAUDE_SKILL_DIR}/../stories/scripts/chopchop_stories.py --ingest <file> --name <short-name>`.

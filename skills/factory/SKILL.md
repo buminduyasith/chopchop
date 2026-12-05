@@ -95,7 +95,7 @@ What each station's skill is given:
 | intake, triage | `groom` | the key, link, idea or feature number (and `--auto`) |
 | design | `design` | the feature number (and `--auto`). It reads the scope and the triage answers. |
 | spec | `spec` | the feature number (and `--auto`) |
-| build | `tasks`, then `auto` | the feature number, or `--resume` when the line says so. Say yes to the tasks skill's feature branch only if the user already said to go without questions. Otherwise ask once. When the build loop says the proof comes next, come back here: do not open the PRs yet. |
+| build | `tasks`, then `auto` | the feature number and "the spec is approved: go without questions", or `--resume` when the line says so. The yes at the spec gate is the go for the build: never ask "Create the branch?" or "Start?" after it (the branch lives in a worktree and the user's checkout is never touched). When the build loop says the proof comes next, come back here: do not open the PRs yet. |
 | proof | `check` | the words on the `Next:` line (like `1 --proof`) |
 | land | `land` | the feature number. When it says no PR is open yet, run the build loop's `--finish --feature <number>` (the auto skill, step 4) and start land again. |
 | done | `lessons` when the line names it | the feature number. It sorts the lesson candidates (the retro), then asks the user yes or no. |

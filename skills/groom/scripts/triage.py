@@ -896,6 +896,25 @@ def body_hash(body):
     return hashlib.sha1(re.sub(r"\s+", " ", body).strip().encode("utf-8")).hexdigest()[:12]
 
 
+def words_hash(body):
+    """The hash an approval covers: the scope without its story-by-story verdict table and without the
+    template hints. A re-check that only relabels stories never asks for a second yes. A change to
+    the scope's words, a new answer or a new assumption does."""
+    body = block_re("verdicts").sub(lambda m: m.group(1) + m.group(3), body)
+    return body_hash(drop_guides(body))
+
+
+def approval_hash(meta):
+    """The function the stored approval hash was made with (older approvals hashed the whole body)."""
+    return words_hash if meta.get("hash_of") == "words" else body_hash
+
+
+def changed_since(meta, body):
+    """True when an approved scope's words are not the ones that were approved."""
+    return str(meta.get("status") or "") == "approved" and bool(meta.get("hash")) and \
+        meta["hash"] != approval_hash(meta)(body)
+
+
 def tech_words(text):
     """The technical words and code names in a piece of text a person reads."""
     text = re.sub(r"(?s)<!--.*?-->", " ", text)
@@ -930,7 +949,7 @@ def touch_scope(fl, state):
     meta2 = dict(meta, size=state.get("size"), has_states=state.get("has_states"))
     if new == body and meta2 == meta:
         return
-    if str(meta.get("status") or "") == "approved" and meta.get("hash") and meta["hash"] != body_hash(new):
+    if changed_since(meta, new):
         meta2["changed_since_approval"] = True
     fl.scope.write_text(render_front_matter(meta2) + new, encoding="utf-8")
 

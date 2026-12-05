@@ -168,7 +168,8 @@ Reply with:
 4. The branch it suggests, for example "`feature/PAY-120-refunds` from `dev` in payments-api
    and payments-web. Create it?"
 
-Only when the user says yes:
+Only when the user says yes. When the factory started you with "go without questions" (the
+user approved the spec), that yes is already given: do not ask, run it at once.
 
 ```
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_tasks.py --branch <ref> --create

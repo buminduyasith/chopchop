@@ -378,7 +378,7 @@ def cmd_scope(args, c):
     meta, body, errors, warnings = t.check_scope(c.fl, c.state)
     body = t.drop_guides(body)
     h = t.body_hash(body)
-    if str(meta.get("status") or "") == "approved" and meta.get("hash") and meta["hash"] != h:
+    if t.changed_since(meta, body):
         meta["changed_since_approval"] = True
     meta.update(size=c.state.get("size"), has_states=c.state.get("has_states"), mode=c.state["mode"],
                 updated=date.today().isoformat())
@@ -428,7 +428,7 @@ def cmd_approve(args, c):
     if meta.get("status") == "approved" or meta.get("changed_since_approval"):
         meta["version"] = int(meta.get("version") or 1) + (1 if meta.get("changed_since_approval") else 0)
     meta.update(status="approved", approved_by=name, approved_on=date.today().isoformat(),
-                changed_since_approval=False, hash=t.body_hash(body), size=c.state.get("size"),
+                changed_since_approval=False, hash=t.words_hash(body), hash_of="words", size=c.state.get("size"),
                 has_states=c.state.get("has_states"), notes=list(args.note or []))
     c.fl.scope.write_text(render_front_matter(meta) + body, encoding="utf-8")
     t.write_notes(c.fl, c.feature, c.state)

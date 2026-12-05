@@ -70,6 +70,21 @@ class V2PathsTest(V2Base):
         self.assertIn("payments-api", d["repos"])
 
 
+    def test_an_idea_with_a_scope_never_asks_for_stories(self):
+        # trial 1, issue 6: design asked for rule ids, the conductor wrote them into requirement.md,
+        # and the approved scope opened again
+        req = self.folder / "requirement.md"
+        req.write_text(features.render_front_matter({"epic": "IDEA-1", "title": "Refunds"}) +
+                       "# IDEA-1 Refunds\n\nLet customers ask for a refund.\n")
+        text = self.design("--prepare")
+        self.assertIn("Write the rules you understood as stories", text)   # no scope yet: old way
+        (self.folder / "scope.md").write_text(features.render_front_matter(
+            {"title": "Refunds", "status": "approved", "approved_by": "Dana"}) + "# Scope\n\n## Summary\n\n- R.\n")
+        text = self.design("--prepare")
+        self.assertIn("The scope is the requirement. Do not write or ingest stories", text)
+        self.assertNotIn("Write the rules you understood as stories", text)
+
+
 class V2BuildTest(V2Base):
     def test_scaffold_build_pick_and_approve(self):
         out = self.design("--scaffold", "--size", "medium")

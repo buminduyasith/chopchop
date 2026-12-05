@@ -423,6 +423,34 @@ class Scope(Base):
         self.assertTrue(features.read_front_matter(self.fl.scope)["changed_since_approval"])
 
 
+    def test_a_recheck_that_only_relabels_stories_keeps_the_approval(self):
+        # trial 1, issues 6 and 7: the scope was approved three times though its words never changed
+        self.approved_scope()
+        meta = features.read_front_matter(self.fl.scope)
+        self.assertEqual(meta["hash_of"], "words")
+        again = {"repo": "payments-api", "questions": [],
+                 "stories": [{"id": "PAY-121", "verdict": "fits", "plain": "It works the same way, checked again.",
+                              "evidence": [EV]}]}
+        run("--findings", self.write("again.json", again), ws=self.ws)
+        run("--scope", ws=self.ws)
+        meta = features.read_front_matter(self.fl.scope)
+        self.assertFalse(meta["changed_since_approval"])
+        self.assertIn("nothing. The scope is approved", json.loads(run("--prepare", "--json", ws=self.ws))["next"])
+        # a change to the scope's own words does ask again
+        self.write_scope(extra="\nOnly paid orders.\n")
+        run("--scope", ws=self.ws)
+        self.assertTrue(features.read_front_matter(self.fl.scope)["changed_since_approval"])
+
+    def test_an_old_approval_hash_still_reads(self):
+        self.approved_scope()
+        meta, body = features.parse_front_matter(self.fl.scope.read_text(encoding="utf-8"))
+        meta.pop("hash_of")
+        meta["hash"] = triage.body_hash(body)
+        self.fl.scope.write_text(features.render_front_matter(meta) + body, encoding="utf-8")
+        run("--scope", ws=self.ws)
+        self.assertFalse(features.read_front_matter(self.fl.scope)["changed_since_approval"])
+
+
 class Changed(Base):
     def test_a_changed_story_is_checked_again_and_reopens_the_gate(self):
         self.approved_scope()
