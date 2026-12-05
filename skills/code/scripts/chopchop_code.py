@@ -218,8 +218,7 @@ def context(ws, cfg, feature, task):
                     "pr": (meta or {}).get("pr")},
         "guides": profile.guides(path) if is_repo else [],
         "style": style_files(path, options, ws),
-        # guidelines.py (stream D) still reads the raw map
-        "guidelines": guidelines.info(ws, conf.raw if conf is not None else {}),
+        "guidelines": guidelines.info(ws, conf if conf is not None else {}),
     }
     ctx["blockers"], ctx["warnings"] = check_start(ctx)
     return ctx

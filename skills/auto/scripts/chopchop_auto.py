@@ -392,7 +392,7 @@ def plan_lines(ws, plan):
 def cmd_plan(args, ws):
     cfg = configlib.load(ws)
     feature = features.resolve(ws, args.plan or args.feature or "")
-    plan = make_plan(ws, cfg.raw, feature, args)  # make_plan (stream B) still reads the raw map
+    plan = make_plan(ws, cfg, feature, args)
     lines = plan_lines(ws, plan)
     lines.append("Next:     %s" % ("fix what is blocked, then --plan again" if plan["blockers"] else
                                    "show this to the user, ask once, then --start with the same options"))
@@ -1515,7 +1515,7 @@ def finish_worktrees(args, ws, run):
             except gitops.GitError as e:
                 synced, row["result"] = None, "not pushed: %s" % e
             if synced is not None:
-                ok, msg = gitops.push(path, fb)
+                ok, msg = gitops.push(path, fb, base=st.get("pr_into") or st.get("base_branch"))
                 if ok:
                     r["pushed"] = now()
                     msg = "pushed" + (", %s first" % synced if synced.startswith("merged") else "")

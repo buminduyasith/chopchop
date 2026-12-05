@@ -181,7 +181,7 @@ def prepare(ws, cfg, ref):
         "profiles": profiles(ws, list(repos)),
         "styles": {k: (v or None) for k, v in knowledge.items()},
         "knowledge": knowledge,
-        "guidelines": guidelines.info(ws, cfg.raw),
+        "guidelines": guidelines.info(ws, cfg),
         "reports": sorted(str(p) for p in (paths.work / "reports").glob("*")) if (paths.work / "reports").is_dir() else [],
         "helpers": dict(s, ask=not s["set"], calls={r: helpers.for_role(s, r) for r in helpers.ROLES}),
         "files": paths.as_dict(),
