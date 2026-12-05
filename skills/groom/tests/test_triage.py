@@ -530,6 +530,22 @@ class Intake(Base):
         self.assertTrue(any(e["kind"] == "intake" for e in events.read(self.feature)))
         self.assertEqual(triage_cli.idea_of(self.feature)["text"], "Let support add a note to any order.")
 
+    def test_a_changed_idea_goes_into_requirement_md(self):
+        # trial 1, issue 19: the change of an idea was kept as a question, and requirement.md kept the old text
+        run("--idea", "Let support add a note to any order.", "--title", "Order notes", "--name", "order-notes",
+            ws=self.ws)
+        idea = features.resolve(self.ws, "2")
+        text = run("--changed", "2", "--text", "None should also give an empty string.", ws=self.ws)
+        req = idea.layout.requirement.read_text(encoding="utf-8")
+        self.assertIn("Let support add a note to any order.", req)
+        self.assertIn("None should also give an empty string.", req)
+        self.assertIn("IDEA-2", text)
+        st = json.loads(idea.layout.triage_json.read_text())
+        self.assertEqual(st["idea"]["changes"][0]["text"], "None should also give an empty string.")
+        self.assertTrue(any("The idea changed" in e["text"] for e in events.read(idea)))
+        # a tracker feature: the change belongs in the tracker
+        self.assertIn("from a tracker", run("--changed", "1", "--text", "x y", ws=self.ws, code=2))
+
     def test_v2_only_commands_are_refused_on_a_v1_feature(self):
         v1 = self.ws / "002-PAY-200-old"
         (v1 / "requirements").mkdir(parents=True)

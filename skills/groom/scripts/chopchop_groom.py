@@ -1047,7 +1047,8 @@ def build_parser():
     p.add_argument("--scope", action="store_true", help="v2: start scope.md, or check it")
     p.add_argument("--verdict", help="v2, with --answer: fits (keep the story) or extra (the answer cuts it)")
     p.add_argument("--feedback", metavar="NOTES", help="v2: a person's notes on the scope")
-    p.add_argument("--changed", action="store_true", help="v2: the stories changed in the tracker")
+    p.add_argument("--changed", action="store_true",
+                   help="v2: the stories changed in the tracker; for an idea, give the change with --text")
     p.add_argument("--approve", metavar="NAME")
     p.add_argument("--note", action="append", help="with --approve: a note; can repeat")
     p.add_argument("--status", action="store_true")

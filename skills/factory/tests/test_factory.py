@@ -339,6 +339,17 @@ class IntentTest(Base):
         none = Path(self.tmp.name) / "none" / "_chopchop"
         self.assertIn("Kind:     setup", run("--where", "PAY-1", "--no-dashboard", ws=none))
 
+    def test_nothing_typed_carries_on_with_the_only_open_feature(self):
+        # trial 1, issue 18: one feature done, one open, and it still asked "which one?"
+        second = features.new_folder(self.ws, 2, "IDEA-2", "Second")
+        second.mkdir(parents=True)
+        (second / "requirement.md").write_text(features.render_front_matter({"epic": "IDEA-2", "title": "Second"})
+                                               + "# IDEA-2 Second\n\nAn idea.\n")
+        self.assertEqual(self.where("")["kind"], "list")          # both still open
+        run("--drop", "1", "--why", "Not now.", ws=self.ws)
+        d = self.where("")
+        self.assertEqual((d["kind"], d["number"]), ("feature", 2))
+
     def test_a_number_picks_the_feature(self):
         d = self.where("drop 1")
         self.assertEqual((d["kind"], d["number"]), ("drop", 1))

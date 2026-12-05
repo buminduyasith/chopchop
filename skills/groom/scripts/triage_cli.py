@@ -328,8 +328,50 @@ def cmd_round(args, c):
     return 0
 
 
+STORIES_SCRIPT = Path(__file__).resolve().parents[2] / "stories" / "scripts" / "chopchop_stories.py"
+
+
+def is_idea(c):
+    return bool(c.state.get("idea")) or str(c.feature.epic or "").upper().startswith("IDEA-")
+
+
+def change_idea(c, text):
+    """An idea changed (trial 1, issue 19): the change goes into requirement.md itself, under the idea's
+    own words, so a person reading it sees the idea as it is now. Then --changed checks it again."""
+    import subprocess
+    import sys
+    import tempfile
+    idea = c.state.get("idea") or {}
+    base = idea.get("text") or (c.feature.meta.get("description") if hasattr(c.feature, "meta") else None) or ""
+    changes = list(idea.get("changes") or []) + [{"on": date.today().isoformat(), "text": text}]
+    desc = "\n\n".join([base] + ["Changed on %s: %s" % (x["on"], x["text"]) for x in changes]).strip()
+    title = idea.get("title") or c.title
+    data = {"epic": {"id": c.feature.epic, "title": title, "description": desc, "provider": "idea", "type": "Idea"},
+            "stories": []}
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False)
+        tmp = fh.name
+    try:
+        out = subprocess.run([sys.executable, str(STORIES_SCRIPT), "--ingest", tmp, "--json", "--workspace", str(c.ws)],
+                             capture_output=True, text=True, timeout=60)
+    finally:
+        Path(tmp).unlink()
+    if out.returncode != 0:
+        raise t.UsageError("Could not write the change into requirement.md: %s" % (out.stderr.strip() or out.stdout.strip()))
+    c.state["idea"] = dict(idea, text=base, title=title, changes=changes)
+    c.save()
+    events.log(c.feature, "intake", "The idea changed: %s" % text[:160])
+
+
 def cmd_changed(args, c):
-    """The story changed: compare requirement.md with what triage checked, and open the changed stories again."""
+    """The story changed: compare requirement.md with what triage checked, and open the changed stories again.
+
+    With --text on an idea: the user's words are the change. They go into requirement.md first."""
+    if getattr(args, "text", None):
+        if not is_idea(c):
+            raise t.UsageError("%s comes from a tracker: the change belongs there. Sync it with the stories skill "
+                               "(-rs), then --changed." % c.feature.name)
+        change_idea(c, args.text.strip())
     _, _, hashes = t.requirement(c.fl)
     diff = t.tracker_changes(c.state, hashes)
     if not any(diff.values()):

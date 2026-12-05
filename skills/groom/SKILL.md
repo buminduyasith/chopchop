@@ -66,6 +66,10 @@ the documents yourself: the `chopchop:groomer` agent does.
 
 **The story changed.** Sync it with the stories skill (`-rs <feature>`, then `--ingest`). Then
 `--changed`: it shows what is different, opens only those stories again, and reopens the gate.
+For an idea (no tracker), pass the user's words as the change:
+`python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_groom.py --changed <number> --text "<what changed>"`. It
+writes the change into `requirement.md` under the idea, then checks it again the same way. Never
+keep a changed idea only as a question and answer.
 Show the changes in one line each, then step 2 for the stories in `recheck`.
 
 ## The two modes

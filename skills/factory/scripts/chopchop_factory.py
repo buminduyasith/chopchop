@@ -129,6 +129,15 @@ def intent_of(ws, text):
     return None
 
 
+def still_open(feature):
+    """True when the feature still has a next move (not done and not dropped, or done with lessons open)."""
+    try:
+        st = stage.read(feature)
+    except Exception:  # noqa: BLE001  a feature that cannot be read is shown in the list, not picked
+        return True
+    return bool(st.get("next") or st.get("waiting_on"))
+
+
 def classify(ws, text):
     """Returns {"kind": feature|epic|idea|list|empty|choose|intent, ...}."""
     hit = intent_of(ws, text) if text else None
@@ -140,6 +149,9 @@ def classify(ws, text):
             return {"kind": "empty"}
         if len(found) == 1:
             return {"kind": "feature", "feature": found[0]}
+        live = [f for f in found if still_open(f)]
+        if len(live) == 1:  # the rest are done or dropped: carry on with the one that still needs something
+            return {"kind": "feature", "feature": live[0]}
         return {"kind": "list", "features": found}
 
     key = features.normalize_key(text)
