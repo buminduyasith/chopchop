@@ -321,6 +321,24 @@ class IntentTest(Base):
                      "Drop support for old browsers", "Notify the customer when the ticket was updated by support"):
             self.assertEqual(self.where(text)["kind"], "idea", text)
 
+    def test_a_key_a_link_an_idea_and_nothing(self):
+        epic = self.feature.meta.get("epic")
+        self.assertEqual(self.where("PAY-999")["kind"], "epic")
+        link = self.where("https://acme.atlassian.net/browse/PAY-998")
+        self.assertEqual(link["kind"], "epic")
+        self.assertEqual(self.where("let support give a refund with a reason")["kind"], "idea")
+        self.assertEqual(self.where("")["kind"], "feature")          # nothing, one feature: carry on with it
+        if epic:
+            self.assertEqual(self.where(str(epic))["kind"], "feature")
+        out = run("--where", "PAY-999", "--no-dashboard", ws=self.ws)
+        self.assertIn("Kind:     new epic", out)
+        empty = Path(self.tmp.name) / "empty" / "_chopchop"
+        (empty / "features").mkdir(parents=True)
+        (empty / "chopchop.yaml").write_text(self.cfg_text.replace("../", "../../s/"))
+        self.assertIn("Kind:     empty", run("--where", "", "--no-dashboard", ws=empty))
+        none = Path(self.tmp.name) / "none" / "_chopchop"
+        self.assertIn("Kind:     setup", run("--where", "PAY-1", "--no-dashboard", ws=none))
+
     def test_a_number_picks_the_feature(self):
         d = self.where("drop 1")
         self.assertEqual((d["kind"], d["number"]), ("drop", 1))
