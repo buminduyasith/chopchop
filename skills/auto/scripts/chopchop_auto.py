@@ -1459,8 +1459,12 @@ def cmd_finish(args, ws):
         else:
             title, pr_file, _ = write_pr_file(run, name, done)
             row.update(title=title, pr_file=str(pr_file))
+            refused = gitops.push_refused(r["build_branch"], st.get("base_branch")) or (
+                r["build_branch"] == st.get("feature_branch") and "the build branch is the feature branch")
             if not r["online"]:
                 row["result"] = "not pushed: no origin remote"
+            elif refused:
+                row["result"] = "not pushed: %s" % refused
             else:
                 code, out, err = chopchop_code.git(Path(r["path"]), "push", "-u", "origin", r["build_branch"])
                 if code != 0:

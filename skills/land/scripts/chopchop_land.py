@@ -675,7 +675,11 @@ def run_checks(ctx, repo, path):
 
 
 def push(ctx, p, path):
-    """Push the PR branch. Never forced. A refused push means someone else pushed: pull them in first."""
+    """Push the PR branch. Never forced, never the base branch. A refused push means someone else pushed:
+    pull them in first."""
+    refused = gitops.push_refused(p.get("branch"), p.get("into") or ctx.cfg.land().get("pr_into"))
+    if refused:
+        raise UsageError(refused + ".")
     code, out, err = git(path, "push", "origin", "HEAD:refs/heads/%s" % p["branch"])
     if code != 0:
         raise UsageError("The push of %s was refused (%s). Someone else may have pushed: run --sync %s first. "
@@ -1159,6 +1163,11 @@ def cmd_post(args, ctx):
     for c in ready:
         if not (args.yes or state.may_post(c, mode)):
             held.append(c)
+            continue
+        risk = c.get("risk") or replies.risk_of(c.get("body"))
+        if not args.yes and c.get("verdict") in ("decline", "part") and risk:
+            c.update(state="to_you", verdict="to_you", suggested=c.get("verdict"),
+                     why="%s It is about %s. chopchop never declines that by itself." % (c.get("why") or "", risk))
             continue
         bad = replies.check_reply(c["verdict"], c["reply"])
         if bad or "{commit}" in str(c["reply"]):

@@ -5,6 +5,8 @@ token. Replies are posted only as land.replies allows, and a decline on a securi
 comment is never posted by itself (the land tests run those flows; here the rule is checked where it
 lives)."""
 
+import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -18,6 +20,17 @@ sys.path.insert(0, str(SKILLS / "tasks" / "scripts"))
 sys.path.insert(0, str(SKILLS / "land" / "scripts"))
 
 from chopchoplib import gitops  # noqa: E402
+
+
+def land_helpers():
+    """The land skill's own test helpers (fake gh, a repo with a bare remote, a v2 feature)."""
+    spec = importlib.util.spec_from_file_location("land_test_helpers", SKILLS / "land" / "tests" / "helpers.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+LAND = land_helpers()
 
 
 def scripts():
@@ -76,6 +89,34 @@ class PushTest(unittest.TestCase):
             self.assertFalse(gitops.push(self.repo, name)[0], name)
         self.assertTrue(gitops.push(self.repo, "feature/X-1-a", base="release/2")[0])
 
+    def test_push_refused_names_the_reason(self):
+        self.assertIsNone(gitops.push_refused("feature/X-1-a", "dev"))
+        self.assertIn("base branch", gitops.push_refused("Release/2", "release/2"))
+        for name in ("", None, "main", "dev", "hotfix"):
+            self.assertIsNotNone(gitops.push_refused(name, "release/2"), name)
+
+    def test_land_never_pushes_its_base_branch(self):
+        class Cfg:
+            def land(self):
+                return {"pr_into": "release/2"}
+
+        class Ctx:
+            cfg = Cfg()
+            logged = []
+
+            def log(self, *a, **k):
+                self.logged.append(a)
+
+        before = git(self.repo, "ls-remote", "--heads", "origin")
+        for p in ({"branch": "release/2", "into": "release/2", "repo": "r", "id": "r#1"},
+                  {"branch": "release/2", "into": None, "repo": "r", "id": "r#1"},
+                  {"branch": "main", "into": "release/2", "repo": "r", "id": "r#1"}):
+            with self.assertRaises(LAND.cl.UsageError) as e:
+                LAND.cl.push(Ctx(), p, self.repo)
+            self.assertIn("never", str(e.exception))
+        self.assertEqual(Ctx.logged, [])
+        self.assertEqual(git(self.repo, "ls-remote", "--heads", "origin"), before)
+
 
 class LandRulesTest(unittest.TestCase):
     def test_reply_rules_live_in_the_script(self):
@@ -90,6 +131,58 @@ class LandRulesTest(unittest.TestCase):
         from landlib import gh
         out = gh.scrub("error: ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 is bad")
         self.assertNotIn("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", out)
+
+
+class PostGuardTest(LAND.Base):
+    """Even when a decline on a security, money or data comment reached reply_ready (a hand-edited
+    land.json, or a body that changed), --post with land.replies all does not post it."""
+
+    def test_a_risky_decline_is_never_posted_by_itself(self):
+        decline = "Not changing this. src/refund.py:2 already returns the reason as given, and spec.md R2 allows it."
+        self.set_pr(draft=False, checks=[LAND.check("build")], threads=[LAND.inline(2001, "asha", "This name is odd.")])
+        self.run_land("--start", "1")
+        self.run_land("--pack")
+        triage = self.root / "triage.json"
+        triage.write_text(json.dumps({"mode": "land", "groups": [], "items": {"app#12:r2001": {
+            "verdict": "decline", "why": "Read the code.", "reply": decline, "group": None, "risk": None,
+            "changes_design": False, "follow_up": None,
+            "facts": [{"kind": "code", "ref": "app/src/refund.py:2", "says": "It is returned as given."}]}}}))
+        self.run_land("--triage", str(triage))
+        land_json = self.fpath / "work" / "land.json"
+        land = json.loads(land_json.read_text())
+        c = land["comments"][0]
+        self.assertEqual(c["state"], "reply_ready")
+        c["body"] = "This writes the card token to the log."
+        land_json.write_text(json.dumps(land))
+        self.run_land("--post")
+        self.assertEqual(self.posts(), [])
+        c = self.land()["comments"][0]
+        self.assertEqual((c["state"], c["suggested"]), ("to_you", "decline"))
+        self.assertIn("never declines", c["why"])
+
+
+class SkillTextTest(unittest.TestCase):
+    """The rules stay written where the agents read them."""
+
+    def text(self, rel):
+        return (SKILLS.parent / rel).read_text(encoding="utf-8").lower()
+
+    def test_conductors_say_the_never_rules(self):
+        for rel in ("skills/factory/SKILL.md", "skills/land/SKILL.md", "skills/comments/SKILL.md"):
+            t = " ".join(self.text(rel).split())
+            for words in ("force-push", "base branch", "token"):
+                self.assertIn(words, t, "%s does not say never %s" % (rel, words))
+            self.assertRegex(t, r"never (merge|open, merge)", rel)
+
+    def test_builder_never_pushes_merges_or_reads_a_token(self):
+        t = " ".join(self.text("agents/builder.md").split())
+        never = t.split("## never", 1)[1]
+        for words in ("push", "merge", "token", "gh"):
+            self.assertIn(words, never)
+
+    def test_triager_posts_nothing(self):
+        t = " ".join(self.text("agents/triager.md").split())
+        self.assertIn("never post anything", t)
 
 
 if __name__ == "__main__":

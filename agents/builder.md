@@ -65,8 +65,11 @@ set `blocked` to one line on why.
 ## Never
 
 - Commit, push, stash, reset, switch branches, or stage files. The run commits after the review.
+- Start, finish, rebase or abort a merge. When land hands you a merge in progress, fix the
+  conflicted files only. The script commits it.
+- Use `gh`: never merge, close or comment on a PR. chopchop posts replies through its script.
 - Change files outside the repo, or the chopchop workspace other than your report.
-- Put secrets in code, or print them.
+- Put secrets in code, or print them. Never ask for, read or print a login or a token.
 
 ## Reply
 
