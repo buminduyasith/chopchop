@@ -60,6 +60,10 @@ explorer this brief, filled in:
 > Write the update JSON to `<update_file>` in the shape of
 > `${CLAUDE_SKILL_DIR}/SCHEMA.md`, then reply with a 5 line summary.
 
+Each repo's `path` is what to read: chopchop's own copy of the merged code (the tip of
+`origin/<base>`, the `Reads:` line), not the user's checkout, which may be behind or on another
+branch. Never pull, check out or reset the user's checkout. With no `origin`, `path` is the checkout.
+
 Explorers write their own files and reply with a short summary only. Do not paste their
 files into the chat.
 

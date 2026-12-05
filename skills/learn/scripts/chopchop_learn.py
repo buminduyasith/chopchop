@@ -31,7 +31,7 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "systemmap.py").is_file():
     sys.exit("Error: learn needs the tasks skill next to it (%s not found)." % TASKS_SCRIPTS)
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import helpers, layout, systemmap  # noqa: E402
+from chopchoplib import gitops, helpers, layout, systemmap  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 
@@ -42,11 +42,50 @@ class UsageError(Exception):
     pass
 
 
+MAP_TREES = "_map"
+
+
 def repos(cfg, ws):
     """{name: full path} of every repo in chopchop.yaml. cfg is the Config."""
     if not cfg.repos_listed():
         raise UsageError("chopchop.yaml has no repos. Run /chopchop:init first.")
     return {name: Path(r.path).resolve() for name, r in cfg.repos().items()}
+
+
+def base_tree(ws, name, path, base, make=True):
+    """(the folder to map, what it is). The map is of the merged code: the tip of origin/<base>, fetched and
+    checked out detached in chopchop's own worktree (.worktrees/_map/<repo>). The user's checkout is never
+    moved or changed: it may be on another branch, or behind (trial 1 round 2, issue 27). With no origin
+    or no base branch there, the checkout itself is mapped."""
+    path = Path(path)
+    if not base or not gitops.is_repo(path) or not gitops.has_remote(path, "origin"):
+        return path, None
+    gitops.git(path, "fetch", "-q", "origin", "refs/heads/%s:refs/remotes/origin/%s" % (base, base))
+    code, sha, _ = gitops.git(path, "rev-parse", "-q", "--verify", "refs/remotes/origin/%s^{commit}" % base)
+    if code != 0 or not sha:
+        return path, None
+    tree = layout.workspace(ws).worktrees_dir / MAP_TREES / name
+    if gitops.is_repo(tree):
+        code = gitops.git(tree, "checkout", "-q", "--detach", sha)[0]
+    elif make:
+        tree.parent.mkdir(parents=True, exist_ok=True)
+        code = gitops.git(path, "worktree", "add", "-q", "--detach", str(tree), sha)[0]
+    else:
+        return path, None
+    return (tree, "origin/%s at %s" % (base, sha[:7])) if code == 0 else (path, None)
+
+
+def drop_trees(ws, paths):
+    """Remove chopchop's map worktrees once the map is written. Never touches the user's checkout."""
+    root = layout.workspace(ws).worktrees_dir / MAP_TREES
+    for name, path in paths.items():
+        tree = root / name
+        if tree.is_dir():
+            gitops.git(path, "worktree", "remove", str(tree))
+    try:
+        root.rmdir()
+    except OSError:
+        pass
 
 
 def work_dir(ws):
@@ -66,8 +105,10 @@ def prepare(ws, cfg, only=None):
     for name, path in paths.items():
         if only and name not in only:
             continue
-        fact = systemmap.repo_facts(name, path, m["repos"].get(name))
-        fact["update_file"] = str(work / ("%s.json" % name))
+        where, reads = base_tree(ws, name, path, cfg.base_branch())
+        fact = systemmap.repo_facts(name, where, m["repos"].get(name))
+        fact.update(update_file=str(work / ("%s.json" % name)), checkout=str(path),
+                    reads=reads or "your checkout (no origin/%s to read)" % (cfg.base_branch() or "base"))
         out.append(fact)
     return {"workspace": str(ws), "map": str(systemmap.path_of(ws)), "map_exists": systemmap.path_of(ws).is_file(),
             "work": str(work), "repos": out,
@@ -89,11 +130,13 @@ def write(ws, cfg, files):
         errors, warnings = systemmap.validate(update, set(paths), merged)
         if errors:
             raise UsageError("%s has problems, nothing was written:\n  - %s" % (f, "\n  - ".join(errors)))
-        facts = {name: systemmap.repo_facts(name, paths[name], merged["repos"].get(name))
+        facts = {name: systemmap.repo_facts(name, base_tree(ws, name, paths[name], cfg.base_branch(), make=False)[0],
+                                            merged["repos"].get(name))
                  for name in update.get("repos") or {}}
         merged = systemmap.merge(merged, update, facts)
         notes += ["%s: %s" % (Path(f).name, w) for w in warnings]
     path = systemmap.save(ws, merged)
+    drop_trees(ws, paths)
     return {"map": str(path), "md": str(path.parent / systemmap.MD_FILE), "warnings": notes,
             "repos": len(merged["repos"]), "nodes": len(merged["nodes"]), "links": len(merged["links"])}
 
@@ -104,7 +147,7 @@ def status(ws, cfg):
     rows = []
     for name, path in paths.items():
         known = (m or {}).get("repos", {}).get(name)
-        fact = systemmap.repo_facts(name, path, known)
+        fact = systemmap.repo_facts(name, base_tree(ws, name, path, cfg.base_branch(), make=False)[0], known)
         rows.append({"repo": name, "mode": fact["mode"], "learned": (known or {}).get("learned"),
                      "behind": fact.get("behind"), "changed": fact.get("changed_count", 0),
                      "owners": (known or {}).get("owners") or (fact.get("owners") or {}).get("repo", [])})
@@ -123,6 +166,8 @@ def print_prepare(d):
         elif f["mode"] == "missing":
             extra = "not a git repo: %s" % f["path"]
         owners = ", ".join((f.get("owners") or {}).get("repo") or []) or "no CODEOWNERS"
+        if f.get("reads"):
+            print("Reads:    %-20s %s, in %s" % (f["name"], f["reads"], f["path"]))
         print("Repo:     %-20s %-8s %s%s" % (f["name"], f["mode"], extra,
                                           "" if f["mode"] == "missing" else " · owners: %s" % owners))
     if d["to_read"]:
