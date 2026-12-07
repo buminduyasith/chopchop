@@ -2,6 +2,7 @@
 name: comments
 description: Use for ANY request about pull request or merge request review comments, from GitHub, a link, or a file of comments another tool exported. Read every review comment on a feature's pull requests and explain each one in simple English. Finds the feature and its PRs by itself, groups comments that have the same root cause (across PRs and repos), says which are real problems, which are false positives and which are fair but not for this PR, plans the fixes so one fix never undoes another, and drafts the replies. --fix fixes what the person chose on the PR's own branch. --watch keeps listening until the PRs are merged. Use it even when the comments are in a file (it ingests them) and even for a few comments, because it keeps the state the dashboard shows. Use when the user asks to explain or answer review comments, PR comments, "address the review", "what did the reviewers say", "reply to the reviewers", "fix the review comments", or runs comments.
 argument-hint: "[feature or PR link] [--fix] [--watch] | --status | --replies | --stop"
+user-invocable: false
 ---
 
 # Comments

@@ -184,7 +184,7 @@ class Steps(Base):
         self.assertIn("--branch 2 --create", self.brief("002-tasks-1.md"))
         self.cut(2)                                               # the tasks writer finished
         outputs.append(self.nxt())
-        self.assertIn("run /chopchop:auto 2 here", outputs[-1])
+        self.assertIn("run the auto skill 2 here", outputs[-1])
         self.assertEqual(self.item(1)["step"], "building")
         self.auto(2, finished="2026-11-28T10:00:00", prs={"app": PR})
         outputs.append(self.nxt())
@@ -305,7 +305,7 @@ class Steps(Base):
     def test_building_step_resumes_from_auto_status(self):
         self.make_list("building")
         self.auto(2, current="T03")
-        self.assertIn("run /chopchop:auto 2 here", self.nxt())
+        self.assertIn("run the auto skill 2 here", self.nxt())
         self.assertEqual(self.item(1)["step"], "building")
         self.auto(2, finished="2026-11-28T10:00:00", prs={"app": PR})
         out = self.nxt()
@@ -491,7 +491,7 @@ class Steps(Base):
     def test_building_line_says_no_start_question_and_no_pause(self):
         self.make_list("building")
         out = self.nxt()
-        for words in ("/chopchop:auto 2 here with --no-pause", "no Start? question", "no --step or --wave pause",
+        for words in ("the auto skill 2 here with --no-pause", "no Start? question", "no --step or --wave pause",
                       "When it reports a stopped task, do not ask: run --next"):
             self.assertIn(words, out)
 
@@ -517,7 +517,7 @@ class Steps(Base):
         self.assertEqual(self.item(1)["step"], "tasks")
         git(self.repos["app"], "add", "notes.txt")
         git(self.repos["app"], "commit", "-q", "-m", "notes")
-        self.assertIn("run /chopchop:auto 2 here", self.nxt())
+        self.assertIn("run the auto skill 2 here", self.nxt())
         self.assertEqual(self.item(1)["step"], "building")
 
     def test_agent_lines_name_model_and_effort_from_the_config(self):
@@ -613,7 +613,7 @@ class ItemNumbers(Base):
         self.docs(3, mark=False)
         self.assertIn("then --reviewed 2 --by chopchop:reviewer", self.nxt())
         self.edit(2, step="building")
-        self.assertIn("run /chopchop:auto 3 here", self.nxt())   # auto takes the feature
+        self.assertIn("run the auto skill 3 here", self.nxt())   # auto takes the feature
         self.auto(3, stopped=("T02", "the tests fail"))
         self.assertIn("Do:       --skip 2", self.nxt())          # skip takes the item
 

@@ -2,7 +2,7 @@
 """Diagram: check and draw the two design diagrams of a feature.
 
 Usage
-  chopchop_diagram.py --check [REF] [--json]       check design/architecture.json and design/flow.json
+  chopchop_diagram.py --check [REF] [--json]       check architecture.json and flow.json (work/design/, or v1 design/)
   chopchop_diagram.py --draw [REF] [--open]        check, then write work/diagrams.md (--open: start the dashboard)
   chopchop_diagram.py --mermaid [REF]              print the Mermaid copies that go in design.md
   chopchop_diagram.py --check --arch FILE [--flow FILE]   any files, no feature needed
@@ -32,9 +32,10 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "diagrams.py").is_file():
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
 from chopchoplib import board, diagrams, features, plain  # noqa: E402
-from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
-from chopchoplib.requirements import requirement_items, story_ids  # noqa: E402
+from chopchoplib.requirements import feature_items, requirement_items, story_ids  # noqa: E402,F401
 
 PREVIEW = "diagrams.md"
 
@@ -64,13 +65,14 @@ def sources(args):
         return {"arch": Path(args.arch) if args.arch else None, "flow": Path(args.flow) if args.flow else None,
                 "repos": None, "stories": None, "known": None, "out": out, "ws": None}
     ws = find_workspace(args.workspace)
-    cfg = load_config(ws)
+    cfg = configlib.load(ws)
     feature = features.resolve(ws, args.ref)
-    items = requirement_items(feature.file) if feature.file.is_file() else []
-    repos = cfg.get("repos")
-    return {"arch": feature.path / "design" / "architecture.json", "flow": feature.path / "design" / "flow.json",
-            "repos": set(repos) if isinstance(repos, dict) else None, "stories": story_ids(items) if items else None,
-            "known": {r["id"] for r in items} if items else None, "out": feature.path / "work", "ws": ws}
+    fl = feature.layout
+    items = feature_items(feature) if feature.file.is_file() else []
+    repos = set(cfg.repos()) if cfg.repos_listed() else None
+    return {"arch": fl.architecture, "flow": fl.flow,
+            "repos": repos, "stories": story_ids(items) if items else None,
+            "known": {r["id"] for r in items} if items else None, "out": fl.work, "ws": ws}
 
 
 # --------------------------------------------------------------------------- check

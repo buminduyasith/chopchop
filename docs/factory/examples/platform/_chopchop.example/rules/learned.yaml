@@ -1,0 +1,9 @@
+# rules/learned.yaml: rules chopchop learned from past work. You said yes to each one.
+# Change or delete any of them. Each one says where it came from.
+
+rules:
+  - id: R1                      # fixed, so removing a rule above it never renames this one
+    repo: payments-api
+    for: "src/**/controller/**"
+    rule: A new endpoint has a test for a caller who has no rights.
+    from: PR 212, a lead's comment, 2026-12-10

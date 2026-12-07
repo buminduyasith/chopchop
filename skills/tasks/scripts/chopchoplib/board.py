@@ -4,13 +4,14 @@ Both start with a Summary. The live dashboard (the dashboard skill) shows them a
 open_dashboard() starts it for the --open option of design, spec, tasks and diagram.
 """
 
+import os
 import subprocess
 import sys
 import tempfile
 from datetime import datetime
 from pathlib import Path
 
-from . import plain
+from . import layout, plain
 from .features import render_front_matter
 from .tasks import STATUS_TITLES, STATUSES, as_list, find_section, waiting_on
 
@@ -73,9 +74,10 @@ def render_plan(feature, tasks, plan_meta, sources, notes, base=None):
 
     lines += ["## Design", ""]
     if sources:
+        fl = layout.feature(feature)
         for s in sources:
-            lines.append("- [%s](../design/%s), copied %s from `%s`" % (
-                s["file"], s["file"], s["copied"][:10], s["from"]))
+            link = os.path.relpath(str(fl.source(s["file"])), str(fl.tasks_dir)).replace(os.sep, "/")
+            lines.append("- [%s](%s), copied %s from `%s`" % (s["file"], link, s["copied"][:10], s["from"]))
     else:
         lines.append("_No design files copied._")
     lines += ["", "## Notes", "", (notes or "").strip() or NOTES_HINT, ""]
@@ -94,7 +96,7 @@ def read_notes(plan_text):
 
 
 def auto_cell(a):
-    """What /chopchop:auto did to one task, in a few words."""
+    """What the auto skill did to one task, in a few words."""
     if not a:
         return "-"
     state = a.get("state") or "-"
@@ -127,7 +129,7 @@ def render_status(feature, tasks, auto=None):
     counts = {s: sum(1 for t in tasks if t.get("status") == s) for s in STATUSES}
     lines = ["# Status · %s" % feature.name, "",
              "_Written by chopchop from the task files. Do not edit. Change a status with "
-             "`/chopchop:tasks --set <task> <status>`._", "",
+             "The tasks skill (`--set <task> <status>`)._", "",
              plain.summary_block(status_points(tasks, counts, auto))]
     for s in STATUSES:
         group = [t for t in tasks if t.get("status") == s]

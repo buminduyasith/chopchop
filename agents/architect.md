@@ -48,6 +48,9 @@ At most 5 lines: the path, the number of choices, and your picks in one line eac
 
 - Read only, except the output file. No builds, no installs, no pushes.
 - Do not start other helpers.
+- When the brief names a team rules file, read it first. No option breaks a `must` rule.
+- Never invent release or process steps the repo does not have (a PR label, a version bump, a
+  release note tool). Name one only when you found it in the repo, with its file.
 - Simple English in every text field: short sentences, everyday words, no long dashes. The
   script writes options.md from your file, with a Summary on top.
 - When the brief names a `brief.md` or `grooming.md`, read them first. The brief wins on what

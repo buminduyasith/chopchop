@@ -1,7 +1,7 @@
 """Where the review comments of a feature (or of one loose PR) live, and how to find the right one.
 
   <feature>/work/comments/              prs.json  threads.json  triage.json  pack.md  replies.md  fix/
-  <feature>/comments.md                 the report people read
+  <feature>/comments.md                 the report people read (v2: <feature>/work/comments.md)
   _chopchop/prs/<owner>-<repo>-<n>/     the same, for a PR that belongs to no feature
 """
 
@@ -13,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
-from chopchoplib import features
+from chopchoplib import features, layout
 from chopchoplib import tasks as tasklib
 
 PRS, THREADS, TRIAGE = "prs.json", "threads.json", "triage.json"
@@ -149,13 +149,20 @@ def new_pr(parsed, repo):
 # --------------------------------------------------------------------------- the store
 
 
+def comments_dir(root):
+    """work/comments/ of a feature folder or of a loose PR folder (chopchoplib/layout.py)."""
+    return layout.feature(root).comments_dir
+
+
 class Store:
     """The comment files of one feature, or of one loose PR."""
 
     def __init__(self, ws, root, feature=None):
         self.ws, self.root, self.feature = Path(ws), Path(root), feature
-        self.dir = self.root / "work" / "comments"
-        self.report = self.root / REPORT
+        self.dir = comments_dir(self.root)
+        fl = layout.feature(self.root)
+        # v1 and loose PRs: comments.md on top. v2: work/comments.md (land.md is the land report there)
+        self.report = fl.work / REPORT if fl.is_v2 else self.root / REPORT
         self.reload()
 
     def reload(self):
@@ -207,7 +214,7 @@ class Store:
         return {t["id"]: t for t in self.threads["threads"]}
 
     def auto(self):
-        data = read_json(self.root / "work" / "auto.json")
+        data = read_json(layout.feature(self.root).auto)
         return data if isinstance(data, dict) else {}
 
     def save_prs(self):
@@ -252,7 +259,7 @@ def feature_prs(feature):
             seen.add(key)
             out.append({"url": str(url).strip(), "repo": repo, "source": source})
 
-    auto = read_json(feature.path / "work" / "auto.json")
+    auto = read_json(layout.feature(feature).auto)
     if isinstance(auto, dict) and isinstance(auto.get("repos"), dict):
         for name, r in auto["repos"].items():
             if isinstance(r, dict) and r.get("pr"):
@@ -264,14 +271,14 @@ def feature_prs(feature):
 
 
 def stored_prs(root):
-    data = read_json(Path(root) / "work" / "comments" / PRS)
+    data = read_json(comments_dir(root) / PRS)
     return [p for p in (data or {}).get("prs") or [] if isinstance(p, dict)] if isinstance(data, dict) else []
 
 
 def feature_branches(feature):
     """The feature branch and the build branches of a feature, plus the head branches of its PRs."""
     names = set()
-    auto = read_json(feature.path / "work" / "auto.json")
+    auto = read_json(layout.feature(feature).auto)
     if isinstance(auto, dict):
         names.add(auto.get("feature_branch"))
         for r in (auto.get("repos") or {}).values():
@@ -283,10 +290,10 @@ def feature_branches(feature):
 
 
 def loose_stores(ws):
-    folder = Path(ws) / LOOSE_DIR
+    folder = layout.workspace(ws).loose_prs_dir
     if not folder.is_dir():
         return []
-    return sorted(p for p in folder.iterdir() if (p / "work" / "comments" / PRS).is_file())
+    return sorted(p for p in folder.iterdir() if (comments_dir(p) / PRS).is_file())
 
 
 def knows_url(root, feature, key):
@@ -311,13 +318,13 @@ def find_store(ws, ref=None, cwd=None, create=False):
         for f in all_features:
             if knows_url(f.path, f, key):
                 return Store(ws, f.path, f)
-        root = ws / LOOSE_DIR / loose_slug(parsed)
-        if not create and not (root / "work" / "comments" / PRS).is_file():
+        root = layout.workspace(ws).loose_prs_dir / loose_slug(parsed)
+        if not create and not (comments_dir(root) / PRS).is_file():
             raise UsageError("No comments are stored for %s yet. Add it first: --pr %s" % (parsed["url"], parsed["url"]))
         return Store(ws, root)
     if ref:
-        if (ws / LOOSE_DIR / ref / "work" / "comments" / PRS).is_file():
-            return Store(ws, ws / LOOSE_DIR / ref)
+        if (comments_dir(layout.workspace(ws).loose_prs_dir / ref) / PRS).is_file():
+            return Store(ws, layout.workspace(ws).loose_prs_dir / ref)
         if not all_features:
             raise UsageError("No feature or stored PR matches '%s' in %s." % (ref, ws))
         f = features.resolve(ws, ref)
@@ -334,7 +341,7 @@ def find_store(ws, ref=None, cwd=None, create=False):
     if len(with_prs) == 1:
         return with_prs[0]
     if not with_prs:
-        raise UsageError("No feature has a PR yet. Open the PRs with /chopchop:auto, or add one: --pr <link>.")
+        raise UsageError("No feature has a PR yet. Open the PRs with the auto skill, or add one: --pr <link>.")
     rows = ["  %-28s %d PR(s)" % (s.ref if not s.feature else "%03d %s" % (s.feature.number, s.feature.name),
                                   len(s.prs["prs"]) or len(feature_prs(s.feature) if s.feature else []))
             for s in with_prs]

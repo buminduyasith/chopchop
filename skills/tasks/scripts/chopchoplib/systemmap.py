@@ -25,7 +25,7 @@ from collections import Counter
 from datetime import date, datetime
 from pathlib import Path
 
-from . import plain
+from . import layout, plain
 from .cite import CITE_RE
 
 SYSTEM_DIR = "system"
@@ -44,7 +44,8 @@ MAX_CHANGED = 200
 
 
 def path_of(ws):
-    return Path(ws) / SYSTEM_DIR / MAP_FILE
+    """notes/system-map.json, or v1 system/system-map.json when only that exists (layout.py)."""
+    return layout.workspace(ws).system_map_json
 
 
 def load(ws):

@@ -13,6 +13,7 @@ SKILLS = HERE.parents[1]
 sys.path.insert(0, str(HERE.parent / "scripts"))
 
 import chopchop_init  # noqa: E402  (puts tasks' scripts on the path too)
+from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import load_config, parse_yaml  # noqa: E402
 
 sys.path.insert(0, str(SKILLS / "code" / "scripts"))
@@ -100,7 +101,9 @@ class DetectTest(Base):
         self.cli("--write", self.answers())
         data = json.loads(self.cli("--detect", "--json"))
         self.assertEqual(data["existing_workspace"], str(self.root / "_chopchop"))
-        self.assertEqual(data["existing_config"]["base_branch"], "dev")
+        self.assertEqual(data["existing_config"]["project"]["base_branch"], "dev")
+        self.assertEqual(data["existing_shape"], "new")
+        self.assertEqual(data["existing_layout"], 2)
 
 
 class DetectWorkspaceRuleTest(Base):
@@ -160,39 +163,43 @@ class WriteTest(Base):
         out = self.cli("--write", self.answers())
         self.assertIn("Wrote:", out)
         ws = self.root / "_chopchop"
-        cfg = load_config(ws)
-        self.assertEqual(cfg["base_branch"], "dev")
-        self.assertEqual(cfg["team"], "payments")
-        self.assertEqual(cfg["repos"]["payments-api"], {"path": "payments-api", "style": "docs/code-style.md"})
-        self.assertEqual(cfg["repos"]["payments-web"], "payments-web")
-        self.assertNotIn("tracker", cfg)
-        self.assertEqual(cfg["branches"]["feature"], "feature/{key}-{slug}")
+        raw = load_config(ws)
+        self.assertEqual(raw["project"], {"name": "payments", "base_branch": "dev"})
+        self.assertEqual(raw["repos"]["payments-api"], {"path": "../payments-api", "knowledge": ["docs/code-style.md"]})
+        self.assertEqual(raw["repos"]["payments-web"], {"path": "../payments-web"})
+        self.assertNotIn("branches", raw)
         self.assertFalse((self.api / ".gitignore").exists())  # _chopchop is not inside a repo
+        cfg = configlib.load(ws)  # the written file loads with no problem
+        self.assertEqual(cfg.shape, "new")
+        self.assertEqual(cfg.repo("payments-api").path, self.api)
+        self.assertEqual(cfg.repo("payments-api").knowledge, [str(self.api / "docs" / "code-style.md")])
+        self.assertEqual(cfg.base_branch(), "dev")
+        for d in ("features", "rules", "notes", "lessons/inbox"):
+            self.assertTrue((ws / d).is_dir(), d)
 
-        import chopchop_tasks
-        import chopchop_code
-        self.assertEqual(chopchop_tasks.repos_of(cfg, ws)[0], {"payments-api": "payments-api", "payments-web": "payments-web"})
-        styles = chopchop_code.style_files(self.api, cfg["repos"]["payments-api"], ws)
-        self.assertTrue(styles[0]["exists"])
-
-    def test_write_adds_guidelines_placeholder_once(self):
+    def test_write_adds_starter_rules_once(self):
         out = self.cli("--write", self.answers())
-        rules = self.root / "_chopchop" / "guidelines.md"
-        self.assertIn("Rules:     %s (new, placeholders only" % rules, out)
-        self.assertIn("# Code guidelines for every repo", rules.read_text())
-        rules.write_text("# Rules\n\n- No raw SQL.\n")
+        rules = self.root / "_chopchop" / "rules" / "all.yaml"
+        self.assertIn("Rules:     %s (new, no rules yet" % rules, out)
+        starter = parse_yaml(rules.read_text())
+        self.assertEqual((starter["rules"], starter["skip"]), ([], []))
+        self.assertIn('base:\n  "off": []', rules.read_text())
+        self.assertFalse((self.root / "_chopchop" / "guidelines.md").exists())
+        rules.write_text("rules:\n  - for: \"**/*\"\n    rule: No raw SQL.\n")
         self.assertIn("kept as it was", self.cli("--write", self.answers()))
-        self.assertEqual(rules.read_text(), "# Rules\n\n- No raw SQL.\n")
+        self.assertIn("No raw SQL", rules.read_text())
 
     def test_write_inside_repo_ignores_it(self):
         self.cli("--write", self.answers(workspace=str(self.api / "_chopchop")))
         self.assertFalse((self.api / ".gitignore").exists())  # nothing for the user to commit
         self.assertIn("_chopchop/", (self.api / ".git" / "info" / "exclude").read_text())
         self.assertNotIn("_chopchop", git(self.api, "status", "--porcelain"))
-        cfg = load_config(self.api / "_chopchop")
-        self.assertEqual(cfg["repos"]["payments-api"]["path"], ".")
-        self.assertEqual(cfg["repos"]["payments-web"], "../payments-web")
-        self.assertNotIn("tracker", cfg)
+        raw = load_config(self.api / "_chopchop")
+        self.assertEqual(raw["repos"]["payments-api"]["path"], "..")
+        self.assertEqual(raw["repos"]["payments-web"]["path"], "../../payments-web")
+        self.assertNotIn("tracker", raw["project"])
+        cfg = configlib.load(self.api / "_chopchop")
+        self.assertEqual(cfg.repo("payments-web").path, self.web)
 
     def test_write_inside_repo_says_where_it_added_the_line(self):
         out = self.cli("--write", self.answers(workspace=str(self.api / "_chopchop")))
@@ -218,21 +225,29 @@ class WriteTest(Base):
             "team: old\nbase_branch: main\nrepos:\n  payments-api: payments-api\n"
             "branches:\n  feature: \"feat/{key}\"\n  task: \"feat/{key}/{task}\"\n"
             "freshen:\n  run_tests: true\n  token: ${SOME_TOKEN}\n")
-        self.cli("--write", self.answers())
+        out = self.cli("--write", self.answers())
+        self.assertIn("Dropped:   freshen (not a setting any more)", out)
         self.assertIn("team: old", (ws / "chopchop.yaml.bak").read_text())
-        cfg = parse_yaml((ws / "chopchop.yaml").read_text())
-        self.assertEqual(cfg["base_branch"], "dev")
-        self.assertEqual(cfg["branches"], {"feature": "feat/{key}", "task": "feat/{key}/{task}", "build": "feature/{key}/build"})
-        self.assertEqual(cfg["freshen"], {"run_tests": True, "token": "${SOME_TOKEN}"})
+        text = (ws / "chopchop.yaml").read_text()
+        cfg = parse_yaml(text)
+        self.assertEqual(cfg["project"]["base_branch"], "dev")
+        self.assertEqual(cfg["project"]["name"], "payments")  # the answer wins over the old team
+        self.assertEqual(cfg["branches"], {"feature": "feat/{key}", "task": "feat/{key}/{task}"})
+        self.assertNotIn("freshen", cfg)
+        self.assertIn('#   token: "${SOME_TOKEN}"', text)  # kept as a comment, never lost
+        self.assertEqual(configlib.load(ws).branches(), {"feature": "feat/{key}", "task": "feat/{key}/{task}"})
 
     def test_helper_settings_written_and_kept(self):
-        self.cli("--write", self.answers(agents={"max": 2, "model": "sonnet", "effort": "high"}))
-        cfg = load_config(self.root / "_chopchop")
-        self.assertEqual(cfg["agents"], {"max": 2, "model": "sonnet", "effort": "high"})
+        ws = self.root / "_chopchop"
+        self.cli("--write", self.answers(agents={"max": 2, "model": "opus", "effort": "high"}))
+        raw = load_config(ws)
+        self.assertEqual(raw["agents"], {"default": {"model": "opus", "effort": "high"}})
+        self.assertEqual(raw["limits"], {"helpers_at_once": 2})
         self.cli("--write", self.answers())  # a rerun without the question keeps them
-        cfg = load_config(self.root / "_chopchop")
-        self.assertEqual(cfg["agents"]["max"], 2)
-        self.assertEqual((self.root / "_chopchop" / "chopchop.yaml").read_text().count("agents:"), 1)
+        cfg = configlib.load(ws)
+        self.assertEqual(cfg.limit("helpers_at_once"), 2)
+        self.assertEqual(cfg.agent("developer"), {"model": "opus", "effort": "high"})
+        self.assertEqual((ws / "chopchop.yaml").read_text().count("\nagents:"), 1)
         self.assertIn("model must be one of", self.cli("--write", self.answers(agents={"model": "gpt-9"}), code=2))
 
     def test_bad_answers(self):
@@ -257,19 +272,21 @@ class StyleTest(Base):
         (self.web / ".prettierrc").write_text("{}")
         ws = self.root / "_chopchop"
         out = self.cli("--style-skeleton", "payments-web", "--repo-path", str(self.web), "--workspace", str(ws))
-        self.assertIn("style: styles/payments-web.md", out)
-        text = (ws / "styles" / "payments-web.md").read_text()
+        self.assertIn("style: notes/payments-web-style.md", out)
+        text = (ws / "notes" / "payments-web-style.md").read_text()
+        self.assertFalse((ws / "styles").exists())  # trial 1, issue 2: no folder outside the layout
         self.assertIn("**Languages:** TypeScript", text)
         self.assertIn("Prettier", text)
         self.assertIn("## Naming", text)
         self.assertIn("exists", self.cli("--style-skeleton", "payments-web", "--repo-path", str(self.web),
                                          "--workspace", str(ws), code=2))
         self.cli("--write", self.answers(repos=[{"name": "payments-web", "path": str(self.web),
-                                                 "style": "styles/payments-web.md"}]))
-        cfg = load_config(ws)
-        self.assertEqual(cfg["repos"]["payments-web"]["style"], "styles/payments-web.md")
-        import chopchop_code
-        self.assertTrue(chopchop_code.style_files(self.web, cfg["repos"]["payments-web"], ws)[0]["exists"])
+                                                 "style": "notes/payments-web-style.md"}]))
+        raw = load_config(ws)
+        self.assertEqual(raw["repos"]["payments-web"]["knowledge"], ["../_chopchop/notes/payments-web-style.md"])
+        cfg = configlib.load(ws)
+        self.assertEqual(cfg.repo("payments-web").knowledge, [str(ws / "notes" / "payments-web-style.md")])
+        self.assertTrue(Path(cfg.repo("payments-web").knowledge[0]).is_file())
 
 
 class PluginTest(unittest.TestCase):
@@ -283,8 +300,15 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(market["plugins"][0]["source"], {"source": "github", "repo": "buminduyasith/chopchop",
                                                           "ref": "v%s" % manifest["version"]})
         names = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
-        self.assertEqual(names, ["auto", "check", "code", "comments", "dashboard", "design", "diagram", "groom", "init", "learn",
-                                 "list", "review", "run", "spec", "stories", "tasks", "update"])
+        # Other streams add skills (land, lessons), so these must be there, and more may be.
+        need = {"auto", "check", "code", "comments", "dashboard", "design", "diagram", "factory", "groom", "init",
+                "learn", "list", "review", "run", "spec", "stories", "tasks", "update"}
+        self.assertTrue(need <= set(names), sorted(need - set(names)))
+        # Only these show in the slash menu. Every other skill is a helper (docs/factory/PLAN.md section 2).
+        visible = {"factory", "run", "list", "update"}
+        for name in names:
+            front = (SKILLS / name / "SKILL.md").read_text().split("\n---", 1)[0]
+            self.assertEqual("user-invocable: false" not in front, name in visible, name)
         for name in names:
             text = (SKILLS / name / "SKILL.md").read_text()
             self.assertTrue(text.startswith("---\nname: %s\n" % name), name)
@@ -292,7 +316,8 @@ class PluginTest(unittest.TestCase):
             self.assertNotIn("\u2014", text, name)  # no em-dashes
             self.assertNotIn("\u2013", text, name)  # no en-dashes
         agents = sorted(p.stem for p in (root / "agents").glob("*.md"))
-        self.assertEqual(agents, ["architect", "builder", "code-reviewer", "explorer", "groomer", "reviewer", "triager"])
+        need = {"architect", "builder", "code-reviewer", "explorer", "groomer", "reviewer", "triager"}
+        self.assertTrue(need <= set(agents), sorted(need - set(agents)))  # other streams may add agents
         for name in agents:
             text = (root / "agents" / (name + ".md")).read_text()
             self.assertTrue(text.startswith("---\nname: %s\ndescription: " % name), name)

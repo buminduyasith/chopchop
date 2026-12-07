@@ -46,6 +46,16 @@ class GuidelinesTest(unittest.TestCase):
         self.assertEqual(guidelines.path(self.ws, {"guidelines": "team/rules.md"}), self.ws / "team" / "rules.md")
         self.assertEqual(guidelines.path(self.ws, {}), self.ws / "guidelines.md")
 
+    def test_path_from_a_normalized_config(self):
+        from chopchoplib import config as configlib
+        self.ws.mkdir(parents=True, exist_ok=True)
+        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\nguidelines: team/rules.md\n")
+        self.assertEqual(guidelines.path(self.ws, configlib.load(self.ws)), self.ws / "team" / "rules.md")
+        (self.ws / "chopchop.yaml").write_text("project: {name: t, base_branch: dev}\nrepos: {api: ../api}\n")
+        cfg = configlib.load(self.ws)
+        self.assertEqual(guidelines.path(self.ws, cfg), self.ws / "guidelines.md")  # the new shape has none
+        self.assertIsNone(guidelines.active(self.ws, cfg))
+
 
 if __name__ == "__main__":
     unittest.main()

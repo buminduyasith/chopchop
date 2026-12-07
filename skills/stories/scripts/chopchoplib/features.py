@@ -1,22 +1,27 @@
 """Feature folders: numbering and lookup.
 
-Every feature has one folder right under _chopchop/, and each stage has its own subfolder:
+Every feature has one folder. New ones (v2) are in _chopchop/features/, with the documents on top:
+
+  _chopchop/features/001-PAY-120-refunds-for-customers/requirement.md
+
+Older ones (v1) sit right under _chopchop/, with a folder per stage:
 
   _chopchop/001-PAY-120-refunds-for-customers/requirements/requirement.md
-  _chopchop/001-PAY-120-refunds-for-customers/design/...
-  _chopchop/001-PAY-120-refunds-for-customers/tasks/...
 
-The number is given once (highest feature number + 1) and never reused.
+layout.py knows every path of both. The number is given once (highest feature number + 1,
+across both kinds) and never reused.
 """
 
 import json
 import re
 from pathlib import Path
 
+from . import layout
+
 REQUIREMENTS_DIR = "requirements"
 REQUIREMENT_FILE = "requirement.md"
 
-FOLDER_RE = re.compile(r"^(\d{3,})-(.+)$")
+FOLDER_RE = layout.FOLDER_RE
 ISSUE_KEY_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]*-\d+$")
 
 
@@ -30,6 +35,7 @@ class Feature:
         m = FOLDER_RE.match(self.path.name)
         self.number = int(m.group(1))
         self.slug = m.group(2)
+        self.layout = layout.feature(self.path)
         self.meta = read_front_matter(self.file)
 
     @property
@@ -38,16 +44,16 @@ class Feature:
 
     @property
     def file(self):
-        return self.path / REQUIREMENTS_DIR / REQUIREMENT_FILE
+        return self.layout.requirement
 
     @property
     def epic(self):
         # A feature started from a design (tasks --new --epic) keeps its epic in tasks/plan.md.
-        return self.meta.get("epic") or read_front_matter(self.path / "tasks" / "plan.md").get("epic")
+        return self.meta.get("epic") or read_front_matter(self.layout.tasks_dir / "plan.md").get("epic")
 
     def as_dict(self):
         return {"number": "%03d" % self.number, "folder": self.name, "path": str(self.path),
-                "file": str(self.file), "epic": self.epic, "title": self.meta.get("title"),
+                "file": str(self.file), "layout": self.layout.version, "epic": self.epic, "title": self.meta.get("title"),
                 "stories": self.meta.get("stories"), "synced": self.meta.get("synced")}
 
 
@@ -82,11 +88,13 @@ def normalize_key(value):
 
 
 def all_features(workspace):
-    root = Path(workspace)
-    if not root.is_dir():
-        return []
-    found = [Feature(p) for p in root.iterdir() if p.is_dir() and FOLDER_RE.match(p.name)]
-    return sorted(found, key=lambda f: (f.number, f.name))
+    """Every feature, v1 and v2, by number."""
+    return [Feature(p) for p in layout.workspace(workspace).feature_dirs()]
+
+
+def new_folder(workspace, number, epic_key, title):
+    """The path for a new feature folder: v2 (features/) unless the workspace is still v1. Nothing is created."""
+    return layout.workspace(workspace).new_feature_dir(folder_name(number, epic_key, title))
 
 
 def next_number(workspace):

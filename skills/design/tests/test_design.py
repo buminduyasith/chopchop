@@ -414,7 +414,7 @@ class PickAndApproveTest(Base):
         self.assertIn("| 2 | Where does refund status live? | B. A status column on payments | Picked by the lead.", body)
         out = self.design("--approve", "Asha", "--result", "approved")
         self.assertIn("File:     %s" % self.paths.design, out)
-        self.assertIn("Next:     /chopchop:spec", out)
+        self.assertIn("Next:     The spec skill", out)
         meta, _ = chopchop_design.read_design(self.paths)
         self.assertEqual((meta["status"], meta["version"], meta["changed_since_approval"]), ("approved", 2, False))
         self.assertTrue((self.paths.approved / "design-v2.md").is_file())

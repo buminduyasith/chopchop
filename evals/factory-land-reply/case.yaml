@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: factory-land-reply
+description: On the v2 refunds sample with one open PR and five review comments, the land step sorts each comment (fix, part, decline, answer, to_you, none) and writes replies that follow the reply rules. Nothing is posted.
+tags: [factory, land, slow]
+context:
+  scaffold_script: scaffold.sh

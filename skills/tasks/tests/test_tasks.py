@@ -158,7 +158,7 @@ class CheckTest(Base):
         out = self.cli("--check", "1")
         self.assertIn("Result:   OK", out)
         body = (self.tdir / "T02-refund-api.md").read_text()
-        self.assertIn("Run `/chopchop:tasks --branch` first", body)
+        self.assertIn("Run the tasks skill (`--branch`) first", body)
         plan = (self.tdir / "plan.md").read_text()
         self.assertIn("T01 --> T02", plan)
         self.assertIn("| 1 | [T02](T02-refund-api.md) |", plan)
@@ -448,7 +448,7 @@ class SharedCopyTest(unittest.TestCase):
         other = HERE.parents[1] / "stories" / "scripts" / "chopchoplib"
         if not other.is_dir():
             self.skipTest("stories is not next to this skill")
-        for name in ("config.py", "features.py"):
+        for name in ("config.py", "features.py", "layout.py"):
             mine = (HERE.parent / "scripts" / "chopchoplib" / name).read_text()
             self.assertEqual(mine, (other / name).read_text(), "%s differs from stories" % name)
 

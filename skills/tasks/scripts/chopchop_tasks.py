@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """chopchop tasks: cut a design into small tasks and track them in _chopchop/<NNN-feature>/tasks/.
 
-Usage (the same words you type after /chopchop:tasks)
+Usage (the same words you type after the tasks skill)
   chopchop_tasks.py --new design.md specs/ --name refunds   new feature 00N-refunds, design copied in
   chopchop_tasks.py --new design.md --feature 1             add or refresh the design of feature 001
   chopchop_tasks.py --from-spec 1                           cut tasks from the feature's spec/spec.json
@@ -23,6 +23,7 @@ Standard library only. Python 3.8+.
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -30,7 +31,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from chopchoplib import board, cite, events, features, gitops, plain, specdata, stage, tasks  # noqa: E402
+from chopchoplib import board, cite, events, features, gitops, layout, plain, specdata, stage, tasks, worktrees  # noqa: E402
+from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, exclude_workspace, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
@@ -46,23 +48,65 @@ class UsageError(Exception):
 
 
 def load_cfg(ws):
+    """The raw map of chopchop.yaml, or {} when there is none. Kept for code that is not moved to the Config yet."""
     try:
         return load_config(ws)
     except ConfigError:
-        if (Path(ws) / "chopchop.yaml").exists():
+        if layout.workspace(ws).config.exists():
             raise
         return {}
+
+
+def load_conf(ws):
+    """The normalized Config of chopchop.yaml, or None when there is no chopchop.yaml yet."""
+    if not layout.workspace(ws).config.exists():
+        return None
+    return configlib.load(ws)
+
+
+def as_config(cfg, ws):
+    """A Config from a Config, a raw map (older callers) or nothing. None when there is no config at all."""
+    if cfg is None:
+        return None
+    if hasattr(cfg, "repos") and callable(cfg.repos):
+        return cfg
+    if isinstance(cfg, dict) and cfg:
+        return configlib.Config(ws, cfg)
+    return None
+
+
+def base_of(cfg, ws):
+    """The base branch from chopchop.yaml, or None."""
+    c = as_config(cfg, ws)
+    return c.base_branch() if c else None
+
+
+def patterns_of(cfg, ws):
+    """The branch name patterns from chopchop.yaml, or None for the built-in ones."""
+    c = as_config(cfg, ws)
+    return c.branches() if c else None
 
 
 def repos_of(cfg, ws):
     """{name: path} from chopchop.yaml. Falls back to the repo that holds _chopchop/.
 
-    A repo is either `name: path` or a map with `path:`."""
-    repos = cfg.get("repos")
-    if isinstance(repos, dict) and repos:
-        return {str(k): str((v.get("path") if isinstance(v, dict) else v) or ".") for k, v in repos.items()}, True
+    cfg is the Config or the raw map. A path is relative to the folder that holds _chopchop/
+    (repo_dir turns it into a full path)."""
+    c = as_config(cfg, ws)
+    if c is not None and c.repos_listed():
+        return {name: _short(ws, r.path) for name, r in c.repos().items()}, True
     top = git_toplevel(Path(ws).parent) or Path(ws).parent
     return {Path(top).name: "."}, False
+
+
+def _short(ws, path):
+    """A repo path relative to the folder that holds _chopchop/, like ../payments-api or ".".
+    A repo further away keeps its full path."""
+    try:
+        short = os.path.relpath(str(path), str(Path(ws).parent))
+    except ValueError:  # another drive on Windows
+        return str(path)
+    return short if Path(short).parts.count("..") <= 1 else str(path)
 
 
 def repo_dir(ws, path):
@@ -123,7 +167,15 @@ def parse_repo_args(values):
 
 
 def tasks_dir(feature):
-    return feature.path / tasks.TASKS_DIR
+    return layout.feature(feature).tasks_dir
+
+
+def in_feature(feature, path):
+    """A path inside the feature folder, as text, like spec/spec.json (v1) or work/spec.json (v2)."""
+    try:
+        return Path(path).relative_to(layout.feature(feature).folder).as_posix()
+    except ValueError:
+        return str(path)
 
 
 def read_plan(feature, cfg):
@@ -136,7 +188,7 @@ def read_plan(feature, cfg):
 
 
 def read_sources(feature):
-    path = feature.path / tasks.DESIGN_DIR / SOURCES_FILE
+    path = layout.feature(feature).sources
     meta = features.read_front_matter(path)
     return meta.get("files") or []
 
@@ -145,7 +197,7 @@ def write_sources(feature, files):
     lines = [render_front_matter({"files": files}).rstrip(), "",
              "# Design sources", "",
              "_Written by chopchop. These files are copies. Change the original, then run "
-             "`/chopchop:tasks --new <files> --feature %03d` again._" % feature.number, "",
+             "The tasks skill (`--new <files> --feature %03d`) again._" % feature.number, "",
              plain.summary_block([
                  ("What", "the design files this feature was cut from, and where each copy came from."),
                  ("Files", "%d" % len(files)),
@@ -153,7 +205,8 @@ def write_sources(feature, files):
              "| File | Copied from | Copied at |", "| --- | --- | --- |"]
     for f in files:
         lines.append("| [%s](%s) | `%s` | %s |" % (f["file"], f["file"], f["from"], f["copied"][:16].replace("T", " ")))
-    path = feature.path / tasks.DESIGN_DIR / SOURCES_FILE
+    path = layout.feature(feature).sources
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -189,12 +242,12 @@ def collect_inputs(inputs):
 
 
 def copy_design(feature, inputs):
-    design = feature.path / tasks.DESIGN_DIR
+    design = layout.feature(feature).design_dir
     design.mkdir(parents=True, exist_ok=True)
     known = {f["file"]: f for f in read_sources(feature)}
     report = []
     for src, name in collect_inputs(inputs):
-        target = design / name
+        target = layout.feature(feature).source(name)
         digest = sha(src)
         old = known.get(name)
         if target.exists() and target.resolve() == src:
@@ -227,15 +280,20 @@ def refresh(ws, feature, cfg):
     found = tasks.load_tasks(d)
     plan_meta, plan_text = read_plan(feature, cfg)
     repos, _ = repos_of(cfg, ws)
-    patterns = cfg.get("branches") if isinstance(cfg.get("branches"), dict) else None
+    patterns = patterns_of(cfg, ws)
     fbranch = plan_meta.get("feature_branch")
+    in_trees = fbranch and worktrees.model(feature) == worktrees.WORKTREE
+    c = as_config(cfg, ws) if in_trees else None
+    pr_into = (c.land().get("pr_into") if c is not None else None) or plan_meta.get("base_branch")
     for t in found:
         branch = tasks.task_branch_name(feature, t, patterns)
-        section = tasks.branch_section(t, fbranch, branch, repos.get(t.get("repo"), None))
+        tree = worktrees.path(ws, feature, t.get("repo")) if in_trees and t.get("repo") else None
+        section = tasks.branch_section(t, fbranch, branch, repos.get(t.get("repo"), None),
+                                       worktree=tree and _short(ws, tree), pr_into=pr_into)
         t.body = tasks.replace_section(t.body, "Branch", section)
         t.save()
 
-    base = plan_meta.get("base_branch") or cfg.get("base_branch")
+    base = plan_meta.get("base_branch") or base_of(cfg, ws)
     board.write_if_changed(d / tasks.PLAN_FILE, board.render_plan(
         feature, found, plan_meta, read_sources(feature), board.read_notes(plan_text), base))
     board.write_if_changed(d / tasks.STATUS_FILE, board.render_status(feature, found, auto_view(feature)))
@@ -247,8 +305,8 @@ def refresh(ws, feature, cfg):
 
 
 def auto_view(feature):
-    """What /chopchop:auto did to each task, for status.md."""
-    f = feature.path / "work" / "auto.json"
+    """What the auto skill did to each task, for status.md."""
+    f = layout.feature(feature).auto
     try:
         st = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
         if not st:
@@ -279,7 +337,7 @@ def emit(args, data, lines):
 
 
 def cmd_new(args, ws):
-    cfg = load_cfg(ws)
+    cfg = load_conf(ws)
     if args.feature is not None and args.name:
         raise UsageError("Use --feature for an existing feature or --name for a new one, not both.")
     created = False
@@ -296,7 +354,10 @@ def cmd_new(args, ws):
                 else "%03d-%s" % (number, features.slugify(args.name)))
         if name.endswith("-"):
             raise UsageError("--name '%s' has no letters or numbers to use." % args.name)
-        path = Path(ws) / name
+        # The layout picks the place: features/<name> in a v2 workspace, _chopchop/<name> in a v1 one.
+        # An empty workspace has no v2 folder yet, so it counts as v1 until init moves it.
+        Path(ws).mkdir(parents=True, exist_ok=True)
+        path = layout.workspace(ws).new_feature_dir(name)
         path.mkdir(parents=True)
         feature = features.Feature(path)
         created = True
@@ -318,21 +379,23 @@ def cmd_new(args, ws):
     repos, configured = repos_of(cfg, ws)
     has_req = feature.file.exists()
 
+    base = base_of(cfg, ws)
+    design_dir = layout.feature(feature).design_dir
     data = {"feature": feature.name, "created": created, "path": str(feature.path),
-            "design": report, "design_dir": str(feature.path / tasks.DESIGN_DIR),
+            "design": report, "design_dir": str(design_dir),
             "tasks_dir": str(tasks_dir(feature)), "tasks": len(found),
             "requirement": str(feature.file) if has_req else None,
-            "base_branch": cfg.get("base_branch"), "repos": repos, "repos_configured": configured,
-            "config": bool(cfg)}
+            "base_branch": base, "repos": repos, "repos_configured": configured,
+            "config": cfg is not None}
     lines = ["Feature:  %s (%s)" % (feature.name, "new" if created else "existing")]
     for r in report:
-        lines.append("Design:   %s/%s (%s)" % (tasks.DESIGN_DIR, r["file"], r["status"]))
+        lines.append("Design:   %s (%s)" % (in_feature(feature, layout.feature(feature).source(r["file"])), r["status"]))
     lines.append("Story:    %s" % (rel(ws, feature.file) if has_req else "no requirement.md (design only)"))
     lines.append("Tasks:    %s (%d task files)" % (rel(ws, tasks_dir(feature)), len(found)))
-    lines.append("Base:     %s" % (cfg.get("base_branch") or "NOT SET. Ask the user, then run --base <branch>"))
+    lines.append("Base:     %s" % (base or "NOT SET. Ask the user, then run --base <branch>"))
     lines.append("Repos:    %s%s" % (", ".join("%s = %s" % kv for kv in repos.items()),
                                      "" if configured else "  (a guess. Confirm with the user, then run --repo name=path)"))
-    if not cfg:
+    if cfg is None:
         lines.append("Config:   no chopchop.yaml yet. Run --init --base <branch>")
     changed = [r["file"] for r in report if r["status"] == "changed"]
     if changed and found:
@@ -343,34 +406,34 @@ def cmd_new(args, ws):
 
 
 def cmd_from_spec(args, ws):
-    cfg = load_cfg(ws)
+    cfg = load_conf(ws)
     feature = features.resolve(ws, args.from_spec)
-    spec_path = feature.path / specdata.SPEC_DIR / specdata.SPEC_JSON
+    fl = layout.feature(feature)
+    spec_path = fl.spec_json
     if not spec_path.is_file():
-        design = feature.path / tasks.DESIGN_DIR / "design.md"
-        hint = (" The feature has a design: run /chopchop:spec first, tasks are cut from the spec."
-                if design.is_file() else "")
-        raise UsageError("No spec/spec.json in %s.%s" % (feature.name, hint))
+        hint = (" The feature has a design: run the spec skill first, tasks are cut from the spec."
+                if fl.design.is_file() else "")
+        raise UsageError("No %s in %s.%s" % (in_feature(fl, spec_path), feature.name, hint))
     try:
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
     except ValueError as e:
-        raise UsageError("spec/spec.json is not valid JSON: %s" % e)
-    report = feature.path / "work" / "spec-build.json"
+        raise UsageError("%s is not valid JSON: %s" % (in_feature(fl, spec_path), e))
+    report = fl.work / "spec-build.json"
     try:
         built = json.loads(report.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         built = None
     if not built or not built.get("ready"):
-        raise UsageError("The spec is not ready: run /chopchop:spec --build %s until it says ready." % feature.number)
-    smeta = features.read_front_matter(feature.path / specdata.SPEC_DIR / specdata.SPEC_MD)
+        raise UsageError("The spec is not ready: run the spec skill --build %s until it says ready." % feature.number)
+    smeta = features.read_front_matter(fl.spec)
     notes = []
-    if not smeta.get("approved_by") and stage.reviewed(smeta, feature.path / specdata.SPEC_DIR / specdata.SPEC_MD):
+    if not smeta.get("approved_by") and stage.reviewed(smeta, fl.spec):
         notes.append("the spec was reviewed by an agent (%s), not approved by a person." % smeta["reviewed_by"])
     elif not smeta.get("approved_by"):
-        notes.append("the spec is not approved yet. A person says yes with /chopchop:spec --approve \"Name\".")
+        notes.append("the spec is not approved yet. A person says yes with the spec skill --approve \"Name\".")
     elif smeta.get("changed_since_approval"):
         notes.append("the spec changed after %s approved it. A person approves it again with "
-                     "/chopchop:spec --approve \"Name\"." % smeta.get("approved_by"))
+                     "The spec skill --approve \"Name\"." % smeta.get("approved_by"))
     d = ensure_tasks_dir(feature)
     repos, _ = repos_of(cfg, ws)
     dirs = {name: repo_dir(ws, path) for name, path in repos.items()}
@@ -425,7 +488,7 @@ def cmd_from_spec(args, ws):
 
 
 def cmd_check(args, ws):
-    cfg = load_cfg(ws)
+    cfg = load_conf(ws)
     feature = features.resolve(ws, args.check)
     found, _ = refresh(ws, feature, cfg)
     repos, configured = repos_of(cfg, ws)
@@ -447,21 +510,35 @@ def cmd_check(args, ws):
     return 0 if not errors else 1
 
 
+def branch_config(ws):
+    """(Config or None, {repo: Path}, repos listed). None when there is no chopchop.yaml yet."""
+    if not layout.workspace(ws).config.is_file():
+        repos, configured = repos_of({}, ws)
+        return None, {n: repo_dir(ws, p) for n, p in repos.items()}, configured
+    conf = configlib.load(ws)
+    return conf, {n: r.path for n, r in conf.repos().items()}, conf.repos_listed()
+
+
 def cmd_branch(args, ws):
+    """The feature branch, the same name in every repo of the feature.
+
+    New features (git model "worktree"): the branch is cut from the base branch and checked out in
+    a worktree per repo under _chopchop/.worktrees/. It is pushed when the PR opens. No build or
+    task branches. Older features ("build"): the branch is cut and pushed, as before."""
     cfg = load_cfg(ws)
+    conf, repos, configured = branch_config(ws)
     feature = features.resolve(ws, args.branch)
     plan_meta, _ = read_plan(feature, cfg)
-    base = args.base or plan_meta.get("base_branch") or cfg.get("base_branch")
+    base = args.base or plan_meta.get("base_branch") or (conf.base_branch() if conf else None)
     if not base:
         raise UsageError("Base branch is not set. Ask the user which branch they work from (for example "
                          "dev), then run --base <branch>.")
-    patterns = cfg.get("branches") if isinstance(cfg.get("branches"), dict) else None
+    patterns = conf.branches() if conf else None
     current = plan_meta.get("feature_branch")
     name = args.branch_name or current or tasks.feature_branch_name(feature, patterns)
     if current and args.branch_name and args.branch_name != current:
         raise UsageError("This feature already uses %s. chopchop does not rename it." % current)
 
-    repos, configured = repos_of(cfg, ws)
     found = tasks.load_tasks(tasks_dir(feature))
     used = sorted({str(t.get("repo")) for t in found if t.get("repo")}) or sorted(repos)
     unknown = [r for r in used if r not in repos]
@@ -477,11 +554,15 @@ def cmd_branch(args, ws):
         if repo not in used or not branch:
             raise UsageError("--from names %s, which is not one of this feature's repos: %s" % (repo, ", ".join(used)))
         starts[repo] = branch
+    model = worktrees.model(feature, repo_paths={r: repos[r] for r in used},
+                            build_branch=tasks.build_branch_name(feature, patterns))
 
     results = []
     for r in used:
-        path = repo_dir(ws, repos[r])
-        if args.create:
+        path = repos[r]
+        if model == worktrees.WORKTREE:
+            res = branch_worktree(ws, feature, r, path, name, base, starts.get(r), args.create)
+        elif args.create:
             res = gitops.create_branch(path, name, base, push=not args.no_push, start=starts.get(r))
         else:
             exists = gitops.is_repo(path) and (gitops.local_branch_exists(path, name) or
@@ -497,7 +578,9 @@ def cmd_branch(args, ws):
     if args.create and any(r["status"] in ("created", "exists") for r in results):
         plan_meta["base_branch"] = base
         plan_meta["feature_branch"] = name
-        cut = {r["repo"]: starts[r["repo"]] for r in results if r["status"] == "created" and r["repo"] in starts}
+        plan_meta["git_model"] = model
+        cut = {r["repo"]: starts[r["repo"]] for r in results
+               if r["status"] == "created" and r["repo"] in starts and r.get("branch_made", True)}
         if cut:  # only a branch that was really cut from the start branch is stacked on it
             plan_meta["stacked_on"] = dict(plan_meta.get("stacked_on") or {}, **cut)  # base_branch stays base
         plan_meta["branch_repos"] = sorted(set(plan_meta.get("branch_repos") or []) |
@@ -508,26 +591,49 @@ def cmd_branch(args, ws):
         tasks_dir(feature).mkdir(parents=True, exist_ok=True)
         plan_path.write_text(render_front_matter(plan_meta) + body, encoding="utf-8")
         refresh(ws, feature, cfg)
-        made = [r["repo"] for r in results if r["status"] == "created"]
+        made = [r["repo"] for r in results if r["status"] == "created" and r.get("branch_made", True)]
         if made:
             events.log(feature, "tasks", "Feature branch %s created from %s in %s" % (name, base, ", ".join(made)))
 
     data = {"feature": feature.name, "branch": name, "base": base, "created": bool(args.create),
-            "ok": ok, "repos": results, "repos_configured": configured}
+            "ok": ok, "repos": results, "repos_configured": configured, "git_model": model}
     lines = ["Feature:  %s" % feature.name,
              "Branch:   %s (from %s)" % (name, base)]
     for r in results:
         lines.append("Repo:     %-20s %-8s %s" % (r["repo"], r["status"], r["message"]))
+        if r.get("worktree"):
+            lines.append("          worktree %s" % r["worktree"])
     if not args.create:
         lines.append("Next:     ask the user to approve this name, then run --branch %03d --create" % feature.number)
+    elif ok and model == worktrees.WORKTREE:
+        lines.append("Done:     every task of this feature is built on %s, in the worktrees above. Your own "
+                     "checkouts were not touched." % name)
     elif ok:
         lines.append("Done:     every task file now shows how to cut its branch from %s." % name)
     emit(args, data, lines)
     return 0 if ok else 1
 
 
+def branch_worktree(ws, feature, repo, path, name, base, start, create):
+    """One repo of a worktree-model feature: show the plan, or make the branch and the worktree."""
+    where = worktrees.path(ws, feature, repo)
+    if not create:
+        if not gitops.is_repo(path):
+            return {"status": "planned", "message": "%s is not a git repo" % path}
+        there = worktrees.find(ws, feature, repo, path)
+        if there and there.get("registered") and there.get("branch") == name:
+            return {"status": "exists", "message": "already there", "worktree": str(where)}
+        has = gitops.local_branch_exists(path, name) or (gitops.has_remote(path) and gitops.remote_branch_exists(path, name))
+        return {"status": "planned", "worktree": str(where),
+                "message": "the branch is there, a worktree will be made" if has else
+                "will be cut from %s%s, in a worktree" % ("origin/" if gitops.has_remote(path) else "", start or base)}
+    res = worktrees.make(ws, feature, repo, path, name, base, start=start)
+    res["worktree"] = res.pop("path")
+    return res
+
+
 def cmd_status(args, ws):
-    cfg = load_cfg(ws)
+    cfg = load_conf(ws)
     feature = features.resolve(ws, args.status)
     found, plan_meta = refresh(ws, feature, cfg)
     by_id = {t.id: t for t in found}
@@ -555,7 +661,7 @@ def cmd_set(args, ws):
     task_id = task_id.upper()
     if status not in tasks.STATUSES:
         raise UsageError("Status must be one of: %s" % ", ".join(tasks.STATUSES))
-    cfg = load_cfg(ws)
+    cfg = load_conf(ws)
     feature = features.resolve(ws, args.feature or "")
     found = tasks.load_tasks(tasks_dir(feature))
     hit = [t for t in found if t.id == task_id]
@@ -603,7 +709,7 @@ def cmd_list(args, ws):
 
 
 def cmd_config(args, ws):
-    cfg_path = Path(ws) / "chopchop.yaml"
+    cfg_path = layout.workspace(ws).config
     lines = []
     if args.init:
         ws.mkdir(parents=True, exist_ok=True)
@@ -627,10 +733,11 @@ def cmd_config(args, ws):
     for name, path in parse_repo_args(args.repo):
         set_repo(cfg_path, name, path)
         lines.append("Saved:    repos.%s: %s" % (name, path))
-    cfg = load_cfg(ws)
-    if not cfg.get("base_branch"):
+    cfg = load_conf(ws)
+    base = base_of(cfg, ws)
+    if not base:
         lines.append("Next:     ask the user which branch they work from, then run --base <branch>")
-    emit(args, {"config": str(cfg_path), "base_branch": cfg.get("base_branch"),
+    emit(args, {"config": str(cfg_path), "base_branch": base,
                 "repos": repos_of(cfg, ws)[0]}, lines)
     return 0
 

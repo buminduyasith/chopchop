@@ -6,10 +6,15 @@ the developer agents follow it. A repo's own style file wins when the two disagr
 
 A file with only headings, comments and empty bullets has no rules yet: active() returns None
 for it, so agents are told to ignore it instead of guessing at the examples.
+
+The new layout (v2) keeps the team's rules in rules/ instead (rules.py). This file is still read
+for an old config, and given to the reviewer as a policy document.
 """
 
 import re
 from pathlib import Path
+
+from . import layout
 
 FILE = "guidelines.md"
 
@@ -76,9 +81,12 @@ Write the rules your team wants in ALL repos here. The spec writer and the devel
 def path(ws, cfg=None):
     """Where the guidelines file is: `guidelines:` in chopchop.yaml (absolute, or relative to
     _chopchop/), else _chopchop/guidelines.md."""
+    if hasattr(cfg, "guidelines_file"):  # a config.Config: the old shape names the file, the new shape has none
+        found = cfg.guidelines_file()
+        return Path(found) if found else layout.workspace(ws).guidelines
     raw = (cfg or {}).get("guidelines") if isinstance(cfg, dict) else None
     p = Path(str(raw)).expanduser() if raw else Path(FILE)
-    return p if p.is_absolute() else Path(ws) / p
+    return p if p.is_absolute() else layout.workspace(ws).root / p
 
 
 def has_rules(text):
@@ -113,12 +121,12 @@ def describe(i):
         return "%s (team rules for every repo: follow them; a repo's style file wins if they disagree)" % i["path"]
     if i["exists"]:
         return "%s has only placeholders, so there are no team rules yet: ignore it" % i["path"]
-    return "none. /chopchop:init adds %s for rules that apply to every repo" % FILE
+    return "none. The init skill adds %s for rules that apply to every repo" % FILE
 
 
 def ensure(ws):
     """Write the placeholder file when there is none. Never overwrites. Returns True if written."""
-    p = Path(ws) / FILE
+    p = layout.workspace(ws).guidelines
     if p.exists():
         return False
     p.parent.mkdir(parents=True, exist_ok=True)

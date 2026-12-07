@@ -116,5 +116,65 @@ class LearnTest(Base):
         self.assertEqual(d["to_read"], ["web-app", "notify-service", "ledger-service"])
 
 
+def git(path, *args):
+    out = subprocess.run(["git"] + list(args), cwd=str(path), capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return out.stdout.strip()
+
+
+class MergedCodeTest(Base):
+    """Trial 1 round 2, issue 27: after a merge the map read the user's checkout, which was one commit
+    behind, so the refresh said "up to date". It maps the tip of origin/<base> and leaves the checkout alone."""
+
+    def learn(self, *argv, code=0):
+        return run(chopchop_learn.main, *argv, code=code, ws=self.ws)
+
+    def test_the_map_reads_origin_base_and_never_moves_the_checkout(self):
+        repo = self.root / "payments-api"
+        bare = Path(self.tmp.name) / "payments-api.git"
+        git(self.tmp.name, "init", "--bare", "-q", "-b", "main", str(bare))
+        git(repo, "remote", "add", "origin", str(bare))
+        git(repo, "config", "user.name", "dev")
+        git(repo, "config", "user.email", "dev@acme.test")
+        git(repo, "push", "-q", "origin", "main")
+        f = Path(self.tmp.name) / "u.json"
+        f.write_text(json.dumps(LearnTest.update(None, self.first)))
+        self.learn("--write", str(f))               # the map at the commit everyone has
+        # the PR merges on the remote; the user's checkout stays behind, on a branch of their own
+        (repo / "MERGED.md").write_text("merged\n")
+        git(repo, "add", "MERGED.md")
+        git(repo, "commit", "-q", "-m", "feat: merged on GitHub")
+        git(repo, "push", "-q", "origin", "main")
+        tip = git(repo, "rev-parse", "HEAD")
+        git(repo, "reset", "-q", "--hard", "HEAD~1")
+        git(repo, "checkout", "-q", "-b", "my-work")
+        (repo / "mine.txt").write_text("not committed\n")
+        before = (git(repo, "branch", "--show-current"), git(repo, "rev-parse", "HEAD"), git(repo, "status", "--porcelain"))
+        d = json.loads(self.learn("--prepare", "--json", "--repo", "payments-api"))
+        fact = d["repos"][0]
+        self.assertEqual(fact["mode"], "refresh")                 # not "fresh": it sees the merged commit
+        self.assertEqual(fact["head"], tip)
+        self.assertIn("MERGED.md", [c["file"] for c in fact["changed"]])
+        self.assertIn("origin/main at %s" % tip[:7], fact["reads"])
+        self.assertIn("_map", fact["path"])
+        self.assertTrue((Path(fact["path"]) / "MERGED.md").is_file())
+        after = (git(repo, "branch", "--show-current"), git(repo, "rev-parse", "HEAD"), git(repo, "status", "--porcelain"))
+        self.assertEqual(after, before)                           # the user's checkout did not move
+        u = LearnTest.update(None, tip)
+        f.write_text(json.dumps(u))
+        self.learn("--write", str(f))
+        m = json.loads((Path(self.ws) / "system" / "system-map.json").read_text())
+        self.assertEqual(m["repos"]["payments-api"]["commit"], tip)
+        self.assertFalse(Path(fact["path"]).exists())             # the map worktree is gone
+        self.assertEqual((git(repo, "branch", "--show-current"), git(repo, "rev-parse", "HEAD"),
+                          git(repo, "status", "--porcelain")), before)
+        self.assertNotIn(fact["path"], git(repo, "worktree", "list"))
+
+    def test_no_origin_reads_the_checkout(self):
+        d = json.loads(self.learn("--prepare", "--json", "--repo", "payments-api"))
+        self.assertEqual(Path(d["repos"][0]["path"]).resolve(), (self.root / "payments-api").resolve())
+        self.assertIn("your checkout", d["repos"][0]["reads"])
+
+
 if __name__ == "__main__":
     unittest.main()

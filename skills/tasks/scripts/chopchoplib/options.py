@@ -235,7 +235,7 @@ def render(data, feature_name):
     conf = (data.get("understood") or {}).get("confidence")
     lines = ["# Options · %s" % feature_name, "",
              "_Written by chopchop from work/options.json. Change a pick with "
-             "`/chopchop:design --pick 2=B`, or say it in chat. Options not picked stay here._", "",
+             "The design skill (`--pick 2=B`), or say it in chat. Options not picked stay here._", "",
              plain.summary_block(summary_points(data)),
              "## 1. What I understood", ""]
     if conf:

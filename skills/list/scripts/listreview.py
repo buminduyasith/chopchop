@@ -13,7 +13,8 @@ is the new one, then spec.md is marked. Standard library only. Python 3.8+.
 import sys
 
 from listlib import (NOTES, UsageError, both, build_errors, done, end_item, failed_in_build, find_list, findings_of,
-                     item_of, line, open_findings, plural, save_round, settle, spec_ready, unblock, write_notes)
+                     item_of, line, open_findings, plural, review_name, save_round, settle, spec_ready, unblock,
+                     write_notes)
 from chopchoplib import events, features, reviewed
 
 MAX_TRIES = 2         # reviewer tries per round: one retry with a fresh agent
@@ -41,7 +42,7 @@ def counts(highs, lows, asks):
 
 
 def notes_name(feature):
-    return "%s/work/list-review/%s" % (feature.name, NOTES)
+    return review_name(feature, NOTES)
 
 
 def cmd_reviewed(args, ws):
@@ -97,7 +98,7 @@ def mark_both(ws, feature, by):
     """Mark design.md, then copy its new status into the spec's design_status and run spec --build again, then mark
     spec.md. So the spec never says design_status: draft after a pass, and the spec mark is on the words --build wrote.
     Each mark is safe to write again."""
-    design, spec = feature.path / "design" / "design.md", feature.path / "spec" / "spec.md"
+    design, spec = feature.layout.design, feature.layout.spec
     reviewed.mark(design, by)
     status = features.read_front_matter(design).get("status")
     meta, body = features.parse_front_matter(spec.read_text(encoding="utf-8"))
@@ -160,7 +161,7 @@ def cmd_accept(args, ws):
     if not (asking or it["step"] == "failed"):
         raise UsageError("%s is %s. --accept is only for an item that failed its review or asks a question."
                          % (both(it).capitalize(), it["step"]))
-    docs = [feature.path / "design" / "design.md", feature.path / "spec" / "spec.md"]
+    docs = [feature.layout.design, feature.layout.spec]
     if not all(p.is_file() for p in docs):
         raise UsageError("%s has no design.md or spec.md yet. There is nothing to accept: --drop %d, or build it by "
                          "hand with /chopchop:run %d." % (both(it).capitalize(), it["n"], it["feature"]))

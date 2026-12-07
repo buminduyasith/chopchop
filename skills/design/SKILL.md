@@ -2,15 +2,21 @@
 name: design
 description: Turn the approved brief, or an idea and the feature's stories, into a short design a lead can approve. Reads the brief and the grooming answers first, learns the existing system, asks at most 2 short rounds of questions with answers to pick, keeps every real choice in options.md, draws a high-level design and a main flow with the diagram skill, checks every claim against the code, and writes design.md in Markdown with a Summary on top, plus a short review message to send the lead. Use when the user runs design, wants a design, a technical design or a solution for a feature or an idea, wants to change a choice, has feedback from a lead, or wants to record an approval. --auto does it with no design questions. --worker is for a writer subagent of a feature list.
 argument-hint: "<idea, file or image> [--auto] [--worker] | \"lead's notes\" | --pick 2=B | --approve \"Name\" | --open"
+user-invocable: false
 ---
 
 # Design
+
+**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
+`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
+`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
+notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 Write the design a lead approves before anyone builds. You do the thinking: what the developer
 wants, how the system works today, the real choices, the words. A script does what must be the
 same every time: it checks the files, draws the diagrams, checks every citation against the
 code, lints the text and prints the review message. Everything it writes is Markdown. The live
-dashboard (`/chopchop:dashboard`) shows it, so there is no page to build.
+dashboard (the dashboard skill) shows it, so there is no page to build.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py`. Run it with `python3` from the
 user's project folder. It needs the `tasks` skill folder next to it. The file shapes are in
@@ -35,7 +41,10 @@ diagrams follow the diagram skill (`${CLAUDE_SKILL_DIR}/../diagram/SKILL.md`).
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
 ```
 
-- **No stories** (`requirements.stories` is empty): write what the idea asks for as rules in
+- **No stories and a scope** (`requirements.stories` is empty, `brief.exists` is true): an idea
+  that went through triage. The scope is the requirement. Never write or ingest stories and never
+  edit `requirement.md`: that would ask for the scope's approval again.
+- **No stories and no scope**: write what the idea asks for as rules in
   the stories shape, with the epic id `IDEA-<next feature number>` and story ids `R1`, `R2`,
   and so on, each with acceptance criteria. Ingest them with
   `python3 ${CLAUDE_SKILL_DIR}/../stories/scripts/chopchop_stories.py --ingest <file> --name <short-name>`.
@@ -43,7 +52,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
 - **More than one feature**: the script asks which one. Pick the one that matches the idea,
   or ask.
 - **A brief or grooming notes** (`brief.exists`, `grooming.exists`, the `Brief:` and
-  `Grooming:` lines): read `requirements/brief.md` and `requirements/grooming.md` first, before
+  `Grooming:` lines): read the brief (the scope) and the grooming notes those lines name first, before
   anything else. Three rules:
   - The brief wins on **what to build**. Something the brief puts out of scope stays out, even
     when a story mentions it.
@@ -51,6 +60,15 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
   - An answer in grooming is a **decision already made**. Never ask it again, in round 1 or
     round 2. Use it, and cite it as "grooming Q3" where the design leans on it.
   A brief that is not approved yet: say so in one line, and go on.
+- **Team rules** (the `Team:` line): give that file to every writer and reviewer helper. No decision,
+  contract, sketch or example breaks a `must` rule; where the code or the style file says otherwise,
+  the rule wins and the document says so.
+- **Small work** (`short_form` is set, the `Size: small (from triage)` line): triage sized this
+  feature small. Write the short form the line names: a design under about 80 lines with the
+  Summary, the flow, the one decision and why, and the scope (in and out). No other sections.
+  Scaffold with `--size small`. Use few helpers (the small plan).
+  When `--build` says "too long for small work", give that line, with its cap, to the same
+  writer once to cut it, then `--build` again. A second time it is only a warning: go on.
 
 ## 2. Helper settings (first time only)
 
@@ -141,7 +159,7 @@ options.md first" as the last option of the first question.
 
 - "Stop": run `chopchop_design.py --options` so `options.md` exists, tell the user its path,
   and end the run.
-  The next `/chopchop:design` goes on from the picks.
+  The next the design skill goes on from the picks.
 - A pick that differs from yours: say your concern once, in one line, record it in
   `concern`, put the person's own reason in `picked_reason`, and re-check the choices that depend on it.
 - "You decide": pick yours with `picked_by: "chopchop"`. It shows as an assumption.
@@ -155,9 +173,10 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --scaffold --size <size>
 ```
 
 Then follow the diagram skill (`${CLAUDE_SKILL_DIR}/../diagram/SKILL.md`) to write
-`design/architecture.json` (the high-level design: parts and repos, no steps) and
-`design/flow.json` (the main flow: numbered messages and failure answers), and run its
-`--draw` until it is clean. Then write the prose of `design/design.md`, following
+`architecture.json` (the high-level design: parts and repos, no steps) and
+`flow.json` (the main flow: numbered messages and failure answers) at the paths `--prepare`
+prints (`design/` in older features, `work/design/` in new ones), and run its
+`--draw` until it is clean. Then write the prose of `design.md` (the `files.design` path), following
 `references/writing.md`. Do not edit the four generated blocks: the script fills them.
 Section 1 is the Summary of the file: a busy reader stops there, so it must stand alone.
 
@@ -190,7 +209,9 @@ the size, the key choices, the questions for the lead, who must approve). It is 
 ## 11. Mock lead review
 
 Start one `chopchop:reviewer` with lens `mock-lead` (for large features, also `risk`). Give it
-the paths of design.md, options.md, architecture.json, flow.json and the system map. It returns the
+the paths of design.md, options.md, architecture.json, flow.json, the system map and the team rules
+file (`Team:`). Say in the brief: "Read only. Never copy a repo anywhere, never run a test suite, a build or an
+install. Read the files where they are." It returns the
 hardest questions a lead would ask, each with a short answer and where the design should say
 it. Fix real gaps in the design. Write the questions and answers under
 `## Likely questions`, one `###` heading each. Then build again.
@@ -205,10 +226,10 @@ and next steps:
 
 - The review message from the build, word for word, as a quote (each line starting with `> `),
   never in a code block: the user copies it into chat or email for the lead.
-- Where to read it: the dashboard link (`/chopchop:design --open` prints it), Design tab. The
-  file is `design/design.md`.
-- After the review: `/chopchop:design --approve "Name"`.
-- Then `/chopchop:spec`: the full plan to build it. It can start while the lead reviews.
+- Where to read it: the dashboard link (the design skill (`--open`) prints it), Design tab. The
+  file is the `files.design` path of `--prepare`.
+- After the review: the design skill (`--approve "Name"`).
+- Then the spec skill: the full plan to build it. It can start while the lead reviews.
   Tasks are cut from the spec, not from the design.
 
 ## --auto
@@ -263,6 +284,8 @@ waits for feedback (above).
 - Plain, simple English, with no long dashes. See `references/writing.md`. This holds for the
   files, your questions and your replies.
 - Markdown only. Never write HTML, slides or a page.
+- Never invent release or process steps the repo does not have (a PR label, a version bump, a
+  release note tool). Name one only when you found it in the repo, with its file.
 - Never ask what the brief or the grooming answers already say.
 - Never change code, commit, push or open PRs. This skill writes only in `_chopchop/`.
 - Never ask for, store or copy secrets.

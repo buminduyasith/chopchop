@@ -1,7 +1,8 @@
 ---
 name: review
-description: Review code changes before they are committed or merged, in any git repo. A fresh reviewer reads the pending changes (new files too), a branch, or a chopchop task's changes, and checks bugs, tests, fit with the repo's own style and code, safety, and fit with the task and spec. Each finding is sorted into fix now, park (a different direction, never applied) or stop (a person decides). --fix applies only the fix-now items. Use when the user asks to review code, review my changes, check before I commit, review a branch, or runs review.
+description: Review code changes before they are committed or merged, in any git repo. A fresh reviewer reads the pending changes (new files too), a branch, or a chopchop task's changes, and checks the base review (B1 to B18), the team's rules for the changed files, the policy documents, fit with the repo's own style and code, and fit with the task and spec. Each finding is sorted into fix now, park (a different direction, never applied) or stop (a person decides). --fix applies only the fix-now items. Use when the user asks to review code, review my changes, check before I commit, review a branch, or runs review.
 argument-hint: "[T02] [--branch [base]] [--repo path] [--fix]"
+user-invocable: false
 ---
 
 # Review
@@ -32,11 +33,21 @@ It writes `pack.md` (what to read) and `diff.patch`, and names the findings file
 there is nothing to review: say so and stop. Without a task its files live inside `.git/`, so
 they never show up in the change.
 
+The script picks the review rules, never you or the reviewer: the base review, the team's rules
+in `_chopchop/rules/` whose globs match the changed files, the policy documents and the
+knowledge paths from `chopchop.yaml`. Its `Rules:` line says how many. A `Problem:` line means a
+rule file is broken: say it, the review goes on without that file.
+
+An `Extra:` line is one more reviewer from `review.reviewers` whose repos and globs match the
+change, with a pack of its own.
+
 ## 2. Review
 
 Start one `chopchop:code-reviewer` agent. Give it only: "Review the change in `<pack.md path>`."
-If `chopchop.yaml` sets `auto.reviewer_model`, pass that as the agent's model. Wait for its one
-line reply. That reply only tells you it is done: do not repeat it to the user.
+If `chopchop.yaml` sets `auto.reviewer_model`, pass that as the agent's model. For each `Extra:`
+line, start one more `chopchop:code-reviewer` at the same time with that pack, and the model the
+line names. Wait for every one line reply. A reply only tells you it is done: do not repeat it
+to the user.
 
 ## 3. Sort
 
@@ -44,10 +55,12 @@ line reply. That reply only tells you it is done: do not repeat it to the user.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_review.py --sort <findings path>
 ```
 
-It puts each finding in fix, park or stop, and checks the reviewer's groups against the task:
-a fix outside the task's files, or in a file the task must not change, is parked. A finding of
-a different direction (another approach, a changed contract or rule, a new library) is always
-parked. Exit 1 means there is a stop finding.
+It reads the findings of every reviewer of the round, and puts each one in fix, park or stop,
+and checks the reviewer's groups against the task: a fix outside the task's files, or in a file
+the task must not change, is parked. A finding of a different direction (another approach, a
+changed contract or rule, a new library) is always parked. A broken `must` rule is a fix. A
+broken `should` rule is a note: it never blocks, it goes in the PR text. Exit 1 means there is a
+stop finding. For a task it also writes the task's review report (`Report:`).
 
 ## 4. Reply
 
@@ -58,6 +71,7 @@ grouped:
 2. **Fix now**: one line each, `file:line`, what, and the fix.
 3. **Park**: one line each. Say these are ideas that change the direction, so they are not
    done. They belong with the lead, not in this change.
+4. **Note**, if any: one line each, the `should` rule and what. They do not block.
 
 Without `--fix`, end there.
 
@@ -68,6 +82,14 @@ Without `--fix`, end there.
 - Run the checks: `python3 ${CLAUDE_SKILL_DIR}/../code/scripts/chopchop_code.py T02 --verify` for a
   task, or the repo's own test command.
 - Then pack, review and sort once more (round 2). Report what was fixed and what is left.
+
+## Which rules match a file
+
+```
+python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_review.py --rules <file> [<file> ...] [--repo path]
+```
+
+Prints the team rules that match those repo files. Use it when the user asks which rules apply.
 
 ## Safety rules
 

@@ -25,7 +25,7 @@ def cmd_skip(args, ws):
     it, feature = item_of(ws, fl, args.skip)
     if feature is None:
         raise UsageError("Only a feature whose build stopped is saved and skipped.")
-    run = read_json(feature.path / "work" / "auto.json")
+    run = read_json(feature.layout.auto)
     stopped = isinstance(run, dict) and any(t.get("state") == "stopped" for t in (run.get("tasks") or {}).values())
     if not (it["step"] == "saving" or (it["step"] == "building" and stopped)):
         raise UsageError("Only a feature whose build stopped is saved and skipped.")

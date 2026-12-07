@@ -129,6 +129,18 @@ class SortRulesTest(unittest.TestCase):
             ("e", "a different direction from the spec")])
         self.assertEqual([i["what"] for i in out["stop"]], ["f", "g"])
 
+    def test_tool_leftovers_are_never_pending_work(self):
+        # trial 1, issue 12: tox-uv leaves a .venv file in the worktree
+        with tempfile.TemporaryDirectory() as tmp:
+            git(tmp, "init", "-q")
+            for rel in (".venv", "src/__pycache__/a.cpython-312.pyc", ".pytest_cache/v/x", "src/a.py",
+                        "pkg.egg-info/PKG-INFO", "node_modules/x/index.js"):
+                (Path(tmp) / rel).parent.mkdir(parents=True, exist_ok=True)
+                (Path(tmp) / rel).write_text("x\n")
+            self.assertEqual([x["path"] for x in review.pending(tmp)], ["src/a.py"])
+            git(tmp, "add", "-f", ".venv")  # once git tracks it, a change to it is real work
+            self.assertIn(".venv", [x["path"] for x in review.pending(tmp)])
+
     def test_banned_names_and_outside_files(self):
         diff = "+++ b/x\n+return ProblemDetail.of(422);\n-ProblemDetailOld\n+ProblemDetails x;\n"
         self.assertEqual(review.banned_uses(diff, self.RULES), ["ProblemDetail"])
@@ -172,6 +184,67 @@ class SortRulesTest(unittest.TestCase):
         self.assertNotIn("accepted by the lead", pack)
         plain_pack = review.render_pack(dict(info, risks=[], assumptions=[], decided=[]))
         self.assertNotIn("do not raise", plain_pack)
+
+
+class WorkspaceRulesTest(unittest.TestCase):
+    """A review outside a feature still gets the team's rules, the policy and the extra reviewers."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name).resolve()
+        self.repo = self.root / "shop"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "config", "user.name", "dev")
+        git(self.repo, "config", "user.email", "dev@acme.test")
+        (self.repo / "app.py").write_text("def total(xs):\n    return sum(xs)\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "start")
+        self.ws = self.root / "_chopchop"
+        (self.ws / "rules").mkdir(parents=True)
+        (self.ws / "chopchop.yaml").write_text(
+            "project: {name: shop, base_branch: main}\nrepos:\n  shop:\n    path: %s\n"
+            "review:\n  policy: [../docs/review.md]\n  reviewers:\n    money:\n      policy: ../docs/money.md\n"
+            "      for: [\"**/pay/**\"]\n" % self.repo)
+        (self.ws / "rules" / "all.yaml").write_text(
+            "rules:\n  - for: \"**/*.py\"\n    rule: Type hints on new functions.\n"
+            "  - for: \"**/pay/**\"\n    rule: Amounts are in cents.\n    level: should\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_pack_sort_and_rules(self):
+        (self.repo / "pay").mkdir()
+        (self.repo / "pay" / "fee.py").write_text("FEE = 0.5\n")
+        out = run("--pack", "--repo", str(self.repo), "--workspace", str(self.ws))
+        self.assertIn("Rules:    2 team rules match (all:R1, all:R2), 18 base checks on", out)
+        self.assertIn("Extra:    money reviewer", out)
+        folder = self.repo / ".git" / "chopchop-review" / "r1"
+        pack = (folder / "pack.md").read_text()
+        self.assertIn("- **all:R1** (must, `**/*.py`): Type hints on new functions. Files: `pay/fee.py`.", pack)
+        self.assertIn("- `%s`" % (self.root / "docs" / "review.md"), pack)
+        self.assertIn("**B5** No secrets in code or logs.", pack)
+        extra = self.repo / ".git" / "chopchop-review" / "r1-money"
+        self.assertIn("## You are the money reviewer", (extra / "pack.md").read_text())
+        (folder / "findings.json").write_text(json.dumps({"findings": [
+            {"file": "pay/fee.py", "line": 1, "kind": "style", "rule": "all:R1", "what": "No type hint"}]}))
+        (extra / "findings.json").write_text(json.dumps({"findings": [
+            {"file": "pay/fee.py", "line": 1, "kind": "bug", "rule": "all:R2", "what": "A fee in euros"}]}))
+        out = run("--sort", str(folder / "findings.json"))
+        self.assertIn("Fix:      1  (style 1)", out)
+        self.assertIn("Note:     1  (bug 1)", out)
+        self.assertIn("money-F1", out)
+        out = run("--rules", "pay/x.py", "README.md", "--repo", str(self.repo), "--workspace", str(self.ws))
+        self.assertIn("**all:R2** (should, `**/pay/**`): Amounts are in cents. Files: `pay/x.py`.", out)
+
+    def test_old_guidelines_still_reach_the_pack(self):
+        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: main\nrepos:\n  shop:\n    path: shop\n")
+        (self.ws / "guidelines.md").write_text("# Rules\n\n- Money is always in cents.\n")
+        (self.repo / "app.py").write_text("def total(xs):\n    return sum(xs) + 0\n")
+        run("--pack", "--repo", str(self.repo), "--workspace", str(self.ws))
+        pack = (self.repo / ".git" / "chopchop-review" / "r1" / "pack.md").read_text()
+        self.assertIn("Team guidelines for every repo", pack)
+        self.assertIn("- **all:R1** (must, `**/*.py`)", pack)  # the rules folder is read for an old config too
 
 
 if __name__ == "__main__":

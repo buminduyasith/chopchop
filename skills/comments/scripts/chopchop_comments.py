@@ -45,7 +45,7 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "events.py").is_file():
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import events, features, gitops, guidelines, review  # noqa: E402
+from chopchoplib import events, features, gitops, guidelines, layout, review  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -101,12 +101,34 @@ def load_cfg(ws):
     try:
         return load_config(ws)
     except ConfigError:
-        if (Path(ws) / "chopchop.yaml").exists():
+        if layout.workspace(ws).config.exists():
             raise
         return {}
 
 
+def config_of(ws):
+    """The normalized Config (chopchop.yaml, new or old shape), or None when there is none or it is broken."""
+    try:
+        from chopchoplib import config as configlib
+        return configlib.load(ws, strict=False)
+    except Exception:  # noqa: BLE001  a loose PR works with no config at all
+        return None
+
+
+def ignore_keep(cfg, ws):
+    """(logins to leave out, logins to keep): land.ignore and land.keep (old shape: comments.ignore and keep)."""
+    c = config_of(ws)
+    if c is not None:
+        land = c.land()
+        return land.get("ignore") or (), land.get("keep") or ()
+    rules = cfg.get("comments") if isinstance(cfg.get("comments"), dict) else {}
+    return rules.get("ignore") or (), rules.get("keep") or ()
+
+
 def cfg_repos(cfg, ws):
+    c = config_of(ws)
+    if c is not None and c.repos_listed():
+        return {name: Path(r.path) for name, r in c.repos().items()}
     out = {}
     repos = cfg.get("repos")
     if isinstance(repos, dict):
@@ -173,7 +195,7 @@ def write_report(store):
 
 def need_prs(store):
     if not store.prs["prs"]:
-        raise UsageError("%s has no PR yet. Open the PRs with /chopchop:auto, or add one: --pr <link>." % store.name)
+        raise UsageError("%s has no PR yet. Open the PRs with the auto skill, or add one: --pr <link>." % store.name)
 
 
 def targets_of(store, text):
@@ -240,7 +262,7 @@ def cmd_prs(args, store, cfg):
     prs = store.prs["prs"]
     lines = ["Feature:  %s" % store.name]
     if not prs:
-        lines += ["PRs:      none yet.", "Next:     open the PRs with /chopchop:auto, or add one: --pr <link>"]
+        lines += ["PRs:      none yet.", "Next:     open the PRs with the auto skill, or add one: --pr <link>"]
         emit(args, {"store": store.name, "prs": []}, lines)
         return 1
     for p in prs:
@@ -263,11 +285,11 @@ def read_host(store, cfg):
         if why:
             raise hosts.GhError("%s. Fetch the comments with another connected tool, then pass --ingest <file> "
                                 "(the shape is in SCHEMA.md)." % why)
-    rules = cfg.get("comments") if isinstance(cfg.get("comments"), dict) else {}
+    ignore, keep = ignore_keep(cfg, store.ws)
     snaps, me = [], None
     for p in todo:
         raw = hosts.fetch(p)
-        fields, threads, left = hosts.normalise(p, raw, rules.get("ignore") or (), rules.get("keep") or ())
+        fields, threads, left = hosts.normalise(p, raw, ignore, keep)
         me = me or raw.get("me")
         snaps.append({"id": p["id"], "fields": fields, "threads": threads, "left": left})
     return snaps, me
@@ -295,7 +317,7 @@ def mark_done(store, cfg, pr):
             t.save()
             done.append(t.id)
     if done:
-        try:  # the same refresh /chopchop:code runs after a status change: plan.md and status.md
+        try:  # the same refresh the code skill runs after a status change: plan.md and status.md
             import chopchop_tasks
             chopchop_tasks.refresh(store.ws, feature, cfg)
         except Exception:  # noqa: BLE001  the task files are already right
@@ -423,13 +445,13 @@ def cmd_ingest(args, ws):
         for p in prs:
             entry, _ = add_pr(store, cfg, p["url"], p["repo"])
             rename[p["id"]] = entry["id"]
-        rules = cfg.get("comments") if isinstance(cfg.get("comments"), dict) else {}
+        ignore, keep = ignore_keep(cfg, ws)
         for p in prs:
             pid = rename[p["id"]]
             mine = [dict(t, pr=pid, repo=store.pr(pid)["repo"], id=pid + t["id"][len(p["id"]):])
                     for t in threads if t["pr"] == p["id"]]
             kept, left = hosts.leave_out(mine, {me, p.get("author")} if me else {p.get("author")}, p["state"],
-                                         rules.get("ignore") or (), rules.get("keep") or ())
+                                         ignore, keep)
             fields = {k: p[k] for k in ("title", "state", "draft", "head", "base", "author", "review")}
             fields["host"] = p["host"]
             snaps.append({"id": pid, "fields": fields, "threads": kept, "left": left})
@@ -481,7 +503,7 @@ def read_code(path, pr, thread):
 
 
 def spec_rules(store):
-    data = storelib.read_json(store.root / "spec" / "spec.json")
+    data = storelib.read_json(layout.feature(store.root).spec_json) if store.feature else None
     rules = data.get("rules") if isinstance(data, dict) else None
     return rules if isinstance(rules, list) else []
 
@@ -689,13 +711,18 @@ def batch_of(store, bid):
 
 
 def profile_of(ws, repo):
-    f = Path(ws) / "repos" / ("%s.md" % repo)
+    f = layout.workspace(ws).repo_notes(repo)
     return (features.read_front_matter(f), f) if f.is_file() else ({}, None)
 
 
 def style_files(cfg, ws, repo, path):
-    raw = (cfg.get("repos") or {}).get(repo) if isinstance(cfg.get("repos"), dict) else None
-    raw = raw.get("style") if isinstance(raw, dict) else None
+    """The repo's style or knowledge files as listed in chopchop.yaml, as full paths that exist."""
+    c = config_of(ws)
+    raw = None
+    if c is not None and c.repos_listed() and repo in c.repos():
+        raw = c.repo(repo).listed_knowledge
+    elif isinstance(cfg.get("repos"), dict) and isinstance(cfg["repos"].get(repo), dict):
+        raw = cfg["repos"][repo].get("style")
     out = []
     for item in (raw if isinstance(raw, list) else [raw] if raw else []):
         p = Path(str(item)).expanduser()

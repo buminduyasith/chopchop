@@ -23,7 +23,11 @@ SIZES = ["small", "medium", "large"]
 
 
 def settings(cfg):
-    """Returns {"set", "max", "model", "effort", "roles", "problems"}. Bad values fall back to defaults."""
+    """Returns {"set", "max", "model", "effort", "roles", "problems"}. Bad values fall back to defaults.
+
+    cfg is the normalized Config (config.load) or, for older callers, the raw map."""
+    if hasattr(cfg, "agent") and hasattr(cfg, "limit"):
+        return from_config(cfg)
     raw = (cfg or {}).get("agents")
     out = {"set": isinstance(raw, dict), "max": DEFAULT_MAX, "model": "inherit", "effort": "inherit",
            "roles": {}, "problems": []}
@@ -63,6 +67,23 @@ def settings(cfg):
             else:
                 out["problems"].append("agents.roles.%s.%s must be one of %s" % (role, key, ", ".join(allowed)))
         out["roles"][role] = clean
+    return out
+
+
+def from_config(cfg):
+    """settings() from a normalized Config. The new shape always has values (its defaults), so it is "set"."""
+    if cfg.shape == "old":
+        out = settings(cfg.raw)
+        out["max"] = cfg.limit("helpers_at_once")
+        return out
+    default = cfg.agent("default")
+    out = {"set": True, "max": cfg.limit("helpers_at_once"), "model": default["model"] or "inherit",
+           "effort": default["effort"] or "inherit", "roles": {}, "problems": []}
+    for role in ROLES:
+        conf = cfg.agent(role)
+        diff = {k: v for k, v in conf.items() if v and v != out[k]}
+        if diff:
+            out["roles"][role] = diff
     return out
 
 
@@ -160,11 +181,53 @@ def check_values(mx, model, effort, roles=None):
         raise ValueError("; ".join(problems))
 
 
-def write_block(cfg_path, mx, model, effort, roles=None):
-    """Replace (or add) the top-level agents: block in chopchop.yaml. Other text stays as it is."""
+def _block(lines, key):
+    """(start, end) of the top-level `key:` block in a list of lines, or None."""
+    start = next((i for i, l in enumerate(lines) if re.match(r"^%s\s*:" % key, l)), None)
+    if start is None:
+        return None
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or lines[end][:1] in " \t"):
+        end += 1
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return start, end
+
+
+def write_new_shape(text, mx, model, effort):
+    """The new config shape (PLAN 4): agents.default {model, effort} and limits.helpers_at_once.
+    Other agent roles and other limits stay as they are."""
+    lines = text.rstrip("\n").split("\n")
+    default = ", ".join("%s: %s" % (k, v) for k, v in (("model", model), ("effort", effort)) if v and v != "inherit")
+    found = _block(lines, "agents")
+    if found:
+        start, end = found
+        body = [l for l in lines[start + 1:end] if not re.match(r"^\s+default\s*:", l)]
+        inner = (["  default: {%s}" % default] if default else []) + body
+        lines[start:end] = ["agents:"] + inner if any(l.strip() for l in inner) else []
+    elif default:
+        lines += ["", "agents:", "  default: {%s}" % default]
+    found = _block(lines, "limits")
+    if found:
+        start, end = found
+        body = [l for l in lines[start + 1:end] if not re.match(r"^\s+helpers_at_once\s*:", l)]
+        lines[start:end] = ["limits:", "  helpers_at_once: %d" % mx] + body
+    else:
+        lines += ["", "limits:", "  helpers_at_once: %d" % mx]
+    return "\n".join(lines) + "\n"
+
+
+def write_block(cfg_path, mx, model, effort, roles=None, shape="old"):
+    """Save the helper settings in chopchop.yaml. Other text stays as it is.
+
+    The new shape gets agents.default and limits.helpers_at_once (trial 1: an old agents: block in a
+    new config was refused by the config check). The old shape keeps its agents: block."""
     check_values(mx, model, effort, roles)
     path = Path(cfg_path)
     original = path.read_text(encoding="utf-8")
+    if shape == "new":
+        path.write_text(write_new_shape(original, mx, model, effort), encoding="utf-8")
+        return str(path)
     path.with_name(path.name + ".bak").write_text(original, encoding="utf-8")
     lines = original.split("\n")
     start = next((i for i, l in enumerate(lines) if re.match(r"^agents\s*:", l)), None)

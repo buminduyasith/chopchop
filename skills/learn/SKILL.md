@@ -2,6 +2,7 @@
 name: learn
 description: Build or refresh the system map, so chopchop knows the whole system before it designs. It maps every repo in chopchop.yaml with helpers: APIs, events, tables, outside systems, who owns what, the patterns each repo follows, and how the parts connect, each with a citation of the code. Later runs read only what git diff says changed. Use when the user runs learn, asks chopchop to learn or map the system, after a big change in a repo, or when design says the map is missing or old.
 argument-hint: "[repo ...]"
+user-invocable: false
 ---
 
 # Learn
@@ -9,7 +10,7 @@ argument-hint: "[repo ...]"
 Map the whole system once, then keep it fresh. The map is
 `_chopchop/system/system-map.json`, and `system-map.md` beside it is the version people read.
 It is Markdown and starts with a Summary: how many repos, parts and links, and when it was updated.
-`/chopchop:design` reads it before every design, so it knows what exists, who owns it and
+the design skill reads it before every design, so it knows what exists, who owns it and
 what talks to what.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_learn.py`. Run it with `python3` from the
@@ -38,7 +39,8 @@ repo is fresh, say "The system map is up to date." and stop.
 
 ## 2. Helper settings (first time only)
 
-If `chopchop.yaml` has no `agents:` block, ask the 3 helper questions once, before any
+Only when the `--prepare --json` output says `helpers_ask: true` (an old config with no
+`agents:` block; a new config has defaults and never asks), ask the 3 helper questions once, before any
 helper starts, as the design skill does in its step 2 (with `--auto`, save the recommended ones
 without asking), and save them with its script:
 `python3 ${CLAUDE_SKILL_DIR}/../design/scripts/chopchop_design.py --helpers --max N --model M --effort E`.
@@ -57,6 +59,10 @@ explorer this brief, filled in:
 > Changed files: `<list, for refresh>`. Read first: `<candidates>`.
 > Write the update JSON to `<update_file>` in the shape of
 > `${CLAUDE_SKILL_DIR}/SCHEMA.md`, then reply with a 5 line summary.
+
+Each repo's `path` is what to read: chopchop's own copy of the merged code (the tip of
+`origin/<base>`, the `Reads:` line), not the user's checkout, which may be behind or on another
+branch. Never pull, check out or reset the user's checkout. With no `origin`, `path` is the checkout.
 
 Explorers write their own files and reply with a short summary only. Do not paste their
 files into the chat.

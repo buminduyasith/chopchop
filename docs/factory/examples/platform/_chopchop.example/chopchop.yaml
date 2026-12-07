@@ -1,0 +1,103 @@
+# chopchop.yaml: an example with every part filled in.
+# A test loads this file with the real code (skills/dashboard/tests/test_examples.py).
+#
+# Only `project` and `repos` are needed. Everything else has a default.
+# Paths are relative to this file. Inside a repo entry they are relative to that repo.
+# Your documents stay in your own docs folders. This file only points to them.
+
+# 1. What are we working on?
+project:
+  name: payments
+  base_branch: dev              # PRs go here. Only a person merges into it.
+  tracker: jira                 # jira, github, linear, azure or none
+  update_tracker: false         # true: move the story and add the PR link to it
+
+  knowledge:                    # your documents, read where they are. Never copied.
+    - ../docs/architecture.md
+    - ../docs/platform/
+    - ../docs/development-guidelines.md
+
+# 2. Where is the code?
+repos:
+  payments-api:
+    path: ../payments-api
+    knowledge:                  # the repo's own docs folder
+      - docs/api-architecture.md
+      - docs/api-conventions.md
+      - docs/code-style.md
+    checks:                     # chopchop finds these. Write them only to be sure.
+      test: ./gradlew test
+      lint: ./gradlew spotlessCheck
+
+  payments-web:
+    path: ../payments-web
+    knowledge:
+      - docs/frontend/
+      - docs/ui-guidelines.md
+    agents:
+      developer: { effort: medium }
+
+  payments-worker:
+    path: ../payments-worker
+
+# 3. Who says yes?   you, lead, agent or none
+lines:
+  factory:                      # /chopchop:factory
+    questions: ask              # triage asks you until nothing is unclear
+    gates: { scope: you, design: lead, spec: you }
+    small_work_skips_lead: true
+  dark:                         # /chopchop:dark
+    questions: decide           # agents decide and write down what they assumed
+    gates: { scope: none, design: agent, spec: agent }
+    stop_when:                  # the only reasons a dark run stops to ask
+      - it removes something that works today
+      - it touches login, money or stored data
+      - it goes off from what was asked
+
+# 4. What does good code mean here?
+#    Short rules by file live next to this file, in rules/all.yaml and rules/<repo>.yaml.
+review:
+  policy:                       # whole documents that every reviewer follows
+    - ../docs/policies/pr-review.md
+  reviewers:                    # extra reviewers, each with its own policy
+    security:
+      policy: ../docs/policies/security-review.md
+      for: ["**/auth/**", "**/*payment*"]
+      agent: { model: opus }
+    ui:
+      policy: ../payments-web/docs/frontend-review.md
+      repos: [payments-web]
+
+# 5. How is it proved?
+proof:
+  tests: first                  # tests are written before the code
+  model_check: auto             # auto, always or off. TLA+, for features with states
+  spec_match: true              # compare the finished change with the spec
+
+# 6. How does the PR get finished?
+land:
+  pr_into: base                 # base means project.base_branch. Or name a branch
+  open_as: draft                # a draft until the checks pass, then ready for review
+  fix_checks: true              # fix failing CI checks by itself
+  fix_reviews: true             # sort review comments, then fix, decline or answer
+  replies: all                  # all, fixed or ask: what it may post without asking
+  # Agents never merge and never force-push. That is not a setting.
+
+# 7. How does it get better?
+learning:
+  lessons: ask                  # ask, auto or off. ask: a lesson waits for your yes
+
+# 8. Which models do the work?
+agents:
+  default:   { model: sonnet, effort: high }
+  analyst:   { effort: medium } # triage
+  architect: { model: opus }    # design
+  # developer and reviewer use the default
+
+# 9. When does it stop trying?
+limits:
+  fix_rounds: 2                 # review rounds per task, 1 to 3
+  check_tries: 3                # tries per failing CI check
+  push_back: 1                  # times it may decline the same comment
+  helpers_at_once: 3            # most agents at the same time
+  run_hours: 6                  # a run stops and reports after this long

@@ -1,7 +1,8 @@
 ---
 name: check
-description: Find where a design or spec disagrees with the requirements. Reports conflicts, requirements the design misses, things the design adds that nobody asked for, and open questions, each with quotes from both sides, plus a coverage table. Works on a chopchop feature (its requirement.md, design/ folder and spec/spec.md) or on any requirement and design files. Use when the user asks to check, review or compare a design or spec against requirements or stories, find conflicts or gaps, or asks if a design is ready for tasks.
-argument-hint: "[feature] [--req <files>] [--design <files>]"
+description: Find where a design or spec disagrees with the requirements. Reports conflicts, requirements the design misses, things the design adds that nobody asked for, and open questions, each with quotes from both sides, plus a coverage table. Works on a chopchop feature (its requirement.md, design and spec) or on any requirement and design files. With --proof it proves a finished feature before the PR opens: a fresh agent matches the change with the spec item by item, missing items go back to the build once, and proof.md gives the tests, rules and spec match numbers. Use when the user asks to check, review or compare a design or spec against requirements or stories, find conflicts or gaps, asks if a design is ready for tasks, or asks to prove a feature or what was proved.
+argument-hint: "[feature] [--req <files>] [--design <files>] | <feature> --proof"
+user-invocable: false
 ---
 
 # Check
@@ -18,8 +19,9 @@ user's project folder. It needs the `tasks` skill folder next to it.
 | nothing, or a feature (`1`, `PAY-120`, `refund`) | the feature's `requirements/requirement.md` with its `design/` folder |
 | `1 --design new-spec.md` | the feature's requirements with another design file |
 | `--req brief.md stories/ --design design.md` | any files or folders, no feature needed |
+| `1 --proof` | the finished change with the spec, before the PR opens. See "Proof" below |
 
-The requirements can come from anywhere: stories pulled in by `/chopchop:stories`, a brief,
+The requirements can come from anywhere: stories pulled in by the stories skill, a brief,
 a PRD, a CSV export, notes. The design can be a design doc, an API spec, diagrams as text,
 or several files.
 
@@ -100,7 +102,8 @@ For requirement files that are not a requirement.md, also add
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_check.py --write <findings.json> [feature] [--req ...] [--design ...]
 ```
 
-With a feature, the report goes to `_chopchop/<feature>/check.md`. Without one, pass
+With a feature, the report goes to `check.md` in the feature folder (`work/check.md` in a
+feature under `features/`). Without one, pass
 `--out <file>` if the user wants a file, or show the printed report. If the script says a
 finding has a problem, fix it and run it again.
 
@@ -120,7 +123,34 @@ Keep it short:
 4. Coverage: "11 of 13 requirements covered, 1 partly, 1 missing."
 5. On a re-check, what was fixed and what is new.
 6. The report path, and the next step: fix the design (or ask the BA), then run
-   `/chopchop:check` again, or `/chopchop:tasks` when it is ready.
+   the check skill again, or the tasks skill when it is ready.
+
+## Proof (`--proof`)
+
+Proves a finished feature before its PR opens. The script keeps the state and prints the one
+next move. You only start agents and pass files. Never read the code yourself.
+
+```
+python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_check.py <feature> --proof
+```
+
+1. **Spec match.** The script writes a pack (the spec items, the diff of each repo, the tasks).
+   Start one fresh `chopchop:spec-checker` agent with the pack path. It writes the results file
+   the pack names. Then run `--proof --match <results.json>`. If the script says the results
+   have problems, send them back to the same agent and run `--match` again.
+2. **One extra build round.** If items are missing or partly built, the script writes one fix
+   brief per repo. Start one fresh `chopchop:builder` agent per brief. When all are back, run
+   `--proof --built`: it runs the repo's checks and makes one commit per repo. Then go back
+   to step 1 with the new pack. There is only one extra round: what is still missing after it
+   is listed as not proved.
+3. **Done.** The script runs each repo's test suite, counts the rules from the review reports,
+   and writes `proof.md` and `work/proof-data.json`. The PR text takes its "Proof" part from
+   them.
+
+With `proof.spec_match: false` in chopchop.yaml, step 1 and 2 are skipped. `--no-run` skips the
+test suites (they are then listed as not proved). `--again` starts over.
+
+Reply with the script's lines: tests, rules, spec match, and each thing not proved.
 
 ## Rules
 

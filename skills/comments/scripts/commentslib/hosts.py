@@ -181,8 +181,12 @@ def review_state(pull, reviews):
     return "commented" if reviews else "none"
 
 
-def normalise(pr, raw, ignore=(), keep=()):
-    """(PR fields, threads, counts of what was left out) in the shape of prs.json and threads.json."""
+def normalise(pr, raw, ignore=(), keep=(), posted=None):
+    """(PR fields, threads, counts of what was left out) in the shape of prs.json and threads.json.
+
+    posted: the GitHub ids of the comments chopchop posted (land keeps them). Given, our own voice is
+    known by id, not by login, and each reply says if it is ours ("ours": true)."""
+    mine = {str(x) for x in posted} if posted is not None else None
     pull, pid = raw["pull"], pr["id"]
     author = login(pull.get("author"))
     state = str(pull.get("state") or "OPEN").lower()
@@ -197,8 +201,10 @@ def normalise(pr, raw, ignore=(), keep=()):
              "created": local_time(first.get("submittedAt") or first.get("createdAt")),
              "updated": local_time(first.get("updatedAt") or first.get("submittedAt") or first.get("createdAt")),
              "resolved": False, "outdated": False, "url": first.get("url"), "body": first.get("body") or "",
-             "replies": [{"author": login(c.get("author")), "body": c.get("body") or "",
-                          "created": local_time(c.get("createdAt"))} for c in replies]}
+             "replies": [dict({"author": login(c.get("author")), "body": c.get("body") or "",
+                               "created": local_time(c.get("createdAt")), "id": c.get("databaseId")},
+                              **({} if mine is None else {"ours": str(c.get("databaseId")) in mine}))
+                         for c in replies]}
         t.update(extra)
         stamps = [t["updated"]] + [local_time(c.get("updatedAt") or c.get("createdAt")) for c in replies]
         t["updated"] = max(s for s in stamps if s) if any(stamps) else None
@@ -216,25 +222,47 @@ def normalise(pr, raw, ignore=(), keep=()):
     for c in raw["comments"]:
         if str(c.get("body") or "").strip() and not c.get("isMinimized"):
             thread("c%s" % c.get("databaseId"), "general", c)
-    kept, left = leave_out(threads, {raw.get("me"), author}, state, ignore, keep)
+    ours = {"posted": mine} if mine is not None else {raw.get("me"), author}
+    kept, left = leave_out(threads, ours, state, ignore, keep)
     return fields, kept, left
+
+
+ROOT_ID = re.compile(r":[rvc](\d+)$")
 
 
 def leave_out(threads, ours, pr_state="open", ignore=(), keep=()):
     """Drop what is not a review comment, settle the threads of a finished PR, and add the hash.
 
-    Left out: a thread where only the PR's author (or you) wrote, and a status report from a CI bot
-    (a general comment from a bot in NOISE_BOTS, a general bot comment that starts with a hidden marker,
-    or one from a login in comments.ignore of chopchop.yaml; comments.keep wins over all three).
+    Left out: our own threads, and a status report from a CI bot (a general comment from a bot in
+    NOISE_BOTS, a general bot comment that starts with a hidden marker, or one from a login in
+    comments.ignore of chopchop.yaml; comments.keep wins over all three).
+
+    Our own threads: `ours` is a set of logins (the PR's author and you) and a thread where only they
+    wrote is left out. Or `ours` is a dict {"posted": ids} with the GitHub ids of the comments
+    chopchop posted: then only a thread chopchop started is ours, and a comment from the same login
+    (a developer who reviews their own PR) is a review comment like any other. In that mode a login
+    in `ignore` is left out for every kind of comment (unless it is in `keep`).
     """
-    ours = {str(o).lower() for o in ours if o}
+    by_id = isinstance(ours, dict)
+    posted = {str(x) for x in (ours.get("posted") or ())} if by_id else set()
+    ours = set() if by_id else {str(o).lower() for o in ours if o}
     ignore, keep = {str(x).lower() for x in ignore or ()}, {str(x).lower() for x in keep or ()}
     kept, left = [], {"own": 0, "bots": 0}
     for t in threads:
-        voices = {str(t["author"]).lower()} | {str(r.get("author")).lower() for r in t["replies"]}
-        if voices <= ours:
-            left["own"] += 1
-            continue
+        if by_id:
+            m = ROOT_ID.search(str(t["id"]))
+            if m and m.group(1) in posted:
+                left["own"] += 1
+                continue
+            author = str(t["author"]).lower()
+            if author in ignore and author not in keep:
+                left["bots" if t["bot"] else "own"] += 1
+                continue
+        else:
+            voices = {str(t["author"]).lower()} | {str(r.get("author")).lower() for r in t["replies"]}
+            if voices <= ours:
+                left["own"] += 1
+                continue
         who = re.sub(r"\[bot\]$", "", str(t["author"]).lower())
         report = t["bot"] and (who in NOISE_BOTS or str(t["body"]).lstrip().startswith("<!--"))
         if t["kind"] == "general" and who not in keep and (who in ignore or report):

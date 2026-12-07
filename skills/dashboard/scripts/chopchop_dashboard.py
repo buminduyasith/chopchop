@@ -18,7 +18,7 @@ Files, in _chopchop/:
 In each feature folder:
   work/.dashboard-notes.json   the reviewer's notes, one list per document (written only by POST /api/notes)
 
-HTTP, on 127.0.0.1 only, GET only, except POST /api/notes:
+HTTP, on 127.0.0.1 only, GET only, except POST /api/notes and POST /api/lessons/<id>:
   /                          the page
   /api/features              every feature as stage.read() gives it, plus key and updated
   /api/feature/<n>           that, plus docs, tasks, events, comments, gates, links, run
@@ -26,9 +26,13 @@ HTTP, on 127.0.0.1 only, GET only, except POST /api/notes:
   /api/prs  /api/pr/<slug>   review stores of PRs that have no feature (_chopchop/prs/<slug>/)
   /api/lists  /api/list/<n>  feature lists (_chopchop/lists/<NNN-slug>/): every list, and one with its items and PR links
   /api/system                the system map, when there is one
+  /api/lessons               lesson proposals, the lessons log and the numbers over time
   /api/notes/<n>?path=...    GET or POST the notes of one .md document: {path, notes, block}
                              A POST needs Content-Type application/json, a body of 256 KB at most,
                              and no Origin or this dashboard's own
+  POST /api/lessons/<id>     {"action": "take"} or {"action": "drop", "why": "..."}: runs the lessons
+                             script (skills/lessons). Same POST rules as notes. Without the script: 409
+                             and the command to run in Claude Code
   /api/stream                server-sent events: "changed" with the feature numbers, when a file changes
   /api/ping                  who is this (used by --start, --stop and --status)
 
@@ -147,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
         self.route(False)
 
     def read_only(self):
-        self.send_json(405, {"error": "The dashboard only reads, except notes at /api/notes."}, {"Allow": "GET, HEAD"})
+        self.send_json(405, {"error": "The dashboard only reads, except notes at /api/notes and a yes or no at /api/lessons/<id>."}, {"Allow": "GET, HEAD"})
 
     def do_POST(self):
         self.route(True, post=True)
@@ -240,6 +244,13 @@ class Handler(BaseHTTPRequestHandler):
             path = unquote(url.path)
             query = parse_qs(url.query)
             ws = srv.workspace
+            lm = re.match(r"^/api/lessons/([0-9-]{1,40})$", path)
+            if lm:   # a yes or a no to one lesson: the lessons script writes, never the dashboard
+                if not post:
+                    return self.read_only()
+                if not self.origin_ok():
+                    return self.send_json(403, {"error": "Only the dashboard page can say yes or no to a lesson."})
+                return self.send_json(200, data.decide_lesson(ws, lm.group(1), self.read_body()))
             m = re.match(r"^/api/notes/(\d{1,9})$", path)
             if post and not m:
                 return self.read_only()
@@ -280,6 +291,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, data.list_view(ws, m.group(1)))
             if path == "/api/system":
                 return self.send_json(200, data.system(ws))
+            if path == "/api/lessons":
+                return self.send_json(200, data.lessons(ws))
             return self.send_json(404, {"error": "Nothing here: %s" % path})
         except data.ApiError as e:
             return self.send_json(e.status, {"error": str(e)})
@@ -410,7 +423,7 @@ def live(ws):
 
 def need_folder(ws):
     if not Path(ws).is_dir():
-        raise UsageError("No _chopchop folder at %s. Next: set the project up with /chopchop:init." % ws)
+        raise UsageError("No _chopchop folder at %s. Next: set the project up with the init skill." % ws)
 
 
 def wanted_port(args, ws):

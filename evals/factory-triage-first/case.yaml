@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: factory-triage-first
+description: /chopchop:factory --auto with an idea on the v2 refunds sample starts triage (checks the idea against the code) and stops for the BA's answers or at the scope gate. It never writes a design first.
+tags: [factory, slow]
+context:
+  scaffold_script: scaffold.sh

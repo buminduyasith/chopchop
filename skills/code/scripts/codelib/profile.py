@@ -35,16 +35,39 @@ TEST_NAME = re.compile(r"(^test_.*\.py$|_test\.(py|go)$|\.(test|spec)\.[jt]sx?$|
 
 
 def path_for(ws, repo):
-    return Path(ws) / PROFILES_DIR / ("%s.md" % repo)
+    """notes/<repo>.md (v2), or repos/<repo>.md in a v1 workspace (chopchoplib/layout.py)."""
+    from chopchoplib import layout  # tasks' copy
+    return layout.workspace(ws).repo_notes(repo)
+
+
+def config_checks(ws, repo):
+    """repos.<repo>.checks of chopchop.yaml (the new shape), like {"test": "npm test"}. {} when none or broken."""
+    try:
+        from chopchoplib import config as configlib  # tasks' copy
+        cfg = configlib.load(ws, strict=False)
+        if not cfg.repos_listed() or repo not in cfg.repos():
+            return {}
+        return {k: str(v) for k, v in (cfg.repo(repo).checks or {}).items() if v and k in COMMANDS}
+    except Exception:  # noqa: BLE001  a broken config is reported by the scripts that load it strictly
+        return {}
 
 
 def load(ws, repo):
-    """(meta, body) or (None, None) when there is no profile yet."""
+    """(meta, body) or (None, None) when there is no profile yet.
+
+    The checks a team wrote in chopchop.yaml (repos.<repo>.checks) win over the profile's commands. They
+    count as confirmed: a person wrote them. With checks and no profile, meta holds only the checks."""
     from chopchoplib.features import parse_front_matter  # tasks' copy
     p = path_for(ws, repo)
+    checks = config_checks(ws, repo)
     if not p.is_file():
-        return None, None
-    return parse_front_matter(p.read_text(encoding="utf-8"))
+        if not checks:
+            return None, None
+        return dict(checks, repo=repo, confirmed=True, source="chopchop.yaml"), ""
+    meta, body = parse_front_matter(p.read_text(encoding="utf-8"))
+    if checks:
+        meta = dict(meta or {}, **checks)
+    return meta, body
 
 
 def guides(root):
@@ -232,7 +255,7 @@ def summary_points(repo, meta):
             ("Commands", cmds or "none found yet. Add them to the front matter."),
             ("Pull requests", meta.get("pr") or "not set yet"),
             ("Status", "confirmed by a person." if meta.get("confirmed")
-             else "a draft. A person checks it, then confirms it.")]
+             else "drafted from the repo's own files and used as it is. Edit it any time.")]
 
 
 def with_summary(repo, meta, body):
@@ -250,8 +273,8 @@ def render_draft(repo, found):
     meta["detected"] = date.today().isoformat()
     lines = [render_front_matter(meta).rstrip(), "",
              "# How to work in %s" % repo, "",
-             "_Draft written by chopchop from what it found in the repo. Check the commands, fill in the "
-             "rules, then confirm it with `/chopchop:code --profile %s --confirm`. Edit it any time._" % repo, "",
+             "_Drafted by chopchop from what it found in the repo, and used as it is. Edit it any time, or set "
+             "`checks:` for %s in chopchop.yaml._" % repo, "",
              plain.summary_block(summary_points(repo, meta)),
              "## Commands", "",
              "chopchop runs these, in this order, before it opens a PR. They live in the front matter above.", "",
@@ -281,7 +304,7 @@ def confirm(ws, repo):
     p = path_for(ws, repo)
     meta, body = parse_front_matter(p.read_text(encoding="utf-8"))
     meta["confirmed"] = True
-    body = re.sub(r"(?m)^_Draft written by chopchop[^\n]*\n\n?", "", body)
+    body = re.sub(r"(?m)^_Draft(?:ed by| written by) chopchop[^\n]*\n\n?", "", body)
     body = with_summary(repo, meta, body)  # the commands and the status as they are now
     p.write_text(render_front_matter(meta) + body, encoding="utf-8")
     return meta
