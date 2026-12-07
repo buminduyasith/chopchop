@@ -1097,7 +1097,9 @@ def cmd_triage(args, ctx):
         lines.append("Next:     send these problems to the same triager once, then --triage %s again." % args.triage)
         emit(args, {"problems": problems, "again": again, "done": done}, lines)
         return 2
-    emit(args, {"done": done, "missing": missing}, lines + next_lines(land))
+    posted, _, post_lines = post_allowed(ctx)
+    ctx.save()
+    emit(args, {"done": done, "missing": missing, "posted": posted}, lines + post_lines + next_lines(land))
     return 0
 
 
@@ -1234,7 +1236,9 @@ def cmd_commit_group(args, ctx):
             c["why"] = "%s The reply needs a person: %s" % (c.get("why") or "", "; ".join(bad))
         ctx.log("fix", "%s: fixed in %s." % (c["id"], c["commit"]), pr=c["pr"])
     ctx.save()
-    emit(args, {"group": g, "commits": shas}, lines + next_lines(ctx.land))
+    posted, _, post_lines = post_allowed(ctx)
+    ctx.save()
+    emit(args, {"group": g, "commits": shas, "posted": posted}, lines + post_lines + next_lines(ctx.land))
     return 0
 
 
@@ -1263,22 +1267,24 @@ def post_one(ctx, c, body):
     return link
 
 
-def cmd_post(args, ctx):
+def post_allowed(ctx, want=None, yes=False):
+    """Post every ready reply land.replies allows (all of them with the user's yes). Returns (posted, held,
+    lines). --triage and --commit-group call it too, so a reply the setting allows is never held back by
+    the chat (trial 2, row 8)."""
     mode = ctx.cfg.land()["replies"]
     ready = [c for c in ctx.land["comments"] if c["state"] == "reply_ready"]
-    if args.post:
-        want = [x.strip() for x in args.post.split(",") if x.strip()]
+    if want:
         unknown = [x for x in want if x not in {c["id"] for c in ready}]
         if unknown:
             raise UsageError("Not ready to post: %s." % ", ".join(unknown))
         ready = [c for c in ready if c["id"] in want]
     posted, held, lines = [], [], []
     for c in ready:
-        if not (args.yes or state.may_post(c, mode)):
+        if not (yes or state.may_post(c, mode)):
             held.append(c)
             continue
         risk = c.get("risk") or replies.risk_of(c.get("body"))
-        if not args.yes and c.get("verdict") in ("decline", "part") and risk:
+        if not yes and c.get("verdict") in ("decline", "part") and risk:
             c.update(state="to_you", verdict="to_you", suggested=c.get("verdict"),
                      why="%s It is about %s. chopchop never declines that by itself." % (c.get("why") or "", risk))
             continue
@@ -1294,6 +1300,12 @@ def cmd_post(args, ctx):
     if held:
         lines.append("Ask:      land.replies is %s. Show these to the user. Only after a yes: --post %s --yes"
                      % (mode, ",".join(c["id"] for c in held)))
+    return posted, held, lines
+
+
+def cmd_post(args, ctx):
+    want = [x.strip() for x in (args.post or "").split(",") if x.strip()]
+    posted, held, lines = post_allowed(ctx, want, args.yes)
     ctx.save()
     emit(args, {"posted": posted, "held": [c["id"] for c in held]}, lines + next_lines(ctx.land))
     return 0

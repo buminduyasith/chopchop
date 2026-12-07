@@ -918,16 +918,17 @@ class WalkthroughTest(Walk):
                                    changes_design=True)},
             "groups": [{"id": "G1", "title": "Empty reason", "fix": "Refuse an empty reason.",
                         "files": ["api/src/refund.py"]}]})
+        # land.replies: fixed. Fix and part replies go out by themselves, the decline and the answer wait for a yes
+        cfg = self.ws / "chopchop.yaml"
+        cfg.write_text(cfg.read_text() + "land:\n  replies: fixed\n")
         self.land("--triage", answer, "--feature", "1")
+        self.assertEqual(self.world().get("posted", []), [])   # nothing of the decline and the answer
         out = self.land("--fix-group", "G1", "1")
         self.assertIn("--commit-group G1", out)
         (tree / "src" / "refund.py").write_text((tree / "src" / "refund.py").read_text().replace(
             "    reason = reason.strip()\n", "    reason = (reason or '').strip()\n"))
         self.land("--commit-group", "G1", "--message", "fix: refuse an empty reason", "--feature", "1")
         sha = git(tree, "rev-parse", "--short", "HEAD")
-        # land.replies: fixed. Fix and part replies go out, the decline and the answer wait for a yes
-        cfg = self.ws / "chopchop.yaml"
-        cfg.write_text(cfg.read_text() + "land:\n  replies: fixed\n")
         out = self.land("--post", "--feature", "1")
         posted = self.world().get("posted", [])
         self.assertEqual(len(posted), 2, out)

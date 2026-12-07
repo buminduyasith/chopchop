@@ -40,7 +40,7 @@ and the branch, and says what happened since the last look. Then loop on `Next:`
 | `--triage` exit 2 | Send the `Problem:` lines to the same triager once, then `--triage` again. The script sends a second failure to the user. |
 | `--fix-group G1` | Run it. Start one `chopchop:builder`: "Fix the review comments in `<brief>`." Then `--commit-group G1 --message "<the builder's commit line>"`. |
 | `--commit-group` exit 2 | Send the output to the same builder, then run it again. |
-| `--post` | Run it. It posts only what `land.replies` allows. `Ask:` lines: show those replies to the user, and only after their yes run the `--post <ids> --yes` it names. |
+| `--post` | `--triage` and `--commit-group` already post what `land.replies` allows, by themselves. Never hold one back: the setting is the user's choice. `Ask:` lines: show those replies to the user, and only after their yes run the `--post <ids> --yes` it names. |
 | the user asks for a change on a PR | A red check: `--fix-check`. Anything else: `--fix-request <pr> --text "<their words>"`, then `--fix-group G<n>` and `--commit-group`. Never write, commit or push the change yourself, even when the user says "fix it". |
 | `--sync <repo>` | Run it. Someone else pushed: their commits come in first. |
 | `--merge-base <repo>` | Run it. On `Conflict:` start one `chopchop:builder`: "Finish the merge in `<brief>`." Then `--merge-done <repo>`. |

@@ -102,10 +102,11 @@ class ReviewTest(Base):
         self.assertEqual(git(self.root / "app.git", "rev-parse", "--short", "feature/PAY-120-refund-reason"), sha)
         self.assertEqual(len(git(self.repo, "log", "--format=%h", "dev..HEAD").splitlines()), 2)  # one fix commit
         c = self.comment()
-        self.assertEqual((c["state"], c["commit"]), ("reply_ready", sha))
+        # land.replies all: the replies go out with the commit, nobody can hold them (trial 2, row 8)
+        self.assertEqual((c["state"], c["commit"]), ("replied", sha))
         self.assertTrue(c["reply"].startswith("Fixed in %s." % sha))
         out = self.run_land("--post")
-        self.assertEqual(len(self.posts()), 2)  # one reply each
+        self.assertEqual(len(self.posts()), 2)  # one reply each, posted once
         self.assertIn("replies", self.posts()[0][1])
         self.assertEqual(self.comment()["state"], "replied")
         self.assertIn("reply", [e["kind"] for e in self.events()])
@@ -116,8 +117,8 @@ class ReviewTest(Base):
         self.triage({"app#12:r2001": item("decline", DECLINE), "app#12:r2002": item("answer", ANSWER),
                      "app#12:r2003": item("none", "")})
         states = {c["id"]: c["state"] for c in self.land()["comments"]}
-        self.assertEqual(states, {"app#12:r2001": "reply_ready", "app#12:r2002": "reply_ready", "app#12:r2003": "done"})
-        self.run_land("--post")
+        self.assertEqual(states, {"app#12:r2001": "replied", "app#12:r2002": "replied", "app#12:r2003": "done"})
+        self.run_land("--post")                       # nothing left to post
         self.assertEqual(len(self.posts()), 2)
         self.assertEqual(self.comment()["pushed_back"], 1)
 

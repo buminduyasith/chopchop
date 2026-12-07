@@ -187,6 +187,9 @@ class PostGuardTest(LAND.Base):
 
     def test_a_risky_decline_is_never_posted_by_itself(self):
         decline = "Not changing this. src/refund.py:2 already returns the reason as given, and spec.md R2 allows it."
+        cfg = self.ws / "chopchop.yaml"
+        plain_cfg = cfg.read_text()
+        cfg.write_text(plain_cfg + "land:\n  replies: ask\n")   # held at triage, so it can reach reply_ready
         self.set_pr(draft=False, checks=[LAND.check("build")], threads=[LAND.inline(2001, "asha", "This name is odd.")])
         self.run_land("--start", "1")
         self.run_land("--pack")
@@ -202,6 +205,7 @@ class PostGuardTest(LAND.Base):
         self.assertEqual(c["state"], "reply_ready")
         c["body"] = "This writes the card token to the log."
         land_json.write_text(json.dumps(land))
+        cfg.write_text(plain_cfg + "land:\n  replies: all\n")
         self.run_land("--post")
         self.assertEqual(self.posts(), [])
         c = self.land()["comments"][0]
