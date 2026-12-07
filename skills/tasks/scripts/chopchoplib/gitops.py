@@ -272,7 +272,29 @@ def open_pr(path, head, base, title, body_file, draft=True):
     return {"status": "opened", "url": url, "message": "opened as a draft" if draft else "opened"}
 
 
+PR_URL = re.compile(r"^https?://([^/]+)/([^/]+)/([^/]+)/pull/(\d+)")
+
+
+def pr_patch_args(url, body_file):
+    """gh api arguments that write a PR text through the REST API, from a file. `gh pr edit` fails on
+    some repos ("Projects (classic) is being deprecated"), so chopchop never uses it (trial 2, row 4).
+    None when the URL is not a PR link."""
+    m = PR_URL.match(str(url or ""))
+    if not m:
+        return None
+    import json as _json
+    payload = Path(str(body_file) + ".json")
+    payload.write_text(_json.dumps({"body": Path(body_file).read_text(encoding="utf-8")}), encoding="utf-8")
+    host = m.group(1).lower()
+    return (["api"] + ([] if host in ("github.com", "www.github.com") else ["--hostname", host]) +
+            ["-X", "PATCH", "repos/%s/%s/pulls/%s" % (m.group(2), m.group(3), m.group(4)),
+             "--input", str(payload), "--jq", ".html_url"])
+
+
 def edit_pr_body(path, url, body_file):
     """Write a new PR text. Returns (ok, message)."""
-    code, out, err = gh(path, "pr", "edit", url, "--body-file", str(body_file))  # a full PR URL names its repo
-    return code == 0, ("updated" if code == 0 else "gh pr edit failed: %s" % (err or out))
+    args = pr_patch_args(url, body_file)
+    if args is None:
+        return False, "%s is not a pull request link" % url
+    code, out, err = gh(path, *args)
+    return code == 0, ("updated" if code == 0 else "gh api PATCH failed: %s" % (err or out))

@@ -87,6 +87,11 @@ if argv[:2] == ["pr", "ready"]:
     world["prs"][key_of(argv[2])]["view"]["isDraft"] = False
     save()
     sys.exit(0)
+if argv[:1] == ["api"] and "PATCH" in argv:
+    m = re.search(r"repos/([^/]+/[^/]+)/pulls/(\d+)", " ".join(argv))
+    world["prs"]["%%s#%%s" %% (m.group(1), m.group(2))]["body"] = json.load(open(argv[argv.index("--input") + 1]))["body"]
+    save()
+    sys.exit(0)
 if argv[:2] == ["pr", "edit"]:
     world["prs"][key_of(argv[2])]["body"] = open(opt("--body-file")).read()
     save()

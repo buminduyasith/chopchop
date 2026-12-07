@@ -71,6 +71,11 @@ class RepoNamedTest(unittest.TestCase):
                 if "--repo" not in m.group(0)]
         self.assertEqual(hits, [])
 
+    def test_no_script_uses_gh_pr_edit(self):
+        # trial 2, row 4: gh pr edit fails with "Projects (classic) is being deprecated"
+        hits = ["%s" % p.relative_to(SKILLS) for p, t in scripts() if re.search(r'"pr",\s*"edit"', t)]
+        self.assertEqual(hits, [])
+
     def test_the_slug_comes_from_origin_as_written(self):
         self.assertEqual(gitops.slug_of_url("git@github.com:acme/api.git"), "acme/api")
         self.assertEqual(gitops.slug_of_url("https://github.com/acme/api"), "acme/api")

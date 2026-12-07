@@ -39,6 +39,8 @@ if argv[:2] == ["pr", "create"]:
     n = len([l for l in open(os.path.join(home, "calls.jsonl")) if '"create"' in l])
     print("https://github.com/acme/%%s/pull/%%d" %% (os.path.basename(os.getcwd()), n))
     sys.exit(0)
+if argv[:1] == ["api"] and "PATCH" in argv:
+    sys.exit(0)
 if argv[:2] == ["pr", "edit"]:
     sys.exit(0)
 sys.exit(1)
@@ -248,7 +250,10 @@ class WorktreeFlowTest(Base):
         self.assertTrue(lists)
         self.assertTrue(all("--repo" in c["argv"] for c in lists))
         self.assertEqual([Path(c["cwd"]).name for c in creates], ["web", "app"])  # run in the worktrees, in merge order
-        self.assertEqual(len([c for c in self.gh_calls() if c["argv"][:2] == ["pr", "edit"]]), 2)  # links added after
+        patches = [c["argv"] for c in self.gh_calls() if c["argv"][:1] == ["api"] and "PATCH" in c["argv"]]
+        self.assertEqual(len(patches), 2)  # links added after, through the REST API (trial 2, row 4)
+        self.assertIn("repos/acme/web/pulls/1", patches[0])
+        self.assertFalse([c for c in self.gh_calls() if c["argv"][:2] == ["pr", "edit"]])
 
         body = (self.work / "auto" / "pr-web.md").read_text()
         self.assertTrue(body.startswith("# PAY-1: Refunds (web)"))

@@ -86,7 +86,12 @@ def pr_body(url):
 
 
 def pr_edit_body(url, body_file):
-    run(["pr", "edit", url, "--body-file", str(body_file)])
+    """Write the PR text with gh api PATCH (never `gh pr edit`: it fails on the Projects (classic) error)."""
+    from chopchoplib import gitops
+    args = gitops.pr_patch_args(url, body_file)
+    if args is None:
+        raise GhError("%s is not a pull request link." % url)
+    run(args)
 
 
 def run_ids(details_url):
