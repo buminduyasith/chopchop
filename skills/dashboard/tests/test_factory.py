@@ -542,6 +542,20 @@ LESSON_FUNCS = DOM_FUNCS + ["ext", "icon", "commandBar", "copyButton", "lessonCa
 LESSON_CONSTS = DOM_CONSTS + ["ICONS", "LESSON_SIGNAL", "LANDS_IN"]
 
 
+class LessonsLog(Base):
+    def test_the_log_is_shown_as_a_page_not_raw_markdown(self):
+        # trial 2, row 12: the Lessons page showed `# Lessons log` and backticks as raw text
+        log = layout.workspace(self.ws).lessons_log
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("# Lessons log\n\n- Took `L-1`: <b>a rule</b>.\n")
+        d = data.lessons(self.ws)
+        self.assertIn("<h1", d["log"]["html"])
+        self.assertIn("<code>L-1</code>", d["log"]["html"])
+        self.assertNotIn("<b>", d["log"]["html"])            # file text stays escaped
+        view = body(page(), "viewLessons")
+        self.assertIn("d.log.html", view)
+
+
 @unittest.skipUnless(NODE, "needs node to run the page functions")
 class LessonsPage(unittest.TestCase):
     def setUp(self):

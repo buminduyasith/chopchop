@@ -91,6 +91,8 @@ asked at gates). Run it once the PRs are ready or merged. A missing source shows
 
 ## Rules
 
+- Never guess a person's pronoun from a name. In a why, a proposal or a log line, use the
+  person's name or "the user", and their own words where you can.
 - One retro agent per feature. Never write proposals or lessons yourself.
 - Never edit `chopchop.yaml` or the team's own documents because of a lesson.
 - Never take a lesson in `ask` mode without the user's yes.

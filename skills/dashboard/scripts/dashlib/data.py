@@ -336,7 +336,7 @@ def home(ws):
 
 def lessons(ws):
     """/api/lessons: the open proposals with yes and no, the log, and the numbers over time."""
-    return factory.lessons(ws, factory.load_cfg(ws))
+    return factory.lessons(ws, factory.load_cfg(ws), lambda text: md.render(text, summary=False))
 
 
 def decide_lesson(ws, lid, body):

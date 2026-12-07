@@ -360,7 +360,7 @@ def change_idea(c, text):
         raise t.UsageError("Could not write the change into requirement.md: %s" % (out.stderr.strip() or out.stdout.strip()))
     c.state["idea"] = dict(idea, text=base, title=title, changes=changes)
     c.save()
-    events.log(c.feature, "intake", "The idea changed: %s" % text[:160])
+    events.log(c.feature, "intake", "The idea changed: %s" % text[:160], gate="scope", change=True, note=text)
 
 
 def cmd_changed(args, c):
@@ -385,7 +385,8 @@ def cmd_changed(args, c):
     t.mark_changed(c.fl)
     reopened = closed and not t.gate_closed(c.fl)
     parts = ["%s %s" % (k, ", ".join(v)) for k, v in diff.items() if v]
-    events.log(c.feature, "intake", "The stories changed in the tracker: %s" % "; ".join(parts))
+    events.log(c.feature, "intake", "The stories changed in the tracker: %s" % "; ".join(parts),
+               gate="scope", change=True, note="; ".join(parts))
     if reopened:
         events.log(c.feature, "scope", "The scope must be approved again: the stories changed")
     lines = ["Added:    %s" % ", ".join(diff["added"]) if diff["added"] else None,

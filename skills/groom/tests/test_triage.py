@@ -573,6 +573,9 @@ class Intake(Base):
         st = json.loads(idea.layout.triage_json.read_text())
         self.assertEqual(st["idea"]["changes"][0]["text"], "None should also give an empty string.")
         self.assertTrue(any("The idea changed" in e["text"] for e in events.read(idea)))
+        # trial 2, row 12: a story change is a change asked at the scope gate in the numbers
+        from chopchoplib import lessons
+        self.assertEqual(lessons.numbers(self.ws, idea)["gate_changes"]["scope"], 1)
         # a tracker feature: the change belongs in the tracker
         self.assertIn("from a tracker", run("--changed", "1", "--text", "x y", ws=self.ws, code=2))
 

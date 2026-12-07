@@ -61,3 +61,6 @@ Every candidate id in the pack appears exactly once: in one proposal or in `drop
 better lessons beat many weak ones. When nothing is worth learning, drop them all with a why.
 
 End with one line: how many proposals and how many dropped.
+
+Never guess a person's pronoun from a name. In a why, a proposal or a log line, use the
+person's name or "the user", and their own words where you can.

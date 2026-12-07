@@ -264,6 +264,11 @@ class SkillTextTest(unittest.TestCase):
         for rel in ("skills/spec/SKILL.md", "skills/design/SKILL.md"):
             self.assertIn("never copy a repo anywhere", " ".join(self.text(rel).split()), rel)
 
+    def test_no_pronoun_is_guessed_from_a_name(self):
+        # trial 2, row 12: lessons/log.md said "himself" about the user
+        for rel in ("agents/retro.md", "skills/lessons/SKILL.md"):
+            self.assertIn("never guess a person's pronoun from a name", " ".join(self.text(rel).split()), rel)
+
     def test_triager_posts_nothing(self):
         t = " ".join(self.text("agents/triager.md").split())
         self.assertIn("never post anything", t)
