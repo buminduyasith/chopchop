@@ -43,6 +43,9 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --prepare <ref> --json
 ```
 
 - No design: stop. Say the spec is built from a design, and offer `/chopchop:design`.
+- **Team rules** (the `Team:` line): give that file to every writer and reviewer helper. No decision,
+  contract, sketch or example breaks a `must` rule; where the code or the style file says otherwise,
+  the rule wins and the document says so.
 - **Small work** (`short_form` is set, the `Size: small` line): write a short spec, under about
   200 lines. One work package when it fits, and only the sections it needs. Keep every rule,
   test name and file the build needs; leave out the rest.

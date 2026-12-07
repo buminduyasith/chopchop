@@ -78,6 +78,23 @@ class V2SpecTest(V2Base):
         self.assertIn("approve", [e["kind"] for e in events.read(self.feature)])
         self.assertFalse((self.folder / "spec").exists())
 
+    def test_a_spec_line_that_breaks_a_never_rule_is_flagged(self):
+        # trial 2, row 7: the spec pinned ClickException while a must rule said BadParameter
+        rules = Path(self.ws) / "rules"
+        rules.mkdir(exist_ok=True)
+        (rules / "all.yaml").write_text("rules:\n  - for: \"**/*\"\n    rule: A bad value raises BadParameter.\n"
+                                        "    level: must\n    never: [ClickException]\n")
+        out = self.spec_cmd("--prepare")
+        self.assertIn("Team:", out)
+        brief = (self.folder / "work" / "rules-for-writers.md").read_text()
+        self.assertIn("all:R1", brief)
+        self.assertIn("Never use: `ClickException`", brief)
+        self.spec_cmd("--scaffold")
+        self.write()
+        self.paths.md.write_text(self.paths.md.read_text() + "\nAn unknown name raises ClickException.\n")
+        out = self.spec_cmd("--build", code=1)
+        self.assertIn("uses `ClickException`, which team rule all:R1 says never to use", out)
+
     def test_messages_name_the_v2_files(self):
         self.assertIn("No work/spec.json yet.", self.spec_cmd("--build", code=2))
         self.assertIn("No spec.md yet.", self.spec_cmd("--open", code=2))

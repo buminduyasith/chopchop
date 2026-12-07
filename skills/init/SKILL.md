@@ -72,7 +72,8 @@ Then fill in every section of the file it names (`_chopchop/notes/<repo>-style.m
 repo's guides, its formatter and linter configs, and four or five real files from different
 layers, plus two tests. Write short rules that you actually saw, each with a file to look at. Do
 not invent rules. Mark anything unsure with "(check)". Use the `style:` path it prints as that
-repo's style. Say where the file is in one line; do not ask the user to read it.
+repo's style. Say where the file is in one line; do not ask the user to read it. A style file never says the opposite
+of a rule in `_chopchop/rules/`: the team rule wins.
 
 ## 4. Helpers
 

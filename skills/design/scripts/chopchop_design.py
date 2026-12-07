@@ -50,6 +50,7 @@ sys.path.insert(0, str(TASKS / "scripts"))
 
 from chopchoplib import board, cite, designdoc, diagrams, events, features, helpers, layout, options, plain, stage, systemmap  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib import rules as ruleslib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 from chopchoplib.requirements import feature_items, requirement_items, story_ids  # noqa: E402,F401
@@ -180,12 +181,17 @@ def prepare(ws, cfg, ref):
         "answers": {"exists": paths.answers.is_file()},
         "files": paths.as_dict(),
         "templates": {"design": str(DESIGN_TEMPLATE)},
+        "team_rules": dict(zip(("file", "count"), ruleslib.writer_brief(ws, cfg, feature.layout.work / "rules-for-writers.md"))),
     }
 
 
 def print_prepare(d):
     f = d["feature"]
     print("Feature:  %s" % f["folder"])
+    tr = d.get("team_rules") or {}
+    if tr.get("file"):
+        print("Team:     %s (%d team rule(s) and the policy documents). Give it to every helper: no decision "
+              "breaks a must rule." % (tr["file"], tr.get("count") or 0))
     req = d["requirements"]
     b = d["brief"]
     if req["stories"]:

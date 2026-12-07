@@ -30,7 +30,7 @@ from . import config as configlib
 from . import layout
 
 LEVELS = ("must", "should")
-RULE_KEYS = ("id", "for", "rule", "level", "from", "repo")
+RULE_KEYS = ("id", "for", "rule", "level", "from", "repo", "never")
 FILE_KEYS = ("rules", "skip", "base")
 ID_RE = re.compile(r"^R[1-9]\d*$")
 BASE_ID_RE = re.compile(r"^B([1-9]\d*)$")
@@ -272,9 +272,17 @@ def parse_file(path, label, prefix, repo=None, allow_base=False, learned=False):
             continue
         if owner and repo is not None and owner != repo:
             continue  # a learned rule for another repo
+        never = item.get("never") or []
+        if isinstance(never, str):
+            never = [never]
+        if not isinstance(never, list) or not all(isinstance(x, str) and x.strip() for x in never):
+            err("%s.never" % key, "rule %d: `never:` is a list of names the code must not use, like "
+                "[ClickException]." % n)
+            continue
         frm = item.get("from")
         rules.append({"id": "%s:%s" % (prefix, rid), "source": label, "for": globs if isinstance(globs, str) else list(globs),
-                      "rule": " ".join(text_.split()), "level": level, "from": str(frm) if frm else None})
+                      "rule": " ".join(text_.split()), "level": level, "from": str(frm) if frm else None,
+                      "never": [x.strip() for x in never]})
 
     skip = data.get("skip") or []
     if isinstance(skip, str):
@@ -400,6 +408,8 @@ def brief_lines(m):
         for r in rules:
             lines.append("- **%s** (%s, %s): %s Files: %s." % (r["id"], r["level"], _for_text(r), r["rule"].rstrip(".") + ".",
                                                                _files_text(r["files"])))
+            if r.get("never"):
+                lines.append("  Never use: %s" % ", ".join("`%s`" % x for x in r["never"]))
             if r.get("from"):
                 lines.append("  Learned from: %s" % r["from"])
     else:
@@ -407,6 +417,54 @@ def brief_lines(m):
     if (m or {}).get("skipped"):
         lines += ["", "Never reviewed (`skip`): %s." % _files_text(m["skipped"])]
     return lines
+
+
+def writer_brief(ws, cfg, path):
+    """The team's rules of every repo and the policy documents, for the design and spec writers (trial 2,
+    row 7: a spec pinned what a `must` rule forbids). Writes the file at path; returns (path, number of rules)."""
+    lines = ["# Team rules and policies for this feature", "",
+             "The design and the spec follow these. A `must` rule is never broken by a decision, a contract or a",
+             "sketch. When the code or the style file says otherwise, the team rule wins: say so.", ""]
+    count = 0
+    repos = cfg.repos() if cfg.repos_listed() else {}
+    for name, repo in repos.items():
+        try:
+            rs = load(ws, name, repo.path, strict=False)
+        except Exception:  # noqa: BLE001  a broken rules file is reported by the review, not here
+            continue
+        lines += ["## %s" % name, ""]
+        if not rs.rules:
+            lines += ["- No team rule.", ""]
+            continue
+        for r in rs.rules:
+            count += 1
+            lines.append("- **%s** (%s, %s): %s" % (r["id"], r["level"], _for_text(r), r["rule"]))
+            if r.get("never"):
+                lines.append("  Never use: %s" % ", ".join("`%s`" % x for x in r["never"]))
+        lines.append("")
+    policies = cfg.review_policy()
+    lines += ["## Policy documents", ""] + (["- `%s`" % x for x in policies] or ["- None."])
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return str(path), count
+
+
+def never_problems(ws, repo, files, text, repo_path=None):
+    """Lines of a document that use a name a matching rule says never to use: [(rule id, name, line no)]."""
+    try:
+        m = match(ws, repo, files, repo_path)
+    except RulesError:
+        return []
+    out = []
+    lines = str(text or "").splitlines()
+    for r in matched(m):
+        for name in r.get("never") or []:
+            rx = re.compile(r"(?<!\w)%s(?!\w)" % re.escape(name))
+            for n, line in enumerate(lines, 1):
+                if rx.search(line):
+                    out.append((r["id"], name, n))
+    return out
 
 
 def base_lines(m=None):

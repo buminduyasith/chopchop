@@ -54,6 +54,25 @@ class Base(unittest.TestCase):
         return p
 
 
+class NeverTest(Base):
+    def test_never_names_reach_the_brief_and_flag_a_line(self):
+        from chopchoplib import config
+        self.write("all.yaml", "rules:\n  - for: \"src/cli.py\"\n    rule: Use BadParameter.\n"
+                               "    never: [ClickException]\n")
+        m = rules.match(self.ws, "payments-api", ["src/cli.py"], self.repo)
+        self.assertIn("  Never use: `ClickException`", rules.brief_lines(m))
+        hits = rules.never_problems(self.ws, "payments-api", ["src/cli.py"],
+                                    "ok\nraise click.ClickException('x')\nMyClickExceptionish", self.repo)
+        self.assertEqual(hits, [("all:R1", "ClickException", 2)])
+        self.assertEqual(rules.never_problems(self.ws, "payments-api", ["src/other.py"], "ClickException", self.repo), [])
+        path, n = rules.writer_brief(self.ws, config.load(self.ws), self.root / "w.md")
+        self.assertEqual(n, 2)                     # the rule shows for both repos
+        self.assertIn("Policy documents", Path(path).read_text())
+        self.write("all.yaml", "rules:\n  - for: \"**\"\n    rule: x.\n    never: 3\n")
+        with self.assertRaises(rules.RulesError):
+            rules.load(self.ws, "payments-api", self.repo)
+
+
 class MatchTest(Base):
     def test_the_example_files(self):
         for f in (EXAMPLE / "rules").glob("*.yaml"):
@@ -73,7 +92,7 @@ class MatchTest(Base):
         self.assertEqual(m["skipped"], ["src/generated/Api.java"])  # skip: never reviewed
         self.assertTrue(all(b["on"] for b in m["base"]))
         self.assertEqual(len(m["base"]), 18)
-        self.assertEqual(set(by["all:R1"]), {"id", "source", "for", "rule", "level", "from", "files"})
+        self.assertEqual(set(by["all:R1"]), {"id", "source", "for", "rule", "level", "from", "never", "files"})
 
     def test_learned_rules_for_another_repo_are_left_out(self):
         self.write("learned.yaml", "rules:\n  - repo: payments-web\n    for: \"**/*.tsx\"\n    rule: Buttons have a label.\n"

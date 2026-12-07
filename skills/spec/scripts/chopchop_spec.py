@@ -43,6 +43,7 @@ sys.path.insert(0, str(TASKS / "scripts"))
 
 from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, layout, plain, specdata, stage  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
+from chopchoplib import rules as ruleslib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
@@ -182,6 +183,7 @@ def prepare(ws, cfg, ref):
         "styles": {k: (v or None) for k, v in knowledge.items()},
         "knowledge": knowledge,
         "guidelines": guidelines.info(ws, cfg),
+        "team_rules": dict(zip(("file", "count"), ruleslib.writer_brief(ws, cfg, paths.work / "rules-for-writers.md"))),
         "reports": sorted(str(p) for p in (paths.work / "reports").glob("*")) if (paths.work / "reports").is_dir() else [],
         "helpers": dict(s, ask=not s["set"], calls={r: helpers.for_role(s, r) for r in helpers.ROLES}),
         "files": paths.as_dict(),
@@ -208,6 +210,9 @@ def print_prepare(d):
         print("Profiles: missing for %s. Make them with /chopchop:code --profile <repo>, so tests have run commands."
               % ", ".join(no_profile))
     print("Rules:    %s" % guidelines.describe(d["guidelines"]))
+    tr = d["team_rules"]
+    print("Team:     %s (%d team rule(s) and the policy documents). Give it to every writer and reviewer: the spec "
+          "never breaks a must rule." % (tr["file"], tr["count"]))
     h = d["helpers"]
     print("Helpers:  %s" % ("not set yet: ask the 3 helper questions once" if h["ask"] else
                             "max %d, model %s, effort %s" % (h["max"], h["model"], h["effort"])))
@@ -339,6 +344,16 @@ def build(ws, cfg, ref):
     errors += e2
     warnings += w2
     warnings += plain.made_up_release_names(body, ctx["repos"])
+    for pkg in spec.get("packages") or []:
+        files = [f.get("path") for f in pkg.get("files") or [] if isinstance(f, dict) and f.get("path")]
+        repo = pkg.get("repo")
+        if not files or not repo or repo not in ctx["repos"]:
+            continue
+        sketches = "\n".join(str(s.get("code") or "") for s in pkg.get("sketch") or [] if isinstance(s, dict))
+        for where, text in (("spec.md", body), ("the sketch of %s" % pkg.get("id"), sketches)):
+            for rid, name, n in ruleslib.never_problems(ws, repo, files, text, ctx["repos"][repo]):
+                errors.append("%s line %d uses `%s`, which team rule %s says never to use in %s. Follow the rule, "
+                              "or ask the team to change it." % (where, n, name, rid, ", ".join(files[:3])))
     too_long, still_long = stage.size_hold(feature, "spec", body)
     errors += [too_long] if too_long else []
     warnings += [still_long] if still_long else []
