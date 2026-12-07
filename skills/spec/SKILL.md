@@ -152,7 +152,8 @@ after that yes, the build says so and sets `changed_since_approval`: the spec ne
 ## 7. Cold read
 
 Start one `chopchop:reviewer` with lens `cold-read`. Give it only the path of spec.md and the
-repo paths. It picks the two hardest packages and lists every question it would have to ask
+repo paths, and the team rules file (`Team:`). Say in the brief: "Read only. Never copy a repo anywhere, never run a test suite, a build or an
+install. Read the files where they are." It picks the two hardest packages and lists every question it would have to ask
 before building them. For medium and large features, start a second one with lens
 `test-gaps`: the inputs and failures no test covers. Fix the real gaps in spec.json or
 spec.md. Questions only the user can answer go in `questions`. Build again. The goal is zero

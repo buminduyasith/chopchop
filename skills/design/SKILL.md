@@ -209,7 +209,9 @@ the size, the key choices, the questions for the lead, who must approve). It is 
 ## 11. Mock lead review
 
 Start one `chopchop:reviewer` with lens `mock-lead` (for large features, also `risk`). Give it
-the paths of design.md, options.md, architecture.json, flow.json and the system map. It returns the
+the paths of design.md, options.md, architecture.json, flow.json, the system map and the team rules
+file (`Team:`). Say in the brief: "Read only. Never copy a repo anywhere, never run a test suite, a build or an
+install. Read the files where they are." It returns the
 hardest questions a lead would ask, each with a short answer and where the design should say
 it. Fix real gaps in the design. Write the questions and answers under
 `## Likely questions`, one `###` heading each. Then build again.

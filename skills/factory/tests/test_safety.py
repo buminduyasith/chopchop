@@ -241,6 +241,14 @@ class SkillTextTest(unittest.TestCase):
         for words in ("push", "merge", "token", "gh"):
             self.assertIn(words, never)
 
+    def test_document_reviewers_are_read_only(self):
+        # trial 2, row 9: a spec reviewer copied the repo to a scratch folder and ran its tests
+        t = " ".join(self.text("agents/reviewer.md").split())
+        self.assertIn("never copy a repo", t)
+        self.assertIn("never run a test suite", t)
+        for rel in ("skills/spec/SKILL.md", "skills/design/SKILL.md"):
+            self.assertIn("never copy a repo anywhere", " ".join(self.text(rel).split()), rel)
+
     def test_triager_posts_nothing(self):
         t = " ".join(self.text("agents/triager.md").split())
         self.assertIn("never post anything", t)
