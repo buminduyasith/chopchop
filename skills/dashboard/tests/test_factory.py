@@ -553,7 +553,7 @@ class LessonsLog(Base):
         self.assertIn("<code>L-1</code>", d["log"]["html"])
         self.assertNotIn("<b>", d["log"]["html"])            # file text stays escaped
         view = body(page(), "viewLessons")
-        self.assertIn("d.log.html", view)
+        self.assertIn('docBody("lessons|log", d.log)', view)
 
 
 @unittest.skipUnless(NODE, "needs node to run the page functions")

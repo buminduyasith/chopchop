@@ -3296,11 +3296,8 @@ function viewLessons(root) {
   if ((d.candidates || []).length) box.append(el("p", { class: "meta" }, plural(d.candidates.length, "candidate") + " collected so far. The retro checks them and turns the good ones into proposals."));
   box.append(trendCard(d.trend || []));
   const lg = el("section", { class: "card" }, cardHead("list", "The log"));
-  if (d.log && d.log.html) {   // the server's Markdown render, every bit of file text escaped (trial 2, row 12)
-    const node = el("div", { class: "md" });
-    node.innerHTML = d.log.html;
-    lg.append(node);
-  } else if (d.log && d.log.raw) lg.append(el("pre", { class: "code raw", tabindex: "0" }, d.log.raw));
+  if (d.log && d.log.html) lg.append(docBody("lessons|log", d.log));   // rendered like a document (trial 2, row 12)
+  else if (d.log && d.log.raw) lg.append(el("pre", { class: "code raw", tabindex: "0" }, d.log.raw));
   else lg.append(el("p", { class: "muted" }, "Nothing taken or dropped yet. Every yes and no is written here, with the why."));
   box.append(lg);
   root.append(box);
