@@ -166,8 +166,10 @@ def recompute(state):
                      "unclear": sum(1 for s in stories if s.get("verdict") == "unclear"),
                      "dev": sum(1 for q in qs if q.get("state") == "open"),
                      "ba": sum(1 for q in qs if q.get("state") == "to_ba")}
+    # a real choice still open (trial 2, row 6) waits for its answer, like a clash or an unclear story
     state["ready"] = bool(state.get("researched")) and bool(stories) and not any(
-        s.get("verdict") in OPEN for s in stories)
+        s.get("verdict") in OPEN for s in stories) and not any(
+        q.get("choice") and q.get("state") in ("open", "to_ba") for q in qs)
     state["updated"] = now()
     return state
 
@@ -387,8 +389,11 @@ def clean_question(raw, where, problems, decide=False):
     story_id = str(raw.get("story") or "").strip() or None
     if not story_id:
         problems.append("%s needs story: the id of the clash or unclear story it comes from" % where)
+    choice = bool(raw.get("choice"))
+    if choice and len(options) < 2:
+        problems.append("%s is a choice, so it needs at least two options: the ways to pick from" % where)
     return {"text": text, "why": why, "story": story_id, "ask": ask, "options": options, "moves": moves,
-            "guess": guess, "blocking": True}
+            "guess": guess, "blocking": True, "choice": choice}
 
 
 def validate(findings, state, known, mode, decide=False):
@@ -451,9 +456,9 @@ def validate(findings, state, known, mode, decide=False):
         target = after.get(clean["story"]) if clean["story"] else None
         if clean["story"] and target is None:
             problems.append("questions[%d]: story %s is not a story of this triage" % (i, clean["story"]))
-        elif target is not None and target["verdict"] not in OPEN:
-            problems.append("questions[%d]: story %s is %s. Questions come only from clash and unclear stories."
-                            % (i, clean["story"], target["verdict"]))
+        elif target is not None and target["verdict"] not in OPEN and not clean["choice"]:
+            problems.append("questions[%d]: story %s is %s. Questions come from clash and unclear stories, or are a "
+                            "real choice between two valid ways (\"choice\": true)." % (i, clean["story"], target["verdict"]))
         questions.append(clean)
         for w in plain.lint_text(clean["text"])[1]:
             warnings.append("question %d: %s" % (i, w))
@@ -505,7 +510,7 @@ def add_question(state, q):
     new = {"id": next_qid(state), "story": q["story"], "text": q["text"], "why": q["why"], "ask": q["ask"],
            "options": q["options"], "blocking": True, "state": "to_ba" if q["ask"] == "ba" else "open",
            "answer": None, "by": None, "on": None, "guess": q.get("guess"), "moves": q.get("moves") or {},
-           "moves_to": None}
+           "moves_to": None, "choice": bool(q.get("choice"))}
     state["questions"].append(new)
     return new, True
 
@@ -862,7 +867,8 @@ def scope_blocks(state):
         "| %s %s | %s | %s |" % (q["id"], _cell(q["text"]), _cell(q["answer"]),
                                 {"dev": "developer", "ba": "BA"}.get(q.get("by"), _cell(q.get("by")))) for q in done]
     return {"assumed": "\n".join(["- %s %s We assume: %s" % (q["id"], q["text"], q["answer"]) for q in assumed]
-                                 or ["Nothing. Every question was answered by a person."]),
+                                 or ["Nothing. Every question was answered by a person." if state["questions"]
+                                     else "Nothing."]),
             "verdicts": "\n".join(rows if state["stories"] else ["Not checked yet."]),
             "answers": "\n".join(answers if done else ["None."])}
 

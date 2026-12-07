@@ -43,6 +43,11 @@ cuts the story is `{"text": "...", "verdict": "extra"}`), and `guess`: the safes
 brief says questions are set to `decide`, every question needs a guess: nobody is asked, the
 guess is taken and written down as assumed.
 
+**A real choice** is a question too, even on a story that `fits`: when there are two valid ways and
+the story does not pick one (a new flag or the existing setting, a new table or a column), ask it
+with `"choice": true`, at least two `options` and a `guess`. Never write a real choice down as an
+assumption: in `ask` mode the person picks, and only in `decide` mode is the guess taken.
+
 **Size** of the whole feature in this repo: `small` (a day or two, one repo), `medium` (a few
 days), `large` (a week or more, or several repos), with `size_why` in one line.
 **has_states**: `true` when something moves through states, steps can come in another order,

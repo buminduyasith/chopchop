@@ -222,7 +222,7 @@ class Verdicts(Base):
         rep = report()
         rep["questions"][0]["story"] = "PAY-121"
         text = run("--findings", self.write("q.json", rep), ws=self.ws, code=2)
-        self.assertIn("Questions come only from clash and unclear stories", text)
+        self.assertIn("Questions come from clash and unclear stories", text)
 
     def test_bad_findings_are_refused_with_plain_reasons(self):
         rep = report(size=None)
@@ -269,6 +269,31 @@ class Questions(Base):
         self.assertEqual((s["verdict"], s["was"], s["moved_by"]), ("fits", "clash", ["Q1"]))
         self.assertTrue(st["ready"])
         self.assertEqual(st["open"], {"clash": 0, "unclear": 0, "dev": 0, "ba": 0})
+
+    def test_a_real_choice_on_a_story_that_fits_is_a_question(self):
+        # trial 2, row 6: "a new flag or the existing -s" became an assumption, nobody was asked
+        self.make_ready()
+        rep = report()
+        rep["stories"] = [s for s in rep["stories"] if s["id"] == "PAY-121"]
+        rep["questions"] = [{"story": "PAY-121", "text": "Should the refund window be a new setting or the order setting?",
+                             "why": "Both work: the order setting exists, a new one is clearer.", "ask": "dev",
+                             "options": ["A new setting", "The order setting"], "guess": "The order setting"}]
+        out = run("--findings", self.write("c.json", rep), ws=self.ws, code=2)   # not a choice: refused as before
+        self.assertIn("real choice", out)
+        rep["questions"][0]["choice"] = True
+        run("--findings", self.write("c.json", rep), ws=self.ws)
+        st = self.state()
+        q = [x for x in st["questions"] if x.get("choice")][0]
+        self.assertEqual((q["story"], q["state"]), ("PAY-121", "open"))
+        self.assertFalse(st["ready"])                         # ask mode: the person picks first
+        run("--answer", q["id"], "--text", "The order setting", ws=self.ws)
+        self.assertTrue(self.state()["ready"])
+        rep["questions"][0]["options"] = ["Only one"]
+        self.assertIn("at least two options", run("--findings", self.write("d.json", rep), ws=self.ws, code=2))
+
+    def test_no_question_says_nothing_was_assumed_plainly(self):
+        from triage import scope_blocks
+        self.assertEqual(scope_blocks({"questions": [], "stories": []})["assumed"], "Nothing.")
 
     def test_an_option_that_cuts_the_story_makes_it_extra(self):
         self.research()
