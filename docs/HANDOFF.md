@@ -3,7 +3,7 @@
 Written on 2026-12-03, after the factory streams were merged. Read this whole file before you
 touch anything. The older v2 handoff (2026-11) is in the git history of this file.
 
-Version: 0.11.0 (in `.claude-plugin/plugin.json`).
+Version: 0.12.0 (in `.claude-plugin/plugin.json`).
 
 ## Summary
 

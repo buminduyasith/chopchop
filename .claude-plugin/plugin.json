@@ -1,6 +1,6 @@
 {
   "name": "chopchop",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "chopchop: one command, /chopchop:factory, takes a feature from a tracker key or an idea to pull requests that are green, reviewed and ready for a person to merge. The line is intake, triage, design, spec, build and land. Agents check every story against the code and ask a few short questions; people say yes at three gates (the scope, the design for the lead, the spec). Fresh agents build each task tests first, review it against your team's rules, fix and commit in a git worktree, prove it against the spec, then open one PR per repo and stay with it: they fix failing checks and answer review comments with short, proven replies. A person always merges. Lessons from each feature come back as rules you approve. A live local dashboard shows it all.",
   "author": {
     "name": "bumindu"
