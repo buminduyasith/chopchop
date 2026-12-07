@@ -239,6 +239,8 @@ def waits_soon(land, at=None):
     at = at or now()
     live = [p for p in land.get("prs") or [] if p.get("state") not in ("merged", "closed")]
     out = ["check %s" % c["name"] for p in live for c in p.get("checks") or [] if c.get("state") == "running"]
+    out += ["the checks of the newest commit of %s" % p["id"] for p in live
+            if p.get("head_sha") and p.get("checks_sha") != p.get("head_sha")]
     ids = {p["id"] for p in live}
     out += ["comment %s" % c["id"] for c in land.get("comments") or []
             if c.get("pr") in ids and c.get("state") == "new" and not state.settled(c, at)]
@@ -419,6 +421,15 @@ def refresh(ctx):
         p["conflicts"] = str(view.get("mergeable") or "").upper() == "CONFLICTING"
         p["merge_state"] = str(view.get("mergeStateStatus") or "").lower() or None
         p["head_sha"] = view.get("headRefOid") or p.get("head_sha")
+        pushed = p.get("pushed_sha")
+        if pushed and p["head_sha"] != pushed:
+            path = ctx.workdir(p["repo"])
+            newer = path is not None and gitops.is_repo(path) and p["head_sha"] and \
+                git(path, "merge-base", "--is-ancestor", pushed, p["head_sha"])[0] == 0
+            if not newer:  # GitHub does not show the commit land pushed yet: its checks are not in
+                p["head_sha"] = pushed
+        if p.get("head_sha") and p["head_sha"] == view.get("headRefOid"):
+            p.pop("pushed_sha", None)
         if p["state"] != was and p["state"] in ("merged", "closed"):
             out.append("%s: %s." % (p["id"], p["state"]))
             ctx.log("merge" if p["state"] == "merged" else "land", "%s is %s." % (p["id"], p["state"]),
@@ -430,7 +441,19 @@ def refresh(ctx):
             out.append("%s: review is %s." % (p["id"], p["review"]))
         if p["conflicts"] and not was_conflicts:
             out.append("%s: conflicts with %s." % (p["id"], p["into"]))
-        for line in state.merge_checks(p, gh.checks(view)):
+        fresh_checks = gh.checks(view)
+        if p.get("head_sha") and p["head_sha"] != view.get("headRefOid"):
+            fresh_checks = []  # the checks gh shows are the old head's
+        if p.get("head_sha") and p.get("checks_sha") != p["head_sha"]:
+            # a new head commit: a check it has not reported yet is not known to pass (trial 2, row 3)
+            names = {c["name"] for c in fresh_checks}
+            for c in p["checks"]:
+                if c["name"] not in names:
+                    c["state"] = "running"
+        p["checks_sha"] = p.get("head_sha") if p.get("head_sha") == view.get("headRefOid") else p.get("checks_sha")
+        if fresh_checks:
+            p["had_checks"] = True
+        for line in state.merge_checks(p, fresh_checks):
             out.append(line)
             ctx.log("check", line, repo=p["repo"], pr=p["id"])
             if line.endswith("passed when run again."):
@@ -748,6 +771,7 @@ def commit_push(ctx, p, path, subject, files=None):
     sha = git(path, "rev-parse", "--short", "HEAD")[1]
     ctx.log("commit", "%s %s" % (sha, subject), repo=p["repo"], pr=p["id"])
     push(ctx, p, path)
+    p["head_sha"] = p["pushed_sha"] = git(path, "rev-parse", "HEAD")[1]  # no "ready" until its checks are in
     return sha
 
 
@@ -932,8 +956,12 @@ def doc_lines(ctx):
 def cmd_pack(args, ctx):
     at, land = now(), ctx.land
     live = {p["id"]: p for p in land["prs"] if p["state"] in ("draft", "open")}
-    todo = [c for c in land["comments"] if c["pr"] in live and c["state"] in ("new", "checking")
-            and state.settled(c, at)]
+    waiting = [c for c in land["comments"] if c["pr"] in live and c["state"] in ("new", "checking")]
+    todo = [c for c in waiting if state.settled(c, at)]
+    if todo:
+        # a pack runs anyway: every waiting comment goes in, of all three kinds (inline, review body,
+        # PR conversation), also one still settling. Trial 2, row 2: a conversation comment was left out.
+        todo = waiting
     if not todo:
         emit(args, {"comments": []}, ["Pack:     no comment waits for a verdict."] + next_lines(land))
         return 0

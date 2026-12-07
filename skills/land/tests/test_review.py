@@ -316,6 +316,27 @@ class ReviewTest(Base):
         self.assertEqual(self.land()["waiting_on"], "you")
         self.assertIn("/chopchop:comments", self.land()["text"])
 
+    def test_all_three_kinds_are_read_and_packed_together(self):
+        # trial 2, row 2: a PR conversation comment that changed the design was not triaged
+        at = "2099-01-01T00:00:00Z"   # the conversation comment is brand new: still settling
+        general = {"databaseId": 701, "author": {"login": "lee", "__typename": "User"},
+                   "body": "Drop the new flag, use the config.", "isMinimized": False, "createdAt": at,
+                   "updatedAt": at, "url": "https://github.com/acme/app/pull/12#issuecomment-701"}
+        review = {"databaseId": 801, "author": {"login": "asha", "__typename": "User"}, "state": "COMMENTED",
+                  "body": "The flag name is odd.", "submittedAt": "2026-12-03T09:00:00Z",
+                  "updatedAt": "2026-12-03T09:00:00Z", "url": "https://github.com/acme/app/pull/12#pullrequestreview-801"}
+        self.set_pr(draft=False, checks=[check("build")], threads=[inline(2001, "asha", "Reason can be empty.")],
+                    reviews=[review], comments=[general])
+        self.run_land("--start", "1")
+        kinds = {c["id"]: c["kind"] for c in self.land()["comments"]}
+        self.assertEqual(kinds, {"app#12:r2001": "inline", "app#12:v801": "review", "app#12:c701": "general"})
+        self.run_land("--pack")
+        with open(self.fpath / "work" / "land" / "pack.md") as fh:
+            pack = fh.read()
+        for cid in kinds:
+            self.assertIn("### %s" % cid, pack)
+        self.assertIn("Drop the new flag", pack)
+
     def test_a_general_comment_waits_until_it_is_quiet(self):
         general = {"databaseId": 700, "author": {"login": "asha", "__typename": "User"}, "body": "Add a changelog line?",
                    "isMinimized": False, "createdAt": "2099-01-01T00:00:00Z", "updatedAt": "2099-01-01T00:00:00Z",

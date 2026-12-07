@@ -212,13 +212,18 @@ class Base(unittest.TestCase):
                threads=None, reviews=None, comments=None):
         pr = self.world["prs"].get("%s#12" % SLUG, {"threads": [], "reviews": [], "comments": [], "body": "Refund."})
         pr["view"] = {"number": 12, "url": URL, "state": state, "isDraft": draft, "title": "Refund reason",
-                      "headRefName": HEAD, "headRefOid": "abc", "baseRefName": BASE, "mergeable": mergeable,
+                      "headRefName": HEAD, "headRefOid": self.remote_head_sha(), "baseRefName": BASE, "mergeable": mergeable,
                       "mergeStateStatus": merge_state, "reviewDecision": decision, "statusCheckRollup": list(checks)}
         for key, value in (("threads", threads), ("reviews", reviews), ("comments", comments)):
             if value is not None:
                 pr[key] = list(value)
         self.world["prs"]["%s#12" % SLUG] = pr
         self.save_world()
+
+    def remote_head_sha(self):
+        """What GitHub shows as the PR's head: the tip of the branch on the remote."""
+        out = subprocess.run(["git", "rev-parse", HEAD], cwd=str(self.root / "app.git"), capture_output=True, text=True)
+        return out.stdout.strip() or "abc"
 
     def save_world(self):
         (self.gh_home / "world.json").write_text(json.dumps(self.world))

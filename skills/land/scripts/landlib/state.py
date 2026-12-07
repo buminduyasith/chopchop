@@ -270,10 +270,15 @@ def decide(land, opts, at=None):
     for c in comments:
         if c["state"] == "to_you":
             yours.append(("to_you", "%s from %s needs your call." % (c["id"], c["author"])))
+    def checks_known(p):
+        """The checks land holds are the head commit's, and there are some once the PR ever had checks."""
+        fresh = not p.get("head_sha") or p.get("checks_sha") == p.get("head_sha")
+        return fresh and (bool(p["checks"]) or not p.get("had_checks"))
+
     for p in live:
         states = {c["state"] for c in p["checks"]}
         if p["state"] == "draft" and opts.get("open_as", "draft") == "draft" and p["checks"] and \
-                states <= {"pass", "flaky"}:
+                checks_known(p) and states <= {"pass", "flaky"}:
             acts.append(("--ready %s" % p["id"], "Every check of %s passes. Mark it ready for review." % p["id"]))
 
     if acts:
@@ -282,6 +287,10 @@ def decide(land, opts, at=None):
     if yours:
         kind = "stopped" if any(k == "stopped" for k, _ in yours) else "to_you"
         return finish(kind, "you", " ".join(t for _, t in yours[:3]), "you", None)
+    unknown = [p["id"] for p in live if not checks_known(p)]
+    if unknown:
+        return finish("waiting", "reviewers", "The checks of the newest commit of %s are not in yet." % ", ".join(unknown),
+                      "reviewers", "--watch")
     running = [c["name"] for p in live for c in p["checks"] if c["state"] == "running"]
     if running:
         return finish("waiting", "reviewers", "Checks are running: %s." % ", ".join(running[:4]), "reviewers", "--watch")

@@ -70,6 +70,39 @@ class ChecksTest(Base):
         self.assertIn("### Review ideas", body)              # the rest of the text stays
         self.assertEqual(proof.load(self.fpath)["landed"][0]["commit"], sha)
 
+    def test_no_ready_until_the_checks_of_the_new_head_are_in(self):
+        # trial 2, row 3: "Ready to merge" was said before the checks of the pushed commit were fetched
+        self.set_pr(draft=False, checks=[check("docstrings", run=101), check("test", run=102)],
+                    decision="APPROVED", merge_state="clean")
+        self.run_land("--start", "1")
+        self.assertEqual(self.land()["state"], "ready")
+        # a review fix is pushed: the green checks were the old head's
+        self.run_land("--fix-request", "app#12", "--text", "Use BadParameter.")
+        self.run_land("--fix-group", "G1")
+        (self.repo / "src" / "refund.py").write_text('def refund(reason):\n    return reason or None\n')
+        out = self.run_land("--commit-group", "G1", "--message", "fix: use BadParameter")
+        self.assertNotIn("Ready to merge", out)
+        land = self.land()
+        self.assertNotEqual(land["state"], "ready")
+        self.assertIn("not in yet", land["text"])
+        # gh still shows the old head's checks: the head did not change on GitHub yet, so not ready either
+        self.run_land("--refresh", "1")
+        self.assertNotEqual(self.land()["state"], "ready")
+        # the new head is in, every check of it completed and green: now it is ready
+        world = self.load_world()
+        world["prs"]["acme/app#12"]["view"]["headRefOid"] = git(self.repo, "rev-parse", "HEAD")
+        world["prs"]["acme/app#12"]["view"]["statusCheckRollup"] = [check("docstrings", "FAILURE", run=103),
+                                                                    check("test", run=104)]
+        self.world = world
+        self.save_world()
+        self.run_land("--refresh", "1")
+        self.assertNotEqual(self.land()["state"], "ready")          # the new head's check is red
+        world["prs"]["acme/app#12"]["view"]["statusCheckRollup"] = [check("docstrings", run=105), check("test", run=104)]
+        self.world = world
+        self.save_world()
+        self.run_land("--refresh", "1")
+        self.assertEqual(self.land()["state"], "ready")
+
     def test_a_running_run_waits_even_when_another_run_passed(self):
         self.set_pr(draft=True, checks=[check("test", run=400), check("test", run=401, status="IN_PROGRESS")])
         self.run_land("--start", "1")

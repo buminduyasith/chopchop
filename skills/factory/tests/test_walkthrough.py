@@ -825,6 +825,14 @@ class WalkthroughTest(Walk):
         return json.loads((self.gh_home / "world.json").read_text())
 
     def set_world(self, world):
+        # what GitHub shows as each PR's head: the tip of its branch on the remote
+        for key, pr in world["prs"].items():
+            repo = key.split("/")[1].split("#")[0]
+            bare = self.root.parent / ("%s.git" % repo)
+            out = subprocess.run(["git", "rev-parse", pr["view"]["headRefName"]], cwd=str(bare),
+                                 capture_output=True, text=True)
+            if out.returncode == 0:
+                pr["view"]["headRefOid"] = out.stdout.strip()
         (self.gh_home / "world.json").write_text(json.dumps(world))
 
     def land_json(self):
