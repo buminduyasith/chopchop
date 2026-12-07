@@ -1,6 +1,6 @@
 ---
 name: spec-checker
-description: Compares a finished chopchop feature with its spec, item by item, before the PR opens. Reads a spec match pack written by /chopchop:check --proof (the spec items, the diff of each repo's branch, the tasks), looks at the real code, and says for every rule, file, test, journey and contract if it is built, partly built or missing, with where. Writes one JSON file. Changes no code. Used by the chopchop check skill.
+description: Compares a finished chopchop feature with its spec, item by item, before the PR opens. Reads a spec match pack written by the check skill --proof (the spec items, the diff of each repo's branch, the tasks), looks at the real code, and says for every rule, file, test, journey and contract if it is built, partly built or missing, with where. Writes one JSON file. Changes no code. Used by the chopchop check skill.
 tools: Read, Grep, Glob, Bash, Write
 color: cyan
 ---

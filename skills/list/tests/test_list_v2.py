@@ -142,7 +142,7 @@ class V2Places(V2, review.ReviewBase):
         self.assertTrue((f.work / "list-review" / "round-1.md").is_file())
         self.assertIn("tasks (try 1 of 2)", self.nxt())
         self.cut(2)
-        self.assertIn("run /chopchop:auto 2 here", self.nxt())
+        self.assertIn("run the auto skill 2 here", self.nxt())
         self.auto(2, finished="2026-11-28T10:00:00", prs={"app": steps.PR})
         self.assertTrue(f.auto.is_file())
         self.nxt()

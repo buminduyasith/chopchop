@@ -18,7 +18,7 @@ Files, in the feature folder (v2 place, then the older v1 place; layout.py knows
   spec.md (spec/spec.md)          for people: 21 sections in 4 parts (chopchop writes the words, the script fills 13 blocks)
   work/spec.json (spec/spec.json) the facts: rules, files, code, contracts, tests, journeys, packages
   work/proof.json   manual checks and journeys a person signed
-  work/verify/      test results /chopchop:code saves for each task
+  work/verify/      test results the code skill saves for each task
 
 --build exits 0 when the spec is ready to cut tasks, 1 when something blocks it (it says what),
 and 2 when an input file is broken. A build after an approval says so when spec.json or the
@@ -195,7 +195,7 @@ def print_prepare(d):
     print("Feature:  %s" % d["feature"]["folder"])
     des = d["design"]
     if not des["exists"]:
-        print("Design:   none yet. Run /chopchop:design first: the spec is built from an approved design.")
+        print("Design:   none yet. Run the design skill first: the spec is built from an approved design.")
     else:
         print("Design:   %s%s" % (des["status"], "" if des["approved"] else ". Not approved yet: say so, and go on."))
         gone = [k for k, v in des["files"].items() if not v]
@@ -207,7 +207,7 @@ def print_prepare(d):
     print("Spec:     %s" % ("%s (%s)" % (d["files"]["json"], d["spec"]["status"]) if d["spec"]["exists"] else "not started"))
     no_profile = [k for k, v in d["profiles"].items() if not v["exists"]]
     if no_profile:
-        print("Profiles: missing for %s. Make them with /chopchop:code --profile <repo>, so tests have run commands."
+        print("Profiles: missing for %s. Make them with the code skill --profile <repo>, so tests have run commands."
               % ", ".join(no_profile))
     print("Rules:    %s" % guidelines.describe(d["guidelines"]))
     tr = d["team_rules"]
@@ -403,7 +403,7 @@ def print_report(r):
     for w in r["warnings"]:
         print("Warning:  %s" % w)
     ok = r.get("approval") and not r["approval"]["changed"]
-    print("Result:   %s" % ("ready (the structure checks pass). Next: the cold read (step 7), then %s/chopchop:tasks"
+    print("Result:   %s" % ("ready (the structure checks pass). Next: the cold read (step 7), then %sthe tasks skill"
                             % ("" if ok else "a person approves it (--approve \"Name\"), then ")
                             if r["ready"] else
                             "%d thing(s) block it. Fix them and build again." % len(r["errors"])))
@@ -565,7 +565,7 @@ def main(argv=None):
             if not args.json:
                 print("Spec:     %s" % out["spec"])
                 print("Approved: %s" % approval_text(out["approval"]))
-                print("Next:     /chopchop:tasks cuts the spec into tasks")
+                print("Next:     the tasks skill cuts the spec into tasks")
                 return 0
         elif args.status or args.sign or args.done:
             if args.sign:

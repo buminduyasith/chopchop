@@ -47,7 +47,7 @@ Exit 1 means blocked.
 
 For the other blocks, tell the user each fix in one line and stop:
 - Uncommitted files: ask them to commit or stash. Never do it for them.
-- No feature branch: `/chopchop:tasks --branch`, then `--create`.
+- No feature branch: the tasks skill (`--branch`), then `--create`.
 
 Otherwise show the plan in a few lines: the order, the branch and folder per repo, and where
 the PRs go. Ask once: "Start?". That one yes covers the whole run: building, committing on the
@@ -112,7 +112,7 @@ While the loop runs:
 - Stop a task with `--stop T02 --why "..."` when a builder reports a conflict or anything a
   person must decide that the script did not catch.
 - Never commit, push or switch branches yourself. The script does.
-- If this chat gets long, tell the user they can open a new chat and run `/chopchop:auto --resume`.
+- If this chat gets long, tell the user they can open a new chat and run the auto skill (`--resume`).
 
 ### A stopped task
 
@@ -154,7 +154,7 @@ says the merge order. When `gh` cannot open one, the script says so: open it as 
 
 **Build branch model:** it pushes each build branch and writes a PR file per repo (title on the
 first line). For each pushed repo, open the PR from the build branch into the feature branch, as
-a draft when the script says draft, with that title and text. Use the way `/chopchop:code` does: the profile's
+a draft when the script says draft, with that title and text. Use the way the code skill does: the profile's
 `pr:` line, a connected tool that opens PRs, or a CLI that is installed and logged in. Then:
 
 ```

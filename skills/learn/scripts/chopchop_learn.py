@@ -48,7 +48,7 @@ MAP_TREES = "_map"
 def repos(cfg, ws):
     """{name: full path} of every repo in chopchop.yaml. cfg is the Config."""
     if not cfg.repos_listed():
-        raise UsageError("chopchop.yaml has no repos. Run /chopchop:init first.")
+        raise UsageError("chopchop.yaml has no repos. Run the init skill first.")
     return {name: Path(r.path).resolve() for name, r in cfg.repos().items()}
 
 
@@ -207,7 +207,7 @@ def main(argv=None):
             if args.json:
                 print(json.dumps(d, indent=2))
             else:
-                print("Map:      %s" % ("updated %s" % d["updated"] if d["map_exists"] else "none yet. Run /chopchop:learn."))
+                print("Map:      %s" % ("updated %s" % d["updated"] if d["map_exists"] else "none yet. Run the learn skill."))
                 for r in d["repos"]:
                     print("Repo:     %-20s %-8s%s" % (r["repo"], r["mode"],
                                                      " (%d commits behind, %d files changed)" % (r["behind"] or 0, r["changed"])

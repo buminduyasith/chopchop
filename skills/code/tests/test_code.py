@@ -253,7 +253,7 @@ class StyleTest(Base):
         self.assertNotIn("Blocked:", out)
 
     def test_team_guidelines(self):
-        self.assertIn("Rules:    none. /chopchop:init adds guidelines.md", self.cli("T01", "-p"))
+        self.assertIn("Rules:    none. The init skill adds guidelines.md", self.cli("T01", "-p"))
         from chopchoplib import guidelines
         guidelines.ensure(self.ws)
         self.assertIn("has only placeholders, so there are no team rules yet: ignore it", self.cli("T01", "-p"))

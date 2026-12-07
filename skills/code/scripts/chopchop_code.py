@@ -104,7 +104,7 @@ def repo_of(ws, cfg, name):
     """(full path, options) of one repo. options: {"style": [files as listed]}. cfg: the Config or the raw map."""
     paths, _ = chopchop_tasks.repos_of(cfg, ws)
     if name not in paths:
-        raise UsageError("Repo '%s' is not in chopchop.yaml. Add it with: /chopchop:tasks --repo %s=<path>" % (name, name))
+        raise UsageError("Repo '%s' is not in chopchop.yaml. Add it with: the tasks skill --repo %s=<path>" % (name, name))
     style = listed_style(chopchop_tasks.as_config(cfg, ws), name)
     return chopchop_tasks.repo_dir(ws, paths[name]), ({"style": style} if style else {})
 
@@ -234,7 +234,7 @@ def check_start(ctx):
         blockers.append("Waiting on %s (not done). Wait, or build against their contracts with --force."
                         % ", ".join(ctx["waiting_on"]))
     if not ctx["feature_branch"]:
-        blockers.append("The feature branch is not created yet. Run /chopchop:tasks --branch first.")
+        blockers.append("The feature branch is not created yet. Run the tasks skill --branch first.")
     if not ctx["repo_ok"]:
         blockers.append("%s is not a git repo. Fix its path in chopchop.yaml." % ctx["repo_path"])
     if ctx["dirty"] and ctx["current_branch"] != ctx["task_branch"]:
@@ -492,7 +492,7 @@ def cmd_verify(args, ws):
 
 
 def save_verify(feature, task, repo_path, ok, results):
-    """Keep the last check of a task, so /chopchop:spec --status can show what is proved."""
+    """Keep the last check of a task, so the spec skill --status can show what is proved."""
     out = layout.feature(feature).verify_dir
     out.mkdir(parents=True, exist_ok=True)
     commit = git(repo_path, "rev-parse", "HEAD")[1].strip() if Path(repo_path).is_dir() else ""

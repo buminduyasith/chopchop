@@ -13,7 +13,7 @@ goes to the BA. The result is a short brief a person approves.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_groom.py`. Run it with `python3` from the
 user's project folder. It needs the `tasks` and `stories` skill folders next to it. If there is
-no `chopchop.yaml` yet, run `/chopchop:init` first.
+no `chopchop.yaml` yet, run the init skill first.
 
 **Simple English always**: in the files, in your replies and in every question. Short
 sentences. Everyday words. No long dashes.

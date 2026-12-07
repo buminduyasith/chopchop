@@ -3307,7 +3307,7 @@ function viewSystem(root) {
   const d = S.system;
   if (!d) { root.append(loading()); return "System map"; }
   if (d.missing) {
-    root.append(el("div", { class: "empty" }, el("strong", null, "No system map yet."), el("span", null, "chopchop writes it when it learns the repos: ", el("code", null, "/chopchop:learn"))));
+    root.append(el("div", { class: "empty" }, el("strong", null, "No system map yet."), el("span", null, "chopchop writes it when it learns the repos. ", el("code", null, "/chopchop:factory"), " does it the first time.")));
     return "System map";
   }
   root.append(docPane("system", d, {}));

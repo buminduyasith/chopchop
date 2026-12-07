@@ -338,7 +338,7 @@ def write_grooming(paths, state):
               ("Next", nxt)]
     points += state["summary"][1:4]
     lines = ["# Grooming · %s" % title, "",
-             "_Written by chopchop. Do not edit. Answers go in through `/chopchop:groom`._", "",
+             "_Written by chopchop. Do not edit. Answers go in through the groom skill._", "",
              plain.summary_block(points)]
 
     lines += ["## Stories against the code", ""]
@@ -370,7 +370,7 @@ def write_grooming(paths, state):
         lines += ["_None open._", ""]
     lines += ["## Questions for the BA", ""]
     if ba:
-        lines += ["Send these to the BA. `/chopchop:groom` prints them ready to paste, and takes the answers back.", ""]
+        lines += ["Send these to the BA. The groom skill prints them ready to paste, and takes the answers back.", ""]
         for q in ba:
             lines += question_lines(q)
     else:

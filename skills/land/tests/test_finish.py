@@ -66,8 +66,9 @@ class FinishTest(Base):
         out = self.run_to_merge()
         land = self.land()
         self.assertEqual((land["state"], land["prs"][0]["state"]), ("merged", "merged"))
-        self.assertIn("/chopchop:lessons 1", out)
-        self.assertIn("/chopchop:learn", out)
+        self.assertIn("/chopchop:factory 1 sorts the lessons", out)
+        self.assertIn("refreshes the system map", out)
+        self.assertNotIn("/chopchop:learn", out)  # trial 2, row 11: never a hidden skill to type
         inbox = self.ws / "lessons" / "inbox"
         found = [json.loads(f.read_text()) for f in sorted(inbox.glob("*.json"))]
         self.assertEqual(sorted(x["signal"] for x in found), ["ci_after_local", "decline_accepted", "review_fix"])

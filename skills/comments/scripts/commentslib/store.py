@@ -341,7 +341,7 @@ def find_store(ws, ref=None, cwd=None, create=False):
     if len(with_prs) == 1:
         return with_prs[0]
     if not with_prs:
-        raise UsageError("No feature has a PR yet. Open the PRs with /chopchop:auto, or add one: --pr <link>.")
+        raise UsageError("No feature has a PR yet. Open the PRs with the auto skill, or add one: --pr <link>.")
     rows = ["  %-28s %d PR(s)" % (s.ref if not s.feature else "%03d %s" % (s.feature.number, s.feature.name),
                                   len(s.prs["prs"]) or len(feature_prs(s.feature) if s.feature else []))
             for s in with_prs]

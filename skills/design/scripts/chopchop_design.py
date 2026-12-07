@@ -693,7 +693,7 @@ def main(argv=None):
                     print("Note:     %s" % c)
                 print("File:     %s" % out["design"])
                 print("Next:     %s" % ("change the design from the notes, then --build" if out["status"] == "changes-needed"
-                                        else "/chopchop:spec writes the full plan to build it"))
+                                        else "The spec skill writes the full plan to build it"))
                 return 0
         elif args.status:
             out = status(ws, cfg, args.ref)

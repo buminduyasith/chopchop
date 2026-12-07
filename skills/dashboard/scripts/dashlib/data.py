@@ -1092,7 +1092,7 @@ def system_path(ws):
 def system(ws):
     path = system_path(ws)
     if path is None:
-        raise NotFound("No system map yet. /chopchop:learn writes it.")
+        raise NotFound("No system map yet. The learn skill writes it.")
     out = render_file(path, path.relative_to(Path(ws)).as_posix())
     out["title"] = "System map"
     return out

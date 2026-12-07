@@ -30,7 +30,7 @@ number always means the same feature.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_stories.py`. Run it with `python3` from the
 user's project folder (it finds `_chopchop/` from there). If there is no `chopchop.yaml` yet,
-run `/chopchop:init` first.
+run the init skill first.
 
 | User typed | What happens |
 | --- | --- |

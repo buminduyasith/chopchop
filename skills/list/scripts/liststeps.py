@@ -32,7 +32,7 @@ MAX_REPOS = 3
 REVIEWER = "chopchop:reviewer"
 DEFAULT_MODEL = "sonnet"    # writers, fixers, reviewers, builders and code reviewers, when chopchop.yaml names none
 DEFAULT_EFFORT = "high"
-BUILD_DO = ("run /chopchop:auto %d here with --no-pause: no Start? question, no --step or --wave pause "
+BUILD_DO = ("run the auto skill %d here with --no-pause: no Start? question, no --step or --wave pause "
             "(the list's approval is the go). Start each builder and code reviewer with model %s, effort %s, unless auto names its own model. "
             "When it reports a stopped task, do not ask: run --next. It says --skip %d.")
 DRAFT_DO = ("show the list and the dashboard link, ask: approve or change it? Say once: this is the one yes, but a "

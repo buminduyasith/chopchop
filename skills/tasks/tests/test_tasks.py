@@ -158,7 +158,7 @@ class CheckTest(Base):
         out = self.cli("--check", "1")
         self.assertIn("Result:   OK", out)
         body = (self.tdir / "T02-refund-api.md").read_text()
-        self.assertIn("Run `/chopchop:tasks --branch` first", body)
+        self.assertIn("Run the tasks skill (`--branch`) first", body)
         plan = (self.tdir / "plan.md").read_text()
         self.assertIn("T01 --> T02", plan)
         self.assertIn("| 1 | [T02](T02-refund-api.md) |", plan)

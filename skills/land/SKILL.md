@@ -48,7 +48,7 @@ and the branch, and says what happened since the last look. Then loop on `Next:`
 | `Waiting:` | Say who it waits for in one line (the reviewers, or a person to merge) and that `/chopchop:factory` picks it up again. End the turn. Do not start `--watch` to wait for people. |
 | the user decides | See "To you". |
 | ready to merge | Tell the user: ready to merge, a person merges, and `/chopchop:factory` sees the merge next time. End the turn. |
-| `/chopchop:lessons`, `/chopchop:learn` | Merged. Say so, and offer those two. |
+| merged | Say so in one line. The factory sorts the lessons and refreshes the system map as its next steps. |
 
 If the script names a model or effort for an agent, pass it.
 
@@ -85,5 +85,5 @@ question for the user.
 - `--yes` only after the user said yes in this chat, for those replies.
 - Never resolve a review thread, react to a comment or dismiss a review.
 - Never ask for, store or print a login or a token.
-- A v1 feature or a PR with no feature: use `/chopchop:comments`. Without `gh`, use its
+- A v1 feature or a PR with no feature: use the comments skill. Without `gh`, use its
   `--ingest` path.

@@ -35,7 +35,7 @@ agent reads the design or spec `SKILL.md` and follows its `--worker` section.
 | `accept 2` (build item 2 as it is), with their name | `--accept 2 --by "<their name>"`. With no name, use `git config user.name` and say which name you used. Then the loop. |
 | feedback on the list ("make the export a CSV file") | Run `--next`. It names the writer brief for a change. Then the loop. |
 | `--status` | `--status`, and show it. |
-| `Run init first` in the reply | Tell the user to run `/chopchop:init`. Make nothing. |
+| `Run init first` in the reply | Tell the user to run the init skill. Make nothing. |
 | `Say what you want in a few words` in the reply | Show it and stop. Make nothing. |
 
 ## The loop
@@ -76,7 +76,7 @@ stop to ask when a change goes against the goal or changes how existing code wor
 - Start each agent with the model and effort its Do line names, and leave out what it does not name. The build
   Do line names them for auto's builders and code reviewers too: chopchop.yaml `agents:` when set, else `sonnet`
   and effort `high`, the same rule as the list's own agents.
-- Run /chopchop:auto with --no-pause. The list's approval is the go: no Start? question, no --step or --wave pause.
+- Run the auto skill with --no-pause. The list's approval is the go: no Start? question, no --step or --wave pause.
   When auto reports a stopped task or uncommitted files, do not ask the user: run --next.
 - Never push in `--skip`, never force-push, never merge a PR.
 - Never ask for, store or print tokens or passwords.

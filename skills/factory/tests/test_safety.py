@@ -213,6 +213,21 @@ class PostGuardTest(LAND.Base):
         self.assertIn("never declines", c["why"])
 
 
+class HiddenSkillTest(unittest.TestCase):
+    """Trial 2, row 11: after a merge the user was told to run /chopchop:learn, a hidden skill."""
+
+    def test_no_line_names_a_hidden_skill_to_type(self):
+        hidden = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md")
+                        if "user-invocable: false" in p.read_text(encoding="utf-8"))
+        self.assertIn("learn", hidden)
+        rx = re.compile(r"(?<!<!-- )/chopchop:(%s)\b" % "|".join(hidden))
+        files = [p for p, _ in scripts()] + list(SKILLS.glob("*/SKILL.md")) + list((SKILLS.parent / "agents").glob("*.md"))
+        files += list(SKILLS.glob("dashboard/assets/*.html"))
+        hits = ["%s: %s" % (p.relative_to(SKILLS.parent), m.group(0)) for p in files
+                for m in rx.finditer(p.read_text(encoding="utf-8"))]
+        self.assertEqual(hits, [])
+
+
 class SkillTextTest(unittest.TestCase):
     """The rules stay written where the agents read them."""
 

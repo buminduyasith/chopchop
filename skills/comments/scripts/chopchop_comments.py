@@ -195,7 +195,7 @@ def write_report(store):
 
 def need_prs(store):
     if not store.prs["prs"]:
-        raise UsageError("%s has no PR yet. Open the PRs with /chopchop:auto, or add one: --pr <link>." % store.name)
+        raise UsageError("%s has no PR yet. Open the PRs with the auto skill, or add one: --pr <link>." % store.name)
 
 
 def targets_of(store, text):
@@ -262,7 +262,7 @@ def cmd_prs(args, store, cfg):
     prs = store.prs["prs"]
     lines = ["Feature:  %s" % store.name]
     if not prs:
-        lines += ["PRs:      none yet.", "Next:     open the PRs with /chopchop:auto, or add one: --pr <link>"]
+        lines += ["PRs:      none yet.", "Next:     open the PRs with the auto skill, or add one: --pr <link>"]
         emit(args, {"store": store.name, "prs": []}, lines)
         return 1
     for p in prs:
@@ -317,7 +317,7 @@ def mark_done(store, cfg, pr):
             t.save()
             done.append(t.id)
     if done:
-        try:  # the same refresh /chopchop:code runs after a status change: plan.md and status.md
+        try:  # the same refresh the code skill runs after a status change: plan.md and status.md
             import chopchop_tasks
             chopchop_tasks.refresh(store.ws, feature, cfg)
         except Exception:  # noqa: BLE001  the task files are already right

@@ -67,7 +67,7 @@ class V2CodeTest(unittest.TestCase):
         self.assertEqual(ctx["task_branch"], "feature/PAY-120/T01-refund-api")
         self.assertEqual(Path(ctx["repo_path"]).resolve(), (self.root / "payments-api").resolve())
         self.assertEqual(ctx["style"], [])
-        self.assertIn("The feature branch is not created yet. Run /chopchop:tasks --branch first.", ctx["blockers"])
+        self.assertIn("The feature branch is not created yet. Run the tasks skill --branch first.", ctx["blockers"])
         out = run(chopchop_code.main, self.ws, "T01", "--preview")
         self.assertIn("Design:   _chopchop/features/%s/design.md" % self.feature.name, out)
 

@@ -96,7 +96,7 @@ def read_notes(plan_text):
 
 
 def auto_cell(a):
-    """What /chopchop:auto did to one task, in a few words."""
+    """What the auto skill did to one task, in a few words."""
     if not a:
         return "-"
     state = a.get("state") or "-"
@@ -129,7 +129,7 @@ def render_status(feature, tasks, auto=None):
     counts = {s: sum(1 for t in tasks if t.get("status") == s) for s in STATUSES}
     lines = ["# Status · %s" % feature.name, "",
              "_Written by chopchop from the task files. Do not edit. Change a status with "
-             "`/chopchop:tasks --set <task> <status>`._", "",
+             "The tasks skill (`--set <task> <status>`)._", "",
              plain.summary_block(status_points(tasks, counts, auto))]
     for s in STATUSES:
         group = [t for t in tasks if t.get("status") == s]

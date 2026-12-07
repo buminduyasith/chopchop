@@ -254,7 +254,7 @@ def make_plan(ws, cfg, feature, args):
     user's checkout. One PR per repo into the feature branch."""
     all_tasks = tasklib.load_tasks(feature.path / tasklib.TASKS_DIR)
     if not all_tasks:
-        raise UsageError("%s has no tasks yet. Cut them with /chopchop:tasks first." % feature.name)
+        raise UsageError("%s has no tasks yet. Cut them with the tasks skill first." % feature.name)
     conf = configlib.load(ws)
     by_id = {t.id: t for t in all_tasks}
     plan_meta, _ = chopchop_tasks.read_plan(feature, cfg)
@@ -293,7 +293,7 @@ def make_plan(ws, cfg, feature, args):
     if not queue:
         blockers.append("No task can run: every open task is left out, done or in review.")
     if not fb:
-        blockers.append("The feature branch is not created yet. Run /chopchop:tasks --branch, then --create.")
+        blockers.append("The feature branch is not created yet. Run the tasks skill --branch, then --create.")
     base = plan_meta.get("base_branch") or conf.base_branch()
     if not in_tree:
         problem = gitops.safe_name(build, base or "")
@@ -333,12 +333,12 @@ def make_plan(ws, cfg, feature, args):
                 blockers.append("%s has uncommitted or new files: %s. Commit, stash or remove them first."
                                 % (name, ", ".join(x["path"] for x in dirty[:5])))
         if fb and not (gitops.local_branch_exists(path, fb) or (info["online"] and gitops.remote_branch_exists(path, fb))):
-            blockers.append("The feature branch %s is not in %s. Run /chopchop:tasks --branch --create." % (fb, name))
+            blockers.append("The feature branch %s is not in %s. Run the tasks skill --branch --create." % (fb, name))
         if not info["online"]:
             warnings.append("%s has no origin remote, so its %s branch will not be pushed." % (name, "feature" if in_tree else "build"))
         meta, _ = profile.load(ws, name)
         if meta is None or not meta.get("test"):
-            blockers.append("chopchop does not know how to test %s. Run /chopchop:code --profile %s first." % (name, name))
+            blockers.append("chopchop does not know how to test %s. Run the code skill --profile %s first." % (name, name))
         missing = [s["file"] for s in chopchop_code.style_files(path, options, ws) if not s["exists"]]
         if missing:
             blockers.append("Style file %s (repos.%s.style) is not there. Fix the path." % (", ".join(missing), name))
@@ -1340,7 +1340,7 @@ def pr_text(run, name, done):
         intro = ("Built by chopchop from the task files, one commit per task, on the feature branch `%s`. Each task "
                  "passed its checks and a review before its commit." % st["feature_branch"])
     else:
-        intro = ("Built by /chopchop:auto from the task files, one commit per task. Each task passed its checks and a "
+        intro = ("Built by the auto skill from the task files, one commit per task. Each task passed its checks and a "
                  "review before its commit.")
     sections = []  # (heading, lines), in the order of the default text
     notes = review_notes(run, name)
@@ -1609,7 +1609,7 @@ def next_step(run):
     if unpushed and not st.get("finished"):
         if st.get("git_model") == worktrees.WORKTREE and proof_first(run):
             return ("nothing to build. The proof comes before the PRs: back to /chopchop:factory, which runs "
-                    "the check skill with `%d --proof`. The land station runs --finish after it." % run.feature.number)
+                    "The check skill with `%d --proof`. The land station runs --finish after it." % run.feature.number)
         return "--finish"
     no_pr = [n for n, r in st["repos"].items() if r.get("pushed") and not r.get("pr")]
     if no_pr and st["options"]["pr"] != "push":

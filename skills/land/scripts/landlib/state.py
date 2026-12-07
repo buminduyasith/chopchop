@@ -217,7 +217,7 @@ def decide(land, opts, at=None):
 
     if not prs:
         return finish("opening", "chopchop", "No PR is open yet. The build loop opens them.", "chopchop",
-                      "the auto skill with `--finish --feature %s` (it pushes and opens one draft PR per repo), then --start"
+                      "The auto skill with `--finish --feature %s` (it pushes and opens one draft PR per repo), then --start"
                       % (land.get("number") or ""))
     if all(p["state"] == "merged" for p in prs):
         return finish("merged", None, "Every PR is merged.", "you", None)
@@ -256,7 +256,7 @@ def decide(land, opts, at=None):
         if opts.get("fix_reviews", True):
             acts.append(("--pack", "%d review comment(s) to check." % len(fresh)))
         else:
-            yours.append(("to_you", "%d review comment(s). land.fix_reviews is off: use /chopchop:comments." % len(fresh)))
+            yours.append(("to_you", "%d review comment(s). land.fix_reviews is off: use the comments skill." % len(fresh)))
     for g in land["groups"]:
         if any(c.get("group") == g["id"] and c["state"] == "fixing" for c in comments):
             acts.append(("--fix-group %s" % g["id"], "Fix group %s: %s" % (g["id"], g.get("title") or "")))

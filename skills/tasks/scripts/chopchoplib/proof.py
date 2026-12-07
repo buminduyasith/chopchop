@@ -523,7 +523,7 @@ def render(title, data, items=None):
     else:
         result = "everything in the spec is built, and the checks pass."
     lines = ["# Proof · %s" % title, "",
-             "_Written by chopchop on %s. Run `/chopchop:check --proof` again after a change._" % data.get("updated", now())[:10],
+             "_Written by chopchop on %s. Run the check skill (`--proof`) again after a change._" % data.get("updated", now())[:10],
              "",
              plain.summary_block([
                  ("What", "what was proved before the PR opens."),

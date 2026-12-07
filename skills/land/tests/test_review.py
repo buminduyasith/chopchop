@@ -315,7 +315,7 @@ class ReviewTest(Base):
         self.set_pr(draft=False, checks=[check("build")], threads=[inline(2001, "asha", "Reason can be empty.")])
         self.run_land("--start", "1")
         self.assertEqual(self.land()["waiting_on"], "you")
-        self.assertIn("/chopchop:comments", self.land()["text"])
+        self.assertIn("the comments skill", self.land()["text"])
 
     def test_all_three_kinds_are_read_and_packed_together(self):
         # trial 2, row 2: a PR conversation comment that changed the design was not triaged

@@ -18,10 +18,10 @@ Take one task file from `_chopchop/<feature>/tasks/` and turn it into an open PR
 | nothing | `python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py --ready`, then ask which task. |
 
 That is all the user needs. Everything below is steps you run yourself. There is no preview
-to offer: the dashboard (`/chopchop:dashboard`) shows every task, its file and where it stands.
+to offer: the dashboard (the dashboard skill) shows every task, its file and where it stands.
 
 To build every task of a feature one by one, each reviewed before its commit, the user runs
-`/chopchop:auto`. To review pending changes in any repo, `/chopchop:review`.
+the auto skill. To review pending changes in any repo, the review skill.
 
 For `T02`, do not stop between steps. Stop and ask only when:
 - the look step shows a `Blocked:` line
@@ -31,7 +31,7 @@ For `T02`, do not stop between steps. Stop and ask only when:
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py`. Run it with `python3` from the
 user's project folder. This skill needs the `tasks` skill folder next to it. If there is
-no `chopchop.yaml` yet, run `/chopchop:init` first. Add `--feature <ref>` when the script
+no `chopchop.yaml` yet, run the init skill first. Add `--feature <ref>` when the script
 says the task id is in more than one feature.
 
 ## 1. Look
@@ -48,7 +48,7 @@ everything about the task, the repo, the branch and the profile. Read all of it.
   add `--force` in step 4.
 - Owned by someone else: ask before taking it over. If yes, add `--take` in step 4.
 - Uncommitted changes in the repo: ask them to commit or stash. Never do it for them.
-- No feature branch: they need `/chopchop:tasks --branch` first.
+- No feature branch: they need the tasks skill (`--branch`) first.
 
 ## 2. Learn the repo
 

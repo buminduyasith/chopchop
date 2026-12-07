@@ -3,7 +3,7 @@
   _chopchop/001-PAY-120-refunds/tasks/
     plan.md                   waves, graph, branches (script writes, keeps ## Notes)
     status.md                 where every task stands (script writes)
-    changelog.md              changes found while building (people and /chopchop:code write)
+    changelog.md              changes found while building (people and the code skill write)
     T01-refund-contracts.md   one task (the planner writes it, the script owns ## Branch)
 
 Every one of these files has a "## Summary" near the top. The dashboard shows them as they are.
@@ -275,7 +275,7 @@ def task_branch_name(feature, task, patterns=None):
 
 
 def build_branch_name(feature, patterns=None):
-    """The one branch /chopchop:auto builds all of a repo's tasks on, one commit per task."""
+    """The one branch the auto skill builds all of a repo's tasks on, one commit per task."""
     pattern = (patterns or {}).get("build") or DEFAULT_BRANCHES["build"]
     return pattern.format(key=branch_key(feature), slug=branch_slug(feature))
 
@@ -284,7 +284,7 @@ def branch_section(task, feature_branch, task_branch, repo_path, worktree=None, 
     """The ## Branch part of a task file. worktree: the feature's worktree of the task's repo (the new
     git model): then there is no task branch, the task is committed on the feature branch there."""
     if not feature_branch:
-        return ("_The feature branch is not created yet. Run `/chopchop:tasks --branch` first. "
+        return ("_The feature branch is not created yet. Run the tasks skill (`--branch`) first. "
                 "This part is filled in for you._")
     if worktree:
         return ("Repo: `%s`. No task branch: the task is built and committed on the feature branch `%s`, in "

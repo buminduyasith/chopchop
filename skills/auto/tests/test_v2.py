@@ -57,7 +57,7 @@ class V2AutoTest(unittest.TestCase):
         plan = json.loads(run(chopchop_auto.main, self.ws, "--plan", "1", "--json", code=1))
         self.assertEqual(plan["queue"], ["T01"])
         self.assertEqual(plan["base_branch"], "main")
-        self.assertIn("The feature branch is not created yet. Run /chopchop:tasks --branch, then --create.",
+        self.assertIn("The feature branch is not created yet. Run the tasks skill --branch, then --create.",
                       plan["blockers"])
         self.assertEqual((plan["settings"]["rounds"], plan["settings"]["pr"]), (2, "draft"))
         self.assertEqual(Path(plan["repos"]["payments-api"]["path"]).name, "payments-api")

@@ -16,7 +16,7 @@ Write the design a lead approves before anyone builds. You do the thinking: what
 wants, how the system works today, the real choices, the words. A script does what must be the
 same every time: it checks the files, draws the diagrams, checks every citation against the
 code, lints the text and prints the review message. Everything it writes is Markdown. The live
-dashboard (`/chopchop:dashboard`) shows it, so there is no page to build.
+dashboard (the dashboard skill) shows it, so there is no page to build.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py`. Run it with `python3` from the
 user's project folder. It needs the `tasks` skill folder next to it. The file shapes are in
@@ -159,7 +159,7 @@ options.md first" as the last option of the first question.
 
 - "Stop": run `chopchop_design.py --options` so `options.md` exists, tell the user its path,
   and end the run.
-  The next `/chopchop:design` goes on from the picks.
+  The next the design skill goes on from the picks.
 - A pick that differs from yours: say your concern once, in one line, record it in
   `concern`, put the person's own reason in `picked_reason`, and re-check the choices that depend on it.
 - "You decide": pick yours with `picked_by: "chopchop"`. It shows as an assumption.
@@ -226,10 +226,10 @@ and next steps:
 
 - The review message from the build, word for word, as a quote (each line starting with `> `),
   never in a code block: the user copies it into chat or email for the lead.
-- Where to read it: the dashboard link (`/chopchop:design --open` prints it), Design tab. The
+- Where to read it: the dashboard link (the design skill (`--open`) prints it), Design tab. The
   file is the `files.design` path of `--prepare`.
-- After the review: `/chopchop:design --approve "Name"`.
-- Then `/chopchop:spec`: the full plan to build it. It can start while the lead reviews.
+- After the review: the design skill (`--approve "Name"`).
+- Then the spec skill: the full plan to build it. It can start while the lead reviews.
   Tasks are cut from the spec, not from the design.
 
 ## --auto

@@ -107,7 +107,7 @@ INTENTS = [
 ]
 INTENT_NEXT = {
     "approve": "a yes at the open gate: step 3 (--approve <number> <gate> --by \"<name>\")",
-    "changed": "the groom skill with `<number> the story changed` and the Change: line: a tracker feature is read "
+    "changed": "The groom skill with `<number> the story changed` and the Change: line: a tracker feature is read "
                "again, an idea gets the change (--changed <number> --text \"<change>\"). It reopens only what changed",
     "status": "show the lines, stop",
     "drop": "ask why if they did not say, then --drop <number> --why \"<reason>\" --by \"<name>\"",

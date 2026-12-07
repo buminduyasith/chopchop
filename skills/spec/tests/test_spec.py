@@ -102,12 +102,12 @@ class BuildTest(Base):
         self.assertNotIn("```", files)                                   # no text box, no Mermaid file map
 
         self.assertIn("Approved: not yet.", out)
-        self.assertIn("then a person approves it (--approve \"Name\"), then /chopchop:tasks", out)
+        self.assertIn("then a person approves it (--approve \"Name\"), then the tasks skill", out)
         self.assertEqual(list(self.feature.path.rglob("*.html")), [])  # Markdown only
 
         out = run(chopchop_tasks.main, "--from-spec", code=0, ws=self.ws)
         self.assertIn("Cut:      5 tasks", out)
-        self.assertIn("Warning:  the spec is not approved yet. A person says yes with /chopchop:spec --approve", out)
+        self.assertIn("Warning:  the spec is not approved yet. A person says yes with the spec skill --approve", out)
         found = {t.id: t for t in tasklib.load_tasks(self.paths.tasks)}
         # every task file starts with a Summary: what, where, how many tests, what it waits for
         self.assertEqual(plain.summary_points(found["T02"].text), [
@@ -195,7 +195,7 @@ class ApproveTest(Base):
         self.assertIn("--approve needs the name", self.spec_cmd("--approve", " ", code=2))
         out = self.spec_cmd("--approve", "Asha", "--note", "Ship payments-api first.")
         self.assertIn("Approved: by Asha on %s (Ship payments-api first.)" % self.meta()["approved_on"], out)
-        self.assertIn("Next:     /chopchop:tasks", out)
+        self.assertIn("Next:     the tasks skill", out)
         meta = self.meta()
         self.assertEqual((meta["approved_by"], meta["approved_note"], meta["changed_since_approval"], meta["status"]),
                          ("Asha", "Ship payments-api first.", False, "ready"))
@@ -204,7 +204,7 @@ class ApproveTest(Base):
         # nothing changed: a new build keeps the yes, and tasks are cut with no warning
         out = self.spec_cmd("--build")
         self.assertNotIn("changed after", out)
-        self.assertIn("then /chopchop:tasks", out)
+        self.assertIn("then the tasks skill", out)
         self.assertNotIn("a person approves it", out)
         self.assertFalse(self.meta()["changed_since_approval"])
         self.assertIn("Approved: by Asha", self.spec_cmd("--status"))
@@ -215,7 +215,7 @@ class ApproveTest(Base):
         self.paths.json.write_text(json.dumps(spec, indent=2))
         out = self.spec_cmd("--build")
         self.assertIn("Warning:  the spec changed after Asha approved it on", out)
-        self.assertIn("a person approves it (--approve \"Name\"), then /chopchop:tasks", out)
+        self.assertIn("a person approves it (--approve \"Name\"), then the tasks skill", out)
         self.assertTrue(self.meta()["changed_since_approval"])
         status = self.spec_cmd("--status")
         self.assertIn("It changed since: approve it again.", status)

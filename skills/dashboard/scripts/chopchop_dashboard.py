@@ -423,7 +423,7 @@ def live(ws):
 
 def need_folder(ws):
     if not Path(ws).is_dir():
-        raise UsageError("No _chopchop folder at %s. Next: set the project up with /chopchop:init." % ws)
+        raise UsageError("No _chopchop folder at %s. Next: set the project up with the init skill." % ws)
 
 
 def wanted_port(args, ws):

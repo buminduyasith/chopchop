@@ -42,7 +42,7 @@ fits the repo) and `references/writing.md` (words people can read).
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --prepare <ref> --json
 ```
 
-- No design: stop. Say the spec is built from a design, and offer `/chopchop:design`.
+- No design: stop. Say the spec is built from a design, and offer the design skill.
 - **Team rules** (the `Team:` line): give that file to every writer and reviewer helper. No decision,
   contract, sketch or example breaks a `must` rule; where the code or the style file says otherwise,
   the rule wins and the document says so.
@@ -53,7 +53,7 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --prepare <ref> --json
   writer once to cut it, then `--build` again. A second time it is only a warning: go on.
 - Design not approved: say so in one line, and go on. The lead can approve while you write.
 - A repo with no profile (`_chopchop/repos/<repo>.md`): its tests have no run command. Offer
-  to make it with `/chopchop:code --profile <repo>`, and use the commands it finds.
+  to make it with the code skill (`--profile <repo>`), and use the commands it finds.
 - Helper settings not set: ask the 3 helper questions once, the way the design skill does.
   With `--auto`, save the recommended ones without asking, as its step 2 says. Then `--plan <size> --repos <repo1,repo2>` and say its line. It refuses
   a repo name that is not in `chopchop.yaml`: use the names `--prepare` lists.
@@ -167,8 +167,8 @@ Keep it short:
 2. What is still open: questions, warnings you left, a design that is not approved yet.
 3. Where to read it: the dashboard link (`--open` prints it), Spec tab. The file is
    `spec/spec.md`.
-4. Next: a person reads the spec and approves it (`/chopchop:spec --approve "Name"`). Then
-   `/chopchop:tasks <ref>` cuts one task per package, and one prove task per journey.
+4. Next: a person reads the spec and approves it (the spec skill (`--approve "Name"`)). Then
+   the tasks skill (`<ref>`) cuts one task per package, and one prove task per journey.
 
 ## --worker
 
@@ -195,13 +195,13 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --approve "Name" [--note ".
 It builds the spec once more and refuses when something still blocks it. Then it writes
 `approved_by` and `approved_on` in the front matter of spec.md and clears
 `changed_since_approval`. A later change to spec.json or to the words of spec.md sets
-`changed_since_approval: true` at the next build, and `--status` shows it. `/chopchop:tasks`
+`changed_since_approval: true` at the next build, and `--status` shows it. The tasks skill
 warns, and does not stop, when it cuts tasks from a spec nobody approved.
 
 ## Later
 
 - `--status` shows what is planned, built (its task is merged) and proved (its checks passed).
-  `/chopchop:code --verify` saves the results, so status needs nothing else.
+  the code skill (`--verify`) saves the results, so status needs nothing else.
 - When the design changes after the spec, run the spec again. Keep every id. If tasks exist,
   do not rewrite them: tell the user which packages changed, and let the tasks skill decide.
 - A person sets the feature to done with `--done --by NAME`, only when every proof passed.

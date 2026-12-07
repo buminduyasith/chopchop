@@ -328,7 +328,7 @@ def render(answers, ws, existing):
     name = answers.get("project") or answers.get("team") or old_project.get("name") or \
         (existing or {}).get("team") or ws.parent.name
     tracker = answers.get("tracker") or old_project.get("tracker")
-    lines = ["# chopchop.yaml: written by init. Run /chopchop:init again to change it; it keeps a backup.",
+    lines = ["# chopchop.yaml: written by init. Run the init skill again to change it; it keeps a backup.",
              "# Only project and repos are needed. Everything else has a default (docs/factory/PLAN.md section 4).",
              "# Paths are relative to this file. Inside a repo entry they are relative to that repo.",
              "# No secrets here: ${VAR} values come from environment variables.", "",

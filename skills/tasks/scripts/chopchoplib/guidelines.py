@@ -121,7 +121,7 @@ def describe(i):
         return "%s (team rules for every repo: follow them; a repo's style file wins if they disagree)" % i["path"]
     if i["exists"]:
         return "%s has only placeholders, so there are no team rules yet: ignore it" % i["path"]
-    return "none. /chopchop:init adds %s for rules that apply to every repo" % FILE
+    return "none. The init skill adds %s for rules that apply to every repo" % FILE
 
 
 def ensure(ws):

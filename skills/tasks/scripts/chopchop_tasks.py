@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """chopchop tasks: cut a design into small tasks and track them in _chopchop/<NNN-feature>/tasks/.
 
-Usage (the same words you type after /chopchop:tasks)
+Usage (the same words you type after the tasks skill)
   chopchop_tasks.py --new design.md specs/ --name refunds   new feature 00N-refunds, design copied in
   chopchop_tasks.py --new design.md --feature 1             add or refresh the design of feature 001
   chopchop_tasks.py --from-spec 1                           cut tasks from the feature's spec/spec.json
@@ -197,7 +197,7 @@ def write_sources(feature, files):
     lines = [render_front_matter({"files": files}).rstrip(), "",
              "# Design sources", "",
              "_Written by chopchop. These files are copies. Change the original, then run "
-             "`/chopchop:tasks --new <files> --feature %03d` again._" % feature.number, "",
+             "The tasks skill (`--new <files> --feature %03d`) again._" % feature.number, "",
              plain.summary_block([
                  ("What", "the design files this feature was cut from, and where each copy came from."),
                  ("Files", "%d" % len(files)),
@@ -305,7 +305,7 @@ def refresh(ws, feature, cfg):
 
 
 def auto_view(feature):
-    """What /chopchop:auto did to each task, for status.md."""
+    """What the auto skill did to each task, for status.md."""
     f = layout.feature(feature).auto
     try:
         st = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
@@ -411,7 +411,7 @@ def cmd_from_spec(args, ws):
     fl = layout.feature(feature)
     spec_path = fl.spec_json
     if not spec_path.is_file():
-        hint = (" The feature has a design: run /chopchop:spec first, tasks are cut from the spec."
+        hint = (" The feature has a design: run the spec skill first, tasks are cut from the spec."
                 if fl.design.is_file() else "")
         raise UsageError("No %s in %s.%s" % (in_feature(fl, spec_path), feature.name, hint))
     try:
@@ -424,16 +424,16 @@ def cmd_from_spec(args, ws):
     except (OSError, ValueError):
         built = None
     if not built or not built.get("ready"):
-        raise UsageError("The spec is not ready: run /chopchop:spec --build %s until it says ready." % feature.number)
+        raise UsageError("The spec is not ready: run the spec skill --build %s until it says ready." % feature.number)
     smeta = features.read_front_matter(fl.spec)
     notes = []
     if not smeta.get("approved_by") and stage.reviewed(smeta, fl.spec):
         notes.append("the spec was reviewed by an agent (%s), not approved by a person." % smeta["reviewed_by"])
     elif not smeta.get("approved_by"):
-        notes.append("the spec is not approved yet. A person says yes with /chopchop:spec --approve \"Name\".")
+        notes.append("the spec is not approved yet. A person says yes with the spec skill --approve \"Name\".")
     elif smeta.get("changed_since_approval"):
         notes.append("the spec changed after %s approved it. A person approves it again with "
-                     "/chopchop:spec --approve \"Name\"." % smeta.get("approved_by"))
+                     "The spec skill --approve \"Name\"." % smeta.get("approved_by"))
     d = ensure_tasks_dir(feature)
     repos, _ = repos_of(cfg, ws)
     dirs = {name: repo_dir(ws, path) for name, path in repos.items()}

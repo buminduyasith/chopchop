@@ -10,7 +10,7 @@ user-invocable: false
 Map the whole system once, then keep it fresh. The map is
 `_chopchop/system/system-map.json`, and `system-map.md` beside it is the version people read.
 It is Markdown and starts with a Summary: how many repos, parts and links, and when it was updated.
-`/chopchop:design` reads it before every design, so it knows what exists, who owns it and
+the design skill reads it before every design, so it knows what exists, who owns it and
 what talks to what.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_learn.py`. Run it with `python3` from the

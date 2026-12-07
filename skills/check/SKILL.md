@@ -21,7 +21,7 @@ user's project folder. It needs the `tasks` skill folder next to it.
 | `--req brief.md stories/ --design design.md` | any files or folders, no feature needed |
 | `1 --proof` | the finished change with the spec, before the PR opens. See "Proof" below |
 
-The requirements can come from anywhere: stories pulled in by `/chopchop:stories`, a brief,
+The requirements can come from anywhere: stories pulled in by the stories skill, a brief,
 a PRD, a CSV export, notes. The design can be a design doc, an API spec, diagrams as text,
 or several files.
 
@@ -123,7 +123,7 @@ Keep it short:
 4. Coverage: "11 of 13 requirements covered, 1 partly, 1 missing."
 5. On a re-check, what was fixed and what is new.
 6. The report path, and the next step: fix the design (or ask the BA), then run
-   `/chopchop:check` again, or `/chopchop:tasks` when it is ready.
+   the check skill again, or the tasks skill when it is ready.
 
 ## Proof (`--proof`)
 

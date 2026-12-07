@@ -226,7 +226,7 @@ def render(title, req_files, design_files, data, previous, base):
     else:
         short = "ready. No conflicts and nothing important missing."
     lines = [render_front_matter(meta).rstrip(), "", "# Check · %s" % title, "",
-             "_Written by chopchop on %s. Run `/chopchop:check` again after fixing things._" % today, "",
+             "_Written by chopchop on %s. Run the check skill again after fixing things._" % today, "",
              plain.summary_block([
                  ("What", "where the design and the requirements do not agree."),
                  ("Result", short),

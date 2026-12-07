@@ -135,7 +135,7 @@ Then, for each repo, run:
 python3 ${CLAUDE_SKILL_DIR}/../code/scripts/chopchop_code.py --profile <repo>
 ```
 
-Check and fill in each profile the way `/chopchop:code` step 2 says: the commands, the rules,
+Check and fill in each profile the way the code skill step 2 says: the commands, the rules,
 and how PRs are opened. Say the commands of each repo in one line. Ask only about a repo where
 no test command was found, once. Never ask "profile ok?" about a profile that has its
 commands: it is used as it is, and the user can edit the file or `checks:` in chopchop.yaml.

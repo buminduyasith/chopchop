@@ -138,7 +138,7 @@ class Ctx:
         self.args = args
         self.ws = configlib.find_workspace(args.workspace)
         if not (self.ws / configlib.CONFIG_FILE).is_file():
-            raise UsageError("No chopchop.yaml in %s. Run /chopchop:init first." % self.ws)
+            raise UsageError("No chopchop.yaml in %s. Run the init skill first." % self.ws)
         self.cfg = configlib.load(self.ws, strict=False)
         self.feature = self.pick(ref)
         self.fl = layout.feature(self.feature.path)
@@ -261,7 +261,7 @@ def next_lines(land):
                 n.get("say"), ", ".join(soon[:3]), WATCH_FOR // 60)]
         return ["Waiting:  on the reviewers. %s" % n.get("say"), "Next:     nothing now. %s" % AGAIN]
     if land.get("state") == "merged":
-        return ["Next:     /chopchop:lessons %d to sort the lessons, then /chopchop:learn to refresh the system map."
+        return ["Next:     /chopchop:factory %d sorts the lessons and refreshes the system map by itself."
                 % int(land.get("number") or 0)]
     if land.get("state") == "ready":
         return ["Waiting:  on a person to merge.",
@@ -603,7 +603,7 @@ def cmd_start(args, ctx):
     if ctx.land["prs"]:
         why = gh.ready()
         if why:
-            raise gh.GhError("%s. land needs gh to read the PRs. Fetch the comments with /chopchop:comments "
+            raise gh.GhError("%s. land needs gh to read the PRs. Fetch the comments with the comments skill "
                              "and its --ingest path instead." % why)
         seen = refresh(ctx)
     ctx.save()
