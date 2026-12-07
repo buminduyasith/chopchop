@@ -46,6 +46,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --prepare <ref> --json
 - **Small work** (`short_form` is set, the `Size: small` line): write a short spec, under about
   200 lines. One work package when it fits, and only the sections it needs. Keep every rule,
   test name and file the build needs; leave out the rest.
+  When `--build` says "too long for small work", give that line, with its cap, to the same
+  writer once to cut it, then `--build` again. A second time it is only a warning: go on.
 - Design not approved: say so in one line, and go on. The lead can approve while you write.
 - A repo with no profile (`_chopchop/repos/<repo>.md`): its tests have no run command. Offer
   to make it with `/chopchop:code --profile <repo>`, and use the commands it finds.

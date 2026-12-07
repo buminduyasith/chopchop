@@ -142,6 +142,29 @@ class V2SmallWorkTest(V2Base):
         meta, _ = chopchop_design.read_design(self.paths)
         self.assertEqual(meta["size"], "small")
 
+    def test_a_small_design_far_over_its_cap_goes_back_once(self):
+        # trial 2, row 5: small work got a 265 line design (cap about 80)
+        from chopchoplib import stage
+        self.triage("small")
+        long = "# Design\n\n" + "\n".join("- line %d of the design." % n for n in range(200))
+        self.assertEqual(stage.size_hold(self.feature, "design", "# D\n\n- short.\n"), (None, None))
+        err, warn = stage.size_hold(self.feature, "design", long)
+        self.assertIn("too long for small work", err)
+        self.assertIn("about 80 lines", err)
+        self.assertIsNone(warn)
+        err, warn = stage.size_hold(self.feature, "design", long)   # the second time: a warning, no loop
+        self.assertIsNone(err)
+        self.assertIn("Asked once already", warn)
+        self.triage("large")
+        self.assertEqual(stage.size_hold(self.feature, "design", long), (None, None))
+
+    def test_a_long_small_design_does_not_pass_the_build(self):
+        self.triage("small")
+        self.write_inputs()
+        self.paths.design.write_text(self.paths.design.read_text() + "\n".join("- more %d." % n for n in range(200)))
+        d = json.loads(self.design("--build", "--json", code=1))
+        self.assertTrue(any("too long for small work" in e for e in d["errors"]), d["errors"])
+
     def test_other_sizes_get_the_full_design(self):
         self.triage("large")
         d = json.loads(self.design("--prepare", "--json"))

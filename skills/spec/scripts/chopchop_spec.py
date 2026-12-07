@@ -339,6 +339,9 @@ def build(ws, cfg, ref):
     errors += e2
     warnings += w2
     warnings += plain.made_up_release_names(body, ctx["repos"])
+    too_long, still_long = stage.size_hold(feature, "spec", body)
+    errors += [too_long] if too_long else []
+    warnings += [still_long] if still_long else []
 
     st = specdata.status(spec, ctx["tasks"], ctx["verify"], ctx["proof"])
     body = fill_blocks(body, spec, ctx, results, st, meta)

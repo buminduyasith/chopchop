@@ -302,6 +302,40 @@ def feature_size(fl, metas, triage):
     return None
 
 
+SHORT_CAP = {"design": 80, "spec": 200}  # lines of small work (PLAN 5); far over is more than OVER_CAP times
+
+
+OVER_CAP = 1.5
+
+
+def doc_lines(text):
+    """Lines a person reads: no front matter, no HTML comments, no blank lines."""
+    import re as _re
+    text = _re.sub(r"(?s)\A---\n.*?\n---\n", "", str(text or ""))
+    text = _re.sub(r"(?s)<!--.*?-->", "", text)
+    return sum(1 for line in text.splitlines() if line.strip())
+
+
+def size_hold(feature, doc, text):
+    """(error, warning) for a small feature's design or spec that is far over its cap (trial 2, row 5).
+
+    The first time it is an error, so the document goes back to its writer once, with the cap in the
+    brief. After that it is a warning: one cut is asked for, never a loop."""
+    if triage_size(feature) != "small":
+        return None, None
+    cap, n = SHORT_CAP[doc], doc_lines(text)
+    if n <= cap * OVER_CAP:
+        return None, None
+    mark = layout.feature(feature).work / ("size-%s.json" % doc)
+    msg = ("%s is %d lines; small work gets %s Cut it to about %d lines: keep the rules, the decisions and "
+           "the files, drop what repeats or explains the obvious." % (doc, n, SHORT_FORM[doc], cap))
+    if mark.is_file():
+        return None, msg + " (Asked once already: it goes on as it is.)"
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text(json.dumps({"lines": n, "cap": cap}), encoding="utf-8")
+    return "too long for small work. Send it back to its writer once with this: " + msg, None
+
+
 SHORT_FORM = {"design": "a short design, under about 80 lines: the Summary, the flow, the one decision and why, "
                         "and the scope (in and out). No other sections.",
               "spec": "a short spec, under about 200 lines: one work package when it fits, and only the sections "

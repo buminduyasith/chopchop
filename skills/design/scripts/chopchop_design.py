@@ -449,6 +449,9 @@ def build(ws, cfg, ref):
     errors += lint_e
     warnings += lint_w
     warnings += plain.made_up_release_names(body, repos)
+    too_long, still_long = stage.size_hold(feature, "design", body)
+    errors += [too_long] if too_long else []
+    warnings += [still_long] if still_long else []
     write_design(paths, meta, body)
 
     report = {"ready": not errors, "errors": errors, "warnings": warnings,

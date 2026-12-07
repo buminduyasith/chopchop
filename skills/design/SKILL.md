@@ -64,6 +64,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_design.py --prepare --json
   feature small. Write the short form the line names: a design under about 80 lines with the
   Summary, the flow, the one decision and why, and the scope (in and out). No other sections.
   Scaffold with `--size small`. Use few helpers (the small plan).
+  When `--build` says "too long for small work", give that line, with its cap, to the same
+  writer once to cut it, then `--build` again. A second time it is only a warning: go on.
 
 ## 2. Helper settings (first time only)
 
