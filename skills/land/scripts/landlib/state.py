@@ -269,7 +269,9 @@ def decide(land, opts, at=None):
         yours.append(("to_you", "%d reply(ies) wait for your yes (land.replies is %s)." % (len(waiting_yes), mode)))
     for c in comments:
         if c["state"] == "to_you":
-            yours.append(("to_you", "%s from %s needs your call." % (c["id"], c["author"])))
+            body = " ".join(str(c.get("body") or "").split())
+            yours.append(("to_you", "A comment from %s on %s needs your call: \"%s\"" % (
+                c["author"], c["pr"], body[:80] + ("..." if len(body) > 80 else ""))))
     def checks_known(p):
         """The checks land holds are the head commit's, and there are some once the PR ever had checks."""
         fresh = not p.get("head_sha") or p.get("checks_sha") == p.get("head_sha")

@@ -57,7 +57,7 @@ rules: []
 skip: []                         # files never reviewed, like "**/generated/**"
 
 base:
-  off: []                        # switch off one base check by its id, like B18
+  "off": []                      # switch off one base check by its id, like B18. In quotes: a bare off is false in YAML
 """
 
 

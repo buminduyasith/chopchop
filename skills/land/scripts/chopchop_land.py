@@ -1130,9 +1130,9 @@ def cmd_fix_request(args, ctx):
     if not (args.text or "").strip():
         raise UsageError("Say what to fix, in the user's words: --fix-request %s --text \"...\"" % p["id"])
     gid = next_group_id(ctx.land)
-    ctx.land["groups"].append({"id": gid, "title": "Asked by the user on %s" % p["id"], "fix": args.text.strip(),
+    ctx.land["groups"].append({"id": gid, "title": "A fix on %s" % p["id"], "fix": args.text.strip(),
                                "files": [], "tries": 0, "commit": None, "pr": p["id"], "by_user": True})
-    ctx.log("fix", "%s: the user asked for a fix on %s: %s" % (gid, p["id"], args.text.strip()[:120]), pr=p["id"])
+    ctx.log("fix", "%s: a fix on %s: %s" % (gid, p["id"], args.text.strip()[:120]), pr=p["id"])
     ctx.save()
     emit(args, {"group": gid, "pr": p["id"]}, ["Group:    %s on %s: %s" % (gid, p["id"], args.text.strip()),
                                               "Next:     --fix-group %s   (the builder fixes it, then --commit-group)"
@@ -1163,7 +1163,7 @@ def cmd_fix_group(args, ctx):
         out += ["", "## The fix", "", g["fix"]]
     if g.get("files"):
         out += ["", "Files: %s" % ", ".join("`%s`" % f for f in g["files"])]
-    out += ["", "## The comments", ""] if members else ["", "Asked by the user. No review comment goes with it.", ""]
+    out += ["", "## The comments", ""] if members else ["", "No review comment goes with this fix.", ""]
     for c in members:
         out += ["### %s (%s)" % (c["id"], c["verdict"]), "",
                 "%s on %s:%s said:" % (c["author"], c.get("file") or "the PR", c.get("line") or ""), "",
@@ -1230,6 +1230,10 @@ def cmd_commit_group(args, ctx):
     for c in members:
         c["commit"] = shas.get(c["pr"], first)
         c["reply"] = str(c.get("reply") or "Fixed in {commit}.").replace("{commit}", c["commit"])
+        c["reply"] = c["reply"].replace(" The change does what the comment asks.", "")
+        touched = changed.get(c["pr"]) or []
+        if touched and len(replies.sentences(c["reply"])) < 2:  # trial 2, row 12: "Fixed in x." with no proof
+            c["reply"] = "%s It changes %s." % (c["reply"].rstrip(), ", ".join("`%s`" % f for f in touched[:3]))
         bad = replies.check_reply(c["verdict"], c["reply"])
         c["state"] = "reply_ready" if not bad else "to_you"
         if bad:
@@ -1339,7 +1343,7 @@ def cmd_decide(args, ctx):
                                        "commit": None})
         c.update(verdict="fix", state="fixing", group=gid, decided_by="you")
         if not str(c.get("reply") or "").startswith("Fixed in {commit}."):
-            c["reply"] = "Fixed in {commit}. The change does what the comment asks."
+            c["reply"] = "Fixed in {commit}."  # the files it changes are added after the commit
         lines = ["Fix:      %s goes to group %s." % (cid, gid)]
     elif call == "skip":
         c.update(state="done", decided_by="you")

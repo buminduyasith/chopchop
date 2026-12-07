@@ -158,6 +158,32 @@ class ReviewTest(Base):
         self.run_land("--decide", "app#12:r2002", "reply", "--text", "Yes, we keep it here for now!")
         self.assertIn("body=Yes, we keep it here for now!", self.posts()[0])
 
+    def test_a_fix_the_user_decided_replies_with_proof(self):
+        # trial 2, row 12: "Fixed in 4842dc99. The change does what the comment asks." gave no proof
+        self.start(inline(2001, "asha", "Should this be a new service instead?"))
+        self.triage({"app#12:r2001": item("to_you", None, changes_design=True)})
+        self.run_land("--decide", "app#12:r2001", "fix", "--text", "Move the check into a helper.")
+        self.run_land("--fix-group", self.comment()["group"])
+        (self.repo / "src" / "refund.py").write_text("def refund(reason):\n    return check(reason)\n")
+        self.run_land("--commit-group", self.comment()["group"], "--message", "refactor: a helper for the check")
+        c = self.comment()
+        self.assertEqual(c["state"], "replied")
+        self.assertRegex(c["reply"], r"^Fixed in [0-9a-f]{7,}\. It changes `src/refund.py`\.$")
+        self.assertNotIn("does what the comment asks", c["reply"])
+
+    def test_the_waiting_text_names_the_author_not_an_id(self):
+        self.start(inline(2001, "asha", "Should this be a new service instead?"))
+        self.triage({"app#12:r2001": item("to_you", None, changes_design=True)})
+        text = self.land()["text"]
+        self.assertIn('A comment from asha on app#12 needs your call: "Should this be a new service instead?"', text)
+        self.assertNotIn("app#12:r2001 from", text)
+
+    def test_a_drafted_reply_for_the_user_has_three_sentences_at_most(self):
+        self.start(inline(2001, "asha", "Why keep it?"))
+        long = "Not changing this. One. Two. Three."
+        out = self.triage({"app#12:r2001": item("to_you", long, changes_design=True)}, code=2)
+        self.assertIn("the suggested reply has 4 sentences", out)
+
     def test_security_comment_is_never_declined_by_itself(self):
         self.start(inline(2001, "asha", "This logs the auth token."))
         self.triage({"app#12:r2001": item("decline", DECLINE)})
@@ -245,7 +271,8 @@ class ReviewTest(Base):
         with open(self.fpath / "work" / "land" / "fix" / "G1.md") as fh:
             brief = fh.read()
         self.assertIn("Add the PR number to the CHANGES line.", brief)
-        self.assertIn("Asked by the user", brief)
+        self.assertIn("No review comment goes with this fix.", brief)
+        self.assertNotIn("the user asked", " ".join(e["text"] for e in self.events()))  # trial 2, row 12
         self.assertIn("--commit-group G1", out)
         (self.repo / "CHANGES.md").write_text("- A refund keeps its reason (#12).\n")
         self.run_land("--commit-group", "G1", "--message", "docs: add the PR number to the changelog")

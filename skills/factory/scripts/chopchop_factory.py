@@ -130,6 +130,8 @@ def intent_of(ws, text):
         feature = None
         if number:
             feature = next((f for f in found if f.number == int(number.group(1))), None)
+        elif name == "status":
+            feature = None  # "where are we" shows every feature (trial 2, row 12)
         else:
             live = [f for f in found if stage.read(f)["stage"] not in ("done", "dropped")]
             feature = live[0] if len(live) == 1 else (found[0] if len(found) == 1 else None)
@@ -271,6 +273,10 @@ def cmd_where(args, ws):
               "Next:     the init skill first, then run again with the same words"])
         return 0
     cfg = configlib.load(ws)
+    w = layout.workspace(ws)
+    if w.version == layout.V2:  # a workspace made another way still gets every folder (trial 2, row 12)
+        for d in (w.features_dir, w.rules_dir, w.notes_dir, w.lessons_inbox):
+            d.mkdir(parents=True, exist_ok=True)
     text, flags = strip_flags(args.where or "")
     found = classify(ws, text)
     url = dashboard(ws, cfg, off=args.no_dashboard)

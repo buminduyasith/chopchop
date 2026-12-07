@@ -310,7 +310,10 @@ class IntentTest(Base):
         for text, (intent, by) in cases.items():
             d = self.where(text)
             self.assertEqual((d["kind"], d["intent"], d["by"]), (intent, intent, by), text)
-            self.assertEqual(d["number"], 1, text)  # the only feature
+            if intent == "status":  # every feature, also the done ones
+                self.assertEqual([r["number"] for r in d["features"]], [1], text)
+            else:
+                self.assertEqual(d["number"], 1, text)  # the only feature
         out = run("--where", "approve Asha", "--no-dashboard", ws=self.ws)
         self.assertIn("Kind:     approve", out)
         self.assertIn("By:       Asha", out)
@@ -371,6 +374,13 @@ class IntentTest(Base):
         run("--drop", "1", "--why", "Not now.", ws=self.ws)
         d = self.where("")
         self.assertEqual((d["kind"], d["number"]), ("feature", 2))
+
+    def test_a_v2_workspace_gets_its_missing_folders(self):
+        # trial 2, row 12: no lessons/ folder after the first run
+        import shutil
+        shutil.rmtree(str(self.ws / "lessons"), ignore_errors=True)
+        self.where("")
+        self.assertTrue((self.ws / "lessons" / "inbox").is_dir())
 
     def test_a_number_picks_the_feature(self):
         d = self.where("drop 1")

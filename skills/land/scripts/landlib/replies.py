@@ -101,6 +101,8 @@ def check_item(tid, item, comment):
         out.append("%s: risk is null or one of %s." % (tid, ", ".join(RISKS)))
     if verdict != "to_you":
         out += ["%s: %s" % (tid, p) for p in check_reply(verdict, item.get("reply"))]
+    elif item.get("reply") and len(sentences(item["reply"])) > 3:  # the draft the user may post as it is
+        out.append("%s: the suggested reply has %d sentences. At most three." % (tid, len(sentences(item["reply"]))))
     return out
 
 

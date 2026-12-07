@@ -183,7 +183,7 @@ class WriteTest(Base):
         self.assertIn("Rules:     %s (new, no rules yet" % rules, out)
         starter = parse_yaml(rules.read_text())
         self.assertEqual((starter["rules"], starter["skip"]), ([], []))
-        self.assertIn("base:\n  off: []", rules.read_text())
+        self.assertIn('base:\n  "off": []', rules.read_text())
         self.assertFalse((self.root / "_chopchop" / "guidelines.md").exists())
         rules.write_text("rules:\n  - for: \"**/*\"\n    rule: No raw SQL.\n")
         self.assertIn("kept as it was", self.cli("--write", self.answers()))
