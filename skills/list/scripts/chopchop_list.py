@@ -429,7 +429,7 @@ def cmd_status(args, ws):
         if gone and gone.get("step") == "failed" and gone.get("feature"):
             if can_accept(gone):
                 nxt = '--accept %d --by "<name>" to build %03d as it is, %s' % (gone["n"], gone["feature"], nxt)
-            nxt += ", or build %03d by hand with /chopchop:run %d" % (gone["feature"], gone["feature"])
+            nxt += ", or build %03d by hand with /chopchop:factory %d" % (gone["feature"], gone["feature"])
     else:
         nxt = "nothing. Every feature has its PRs or a reason."
         if accept:

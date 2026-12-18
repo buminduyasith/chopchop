@@ -362,7 +362,7 @@ class Steps(Base):
         first = self.nxt(code=1)
         self.assertEqual(self.nxt(code=1), first)
         self.assertIn("Ask:      004 needs 003, which failed: T02 stopped: the tests fail.", first)
-        self.assertIn("Then:     --drop 3, or build 003 by hand with /chopchop:run 3, then --next", first)
+        self.assertIn("Then:     --drop 3, or build 003 by hand with /chopchop:factory 3, then --next", first)
         self.assertEqual(len(first.strip().split("\n")), 4)
 
     def test_dropping_an_item_that_a_later_item_needs_blocks_it(self):
@@ -570,7 +570,7 @@ class KeepGoing(Base):
         self.assertIn("Step:     003 Refund export and 1 more · blocked", out)
         self.assertIn("Ask:      003 needs 002, which failed: the review did not finish. 004 needs 003, which is blocked.", out)
         self.assertIn('Then:     --accept 1 --by "<name>" to build 002 as it is, --drop 2 and --drop 3, '
-                      "or build 002 by hand with /chopchop:run 2, then --next", out)
+                      "or build 002 by hand with /chopchop:factory 2, then --next", out)
         self.assertEqual(len(out.strip().split("\n")), 4)
         self.assertEqual(self.nxt(code=1), out)
         status = run("--status", ws=self.ws)
@@ -619,7 +619,7 @@ class ItemNumbers(Base):
 
 
 class HandBuilds(Base):
-    """Decision 5: a failed or blocked item built by hand with /chopchop:run is done."""
+    """Decision 5: a failed or blocked item built by hand with /chopchop:factory is done."""
 
     def test_a_failed_item_built_by_hand_is_done_and_frees_its_dependent(self):
         self.make_list("failed", "blocked", needs={2: [1]})

@@ -11,8 +11,8 @@ Version: 0.12.0 (in `.claude-plugin/plugin.json`).
   (`/chopchop:factory`) takes a feature from a tracker key or an idea to PRs that are green,
   reviewed and ready for a person to merge. People say yes at three gates: scope, design, spec.
 - **Where:** the plan is `docs/factory/PLAN.md` (what), `docs/factory/CONTRACTS.md` (how the parts
-  fit: module names, data shapes, the stage machine). The notes of each build stream are in
-  `docs/factory/streams/`.
+  fit: module names, data shapes, the stage machine). The smaller decisions of each part, with the
+  why, are in `docs/factory/NOTES.md`.
 - **Status:** every station is built and unit tested. The dashboard was checked in a browser on a
   realistic workspace. **No station has been run end to end by a real agent yet.**
 - **Your job:** read section 7 (what is not built) and section 8 (risks) before you plan.
@@ -31,8 +31,8 @@ Version: 0.12.0 (in `.claude-plugin/plugin.json`).
 8. People decide at gates. Agents never approve, merge, close a PR, or mark a feature done.
 9. `skills/stories/scripts/chopchoplib/{config,features,layout}.py` are copies of the ones in
    `skills/tasks/scripts/chopchoplib/`. `skills/tasks/tests/test_tasks.py` fails if they differ.
-10. Every SKILL.md starts with `---\nname: <folder>\n`. Every skill other than factory, run, list
-    and update has `user-invocable: false` (`skills/init/tests/test_init.py` checks it).
+10. Every SKILL.md starts with `---\nname: <folder>\n`. Every skill other than factory, list and
+    update has `user-invocable: false` (`skills/init/tests/test_init.py` checks it).
 
 ## 2. Where things are
 
@@ -44,7 +44,10 @@ skills/<name>/SKILL.md   what the agent does
 skills/<name>/scripts/   what must be the same every time
 skills/<name>/tests/     unittest
 skills/tasks/scripts/chopchoplib/   the shared library (every skill puts it on sys.path)
-docs/factory/            PLAN.md, CONTRACTS.md, examples/, streams/
+docs/factory/            PLAN.md (what), CONTRACTS.md (how the parts fit), NOTES.md (decisions per
+                         part), examples/ (a full example workspace, loaded by a test)
+docs/ui-style-guide.md   the rules every dashboard screen follows
+docs/images/             the picture in the README and the script that draws it
 evals/                   agent eval suites (see section 6) and sample-project/setup.py
 ```
 
@@ -61,15 +64,15 @@ evals/                   agent eval suites (see section 6) and sample-project/se
 | `migrate` | Moves a v1 feature or workspace to v2, with a backup. | `migrate.workspace_v1_to_v2(ws)` |
 | `gitops` | Push, commit style, PR template, `gh` calls for opening PRs. | `gitops.push()`, `commit_style()`, `open_pr()` |
 
-The public API of each is in its stream's notes: A (layout, config, stage, migrate), B
-(worktrees, gitops), D (rules, review), F (proof), G (lessons).
+The public API of each is in `docs/factory/NOTES.md`, under its part: Foundation (layout, config,
+stage, migrate), Git model (worktrees, gitops), Rules and review (rules, review), Proof (proof),
+Learning (lessons).
 
 ## 4. The new skills
 
 | Skill | What it does | Script |
 | --- | --- | --- |
 | `factory` | The front door. Classifies what the user typed, asks `stage.read()` where the feature is, and starts the skill of that station. Gates: `--approve`, `--feedback`, `--reviewed`, `--drop`. | `skills/factory/scripts/chopchop_factory.py` |
-| `run` | The older name of factory, kept for one release. Its SKILL.md says so and follows factory's. | `skills/run/scripts/chopchop_run.py` |
 | `land` | Stays with a feature's PRs: checks, review comments (with the triager agent in land mode), replies, base moves, other people's commits, the merge. Keeps `work/land.json` and `land.md`. | `skills/land/scripts/chopchop_land.py` (`landlib/`) |
 | `lessons` | The retro after a merge, yes and no on proposals, stale rules, numbers and trend. | `skills/lessons/scripts/chopchop_lessons.py` |
 
@@ -138,7 +141,11 @@ of the factory suites has been run yet.
 | Land for a host other than GitHub (it needs `gh`). The comments skill's `--ingest` covers reading comments only. | `landlib/gh.py` |
 | No real agent has run triage, land, proof or the retro yet. | section 8 |
 
-Smaller gaps are listed at the end of each stream's notes in `docs/factory/streams/`.
+Smaller gaps:
+
+- The proof does not count `go test` output (it has no total): the numbers show as `null`.
+- No eval for the code reviewer's use of rule ids, for the proof, or for the retro.
+- More are in `docs/factory/NOTES.md`, "Known limits after the trials".
 
 ## 8. Known risks
 

@@ -629,7 +629,7 @@ class Waiting(Base):
         lead = waits[0]
         self.assertIn("Send the design to your lead", lead["do"])
         self.assertEqual(waits[2]["say"], "/chopchop:factory 5")
-        self.assertEqual(waits[3]["say"], "/chopchop:run 6")
+        self.assertEqual(waits[3]["say"], "/chopchop:factory 6")
 
     def test_home_stays_fast_with_many_features(self):
         import time

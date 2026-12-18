@@ -568,7 +568,7 @@ def waiting(ws, rows, cfg=None, lands=None):
         n, title = r["number"], r.get("title") or r.get("folder")
         by_folder[r.get("folder")] = r
         base = {"number": n, "folder": r.get("folder"), "title": title, "factory": bool((r.get("line") or {}).get("factory"))}
-        cmd = "/chopchop:factory %d" % n if base["factory"] else "/chopchop:run %d" % n
+        cmd = "/chopchop:factory %d" % n
         at = (r.get("line") or {}).get("at") or STAGE_STATION.get(r.get("stage"))
         who = r.get("waiting_on")
         stopped = ((r.get("auto") or {}).get("stopped") or []) if isinstance(r.get("auto"), dict) else []

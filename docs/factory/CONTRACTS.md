@@ -16,12 +16,12 @@ What changed against the text below it:
   rules that matched a file are listed.
 - **Land state** (section 5.4) has more keys than listed (`next`, `groups`, `me`, per PR
   `merge_state` and `foreign`, per comment `thread`, `risk`, `posted` ...). Readers may ignore
-  them. See `streams/E.md`. The report is `land.md` in v2 and `work/land.md` in v1.
+  them. See `NOTES.md`, part Land. The report is `land.md` in v2 and `work/land.md` in v1.
 - **Proof** (section 5.6): a v1 proof goes to `work/proof.md` (`check.md` stays the design
   check); in v2 the design check goes to `work/check.md`. Extra keys: `rules.fixed`,
   `rules.note_lines`, `tests_ran`, `fixes`. `spec_match` is null when `proof.spec_match` is off.
 - **Triage** (section 5.1): a question for the BA starts as `state: to_ba`. Working fields
-  (`size_why`, `hashes`, `feedback`, `idea` ...) are listed in `streams/C.md`.
+  (`size_why`, `hashes`, `feedback`, `idea` ...) are listed in `NOTES.md`, part Triage.
 - **Stage hooks** (section 6.3): `lessons_view` returns counts by state
   (`{candidate, proposed, taken, dropped}`); `stage.read()` waits on you at `done` while a
   proposal of the feature is open.
@@ -264,8 +264,8 @@ A stream edits only its own files. Where a file is shared, the functions are spl
 | F proof | Skill `check`, a new `chopchoplib/proof.py`, a new spec match agent (`agents/spec-checker.md`). |
 | G learning | A new skill `lessons`, a new `chopchoplib/lessons.py`, a new `agents/retro.md`. |
 | H dashboard | Skill `dashboard` (with `dashlib/` and `assets/`). |
-| I1 core fixes | The core scripts after the merge (see `streams/I1.md`). |
-| I2 integration | Skill `dashboard`, `README.md`, `docs/` (not `streams/I1.md`), `evals/`, the description in `.claude-plugin/plugin.json`. |
+| I1 core fixes | The core scripts after the merge. |
+| I2 integration | Skill `dashboard`, `README.md`, `docs/`, `evals/`, the description in `.claude-plugin/plugin.json`. |
 | Orchestrator | `README.md`, `.claude-plugin/*`, `docs/` other than this file, `evals/` it did not hand out, `CLAUDE.md`. |
 
 New evals go in `evals/<stream-name>-*`, owned by the stream that adds them.
@@ -494,7 +494,7 @@ done   every task done
 ```
 
 A legacy feature (a design but no brief and no grooming) skips groom and brief.
-`chopchop_run.py --where` prints the stage; `--approve REF brief|design|spec --by Name` calls the
+`chopchop_factory.py --where` prints the stage; `--approve REF brief|design|spec --by Name` calls the
 gate's own script: groom (`--approve`), design (`--approve --result`), spec (`--approve`).
 
 ### 6.2 Factory stations (A builds this in milestone 2)
@@ -531,5 +531,5 @@ The factory script asks `stage.read()` and runs `next`; it never decides a step 
 - A milestone 2 (done): A's scripts move to the API, `init` writes the new shape and moves v1
   to v2, `skills/factory/`, the stage readers of section 6.3, helper skills hidden.
 - Other streams start from milestone 1 and move their own scripts.
-- Streams B to H (done): merged on `feature/factory` (344e9f3). Notes in `streams/<letter>.md`.
+- Streams B to H (done): merged on `feature/factory` (344e9f3). What is worth keeping from their notes is in `NOTES.md`.
 - Integration (I1 core fixes, I2 dashboard, docs and evals): after the merge.

@@ -407,7 +407,7 @@ class Accept(ReviewBase):
         self.docs(2, mark=False)
         out = self.accept(code=2)
         self.assertIn("Item 1 (feature 002) failed in its build, not in its review.", out)
-        self.assertIn("/chopchop:run 2, or --drop 1", out)
+        self.assertIn("/chopchop:factory 2, or --drop 1", out)
         self.edit(1, failed_at=None)                             # an older list.json: the reason says it
         self.assertIn("failed in its build", self.accept(code=2))
         self.assertEqual(self.item(1)["step"], "failed")

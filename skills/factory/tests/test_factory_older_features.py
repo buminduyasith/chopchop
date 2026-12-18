@@ -1,4 +1,6 @@
-"""The run script: what the user's words mean, where a feature stands, and approvals through the gates."""
+"""The factory script on an older (v1) feature: what the user's words mean, where it stands, and its gates.
+
+These tests came from the old /chopchop:run alias, which ran this same script."""
 
 import contextlib
 import io
@@ -14,7 +16,7 @@ PLUGIN = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "scripts"))
 sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
 
-import chopchop_run  # noqa: E402
+import chopchop_factory  # noqa: E402
 from chopchoplib import features, stage  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
@@ -24,7 +26,7 @@ GROOM = PLUGIN / "skills" / "groom" / "scripts" / "chopchop_groom.py"
 def run(*argv, code=0, ws=None):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        got = chopchop_run.main(list(argv) + ["--workspace", str(ws)])
+        got = chopchop_factory.main(list(argv) + ["--workspace", str(ws)])
     text = out.getvalue() + err.getvalue()
     assert got == code, "exit %s, wanted %s:\n%s" % (got, code, text)
     return text

@@ -18,7 +18,7 @@ A v1 feature (made by an older chopchop) keeps its steps: groom, brief, design, 
 build, review, done. Gates: scope (brief in v1), design and spec. Who says yes at each gate
 comes from chopchop.yaml (lines.factory.gates): you, lead, agent or none.
 This script only reads the files and says where things stand (chopchoplib/stage.py). The skills
-do the work. chopchop_run.py is a second name for this script.
+do the work.
 
 --feedback (and --approve with --result conditions or changes) records the notes in the activity
 log and, unless chopchop.yaml says `learning: {lessons: off}`, writes one gate_change lesson
