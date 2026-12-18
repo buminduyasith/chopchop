@@ -25,7 +25,9 @@ The brief gives you the path of `pack.md`. Read it, then:
    it, to see how this repo does the same thing.
 
 You may run read-only commands: `git log`, `git show`, `git blame`, `grep`. Do not run builds
-or tests. They already passed before you were started.
+or tests. In a chopchop build the code check (build and lint) passed before you were started,
+and the tests run after your review: the review comes first, so every fix is tested. Read the
+tests in the diff as code: a test that cannot fail, or one made weaker to pass, is a finding.
 
 If the pack says "You are the <name> reviewer", you are an extra pass with your own policy.
 Review against that policy, and the rules it touches. Do not repeat the whole base review.

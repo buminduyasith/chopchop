@@ -79,9 +79,11 @@ Without `--fix`, end there.
 
 - Apply the fix-now items only. Never a parked one, never a stop one.
 - Stay inside the change. For a task, stay inside its `touches`.
-- Run the checks: `python3 ${CLAUDE_SKILL_DIR}/../code/scripts/chopchop_code.py T02 --verify` for a
-  task, or the repo's own test command.
+- Run the code check (build and lint, no tests): `python3 ${CLAUDE_SKILL_DIR}/../code/scripts/chopchop_code.py T02 --verify --code-only`
+  for a task, or the repo's own build and lint commands.
 - Then pack, review and sort once more (round 2). Report what was fixed and what is left.
+- Do not run the tests here. The review comes before the tests, so the caller runs the test
+  stage after this review. When the tests fail, the fix is reviewed again before they rerun.
 
 ## Which rules match a file
 

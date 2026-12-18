@@ -85,9 +85,10 @@ class RulesFlowTest(Base):
         self.assertEqual([(r["id"], r["result"]) for r in report["rules"]], [("all:R1", "broken"), ("app:R1", "pass")])
         self.build("T01", "app", {"src/contract/Money.java": "final class Money { long cents; }\n"})
         self.auto("--review", "T01")
-        self.assertIn("Next:     --commit T01", self.review("T01", []))
+        self.assertIn("Next:     --test T01", self.review("T01", []))
         report = json.loads(self.fl.review_report("T01").read_text())
         self.assertEqual((report["rounds"], report["findings"][0]["state"]), (2, "fixed"))
+        self.stage_test("T01")
         self.auto("--commit", "T01")
 
         # T02 touches src/api/**: the should rule and the security reviewer join in

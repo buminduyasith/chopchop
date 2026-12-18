@@ -1,6 +1,6 @@
 ---
 name: code
-description: Build one chopchop task end to end in one go. Claim it, work where the feature says (new features: the feature branch in its git worktree, no task branch; older ones: a task branch cut from the feature branch), learn how the repo codes and tests, write the unit tests and code, run all the checks, and for older features push and open a PR into the feature branch with the tools the team already uses. Use when the user gives a task id (T02) or asks to build, code or implement a task; --done marks a task done. Also use to fix review comments on a task's PR, or when the user asks what to work on next.
+description: Build one chopchop task end to end in one go. Claim it, work where the feature says (new features: the feature branch in its git worktree, no task branch; older ones: a task branch cut from the feature branch), learn how the repo codes and tests, write the unit tests and code, run the code check, review the pending changes, then run the tests, commit, and for older features push and open a PR into the feature branch with the tools the team already uses. Use when the user gives a task id (T02) or asks to build, code or implement a task; --done marks a task done. Also use to fix review comments on a task's PR, or when the user asks what to work on next.
 argument-hint: "<task-id> | --done <task-id>"
 user-invocable: false
 ---
@@ -13,7 +13,7 @@ Take one task file from `_chopchop/<feature>/tasks/` and turn it into an open PR
 
 | User types | What happens |
 | --- | --- |
-| `T02` | The whole job, in one go: look, start, code, unit tests, checks, push, PR. |
+| `T02` | The whole job, in one go: look, start, code, unit tests, code check, review, test, commit, push, PR. |
 | `--done T02` | Mark it done: `python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py --done T02`. |
 | nothing | `python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py --ready`, then ask which task. |
 
@@ -26,7 +26,8 @@ the auto skill. To review pending changes in any repo, the review skill.
 For `T02`, do not stop between steps. Stop and ask only when:
 - the look step shows a `Blocked:` line
 - the task is unclear or conflicts with the code
-- the same check still fails after three tries
+- the same check still fails after three tries, or the tests fail in the test stage three times
+- the review has a stop finding
 - there is no way to open the PR (step 7)
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py`. Run it with `python3` from the
@@ -113,16 +114,35 @@ Then build:
   fails because of app code, do not fix the app here: log it with `--log` and tell the user.
 - Stay inside `touches`. Follow the style file, then the guides and profile, then nearby code.
 - No new library unless the task says so.
-- Commit as you go. Use the repo's commit style (`git log`) with the task id in the subject,
-  for example `T02 add refund endpoint`. Never commit secrets or unrelated changes.
+- Do not commit yet. The review reads the pending changes, and the commit comes after the
+  tests pass (step 5).
 
-## 5. Check
+## 5. Code check, review, then test
 
-```
-python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py T02 --verify
-```
+The order is **build, review, test**. The review comes before the tests, so every fix it asks
+for is tested. Nothing is reviewed after the last test run.
 
-It runs the profile's build, lint and test commands. Fix every failure and run it again.
+1. **Code check** (build and lint, no tests). Fix every failure and run it again:
+
+   ```
+   python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py T02 --verify --code-only
+   ```
+
+2. **Review** the pending changes: follow the review skill
+   (`${CLAUDE_SKILL_DIR}/../review/SKILL.md`) with `T02 --fix`. A fresh reviewer checks the
+   change against the task, the spec and the review rules for these files. It applies the
+   fix-now items and reviews once more. A stop finding: stop and tell the user.
+3. **Test stage**: the full check, build, lint and tests (and the e2e of a prove task):
+
+   ```
+   python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py T02 --verify
+   ```
+
+   If it fails, fix the cause, run the code check, and review the fix (step 2 again) before
+   you run the tests again. Three failed test runs: stop and tell the user.
+4. **Commit**, only after the test stage passes. Use the repo's commit style (`git log`) with
+   the task id in the subject, for example `T02 add refund endpoint`. Never commit secrets or
+   unrelated changes.
 
 ## 6. Log changes
 

@@ -100,7 +100,7 @@ class Base(unittest.TestCase):
         return json.loads((self.work / "auto.json").read_text())
 
     def build(self, tid, repo, files, blocked=None, commit=None):
-        """What the builder agent does: write the code, run the check, write the report."""
+        """What the builder agent does: write the code, run the code check (no tests), write the report."""
         for rel, text in files.items():
             f = self.repos[repo] / rel
             if text is None:
@@ -112,7 +112,11 @@ class Base(unittest.TestCase):
                   "notes": "%s added %s." % (tid, ", ".join(files)), "commit": commit}
         (self.work / "auto" / tid / "report.json").write_text(json.dumps(report))
         if not blocked:
-            return run(chopchop_code.main, self.ws, tid, "--verify", code=None if "FAIL" in files else 0)
+            return run(chopchop_code.main, self.ws, tid, "--verify", "--code-only", code=0)
+
+    def stage_test(self, tid, code=0):
+        """The test stage, after a clean review."""
+        return self.auto("--test", tid, code=code)
 
     def review(self, tid, findings, code=0):
         """What the reviewer agent does: write findings next to the pack. Then sort them."""
@@ -121,11 +125,12 @@ class Base(unittest.TestCase):
         return self.auto("--sort", tid, code=code)
 
     def whole_task(self, tid, repo, files):
-        """Pick, build, review with no findings, commit. Returns what --commit printed."""
+        """Pick, build, review with no findings, test, commit. Returns what --commit printed."""
         self.assertIn("Task:     %s" % tid, self.auto("--next"))
         self.build(tid, repo, files)
         self.auto("--review", tid)
-        self.review(tid, [])
+        self.assertIn("Next:     --test %s" % tid, self.review(tid, []))
+        self.assertIn("Next:     --commit %s" % tid, self.stage_test(tid))
         return self.auto("--commit", tid)
 
     def kinds(self):
@@ -154,6 +159,8 @@ class LoopTest(Base):
         brief = (self.work / "auto" / "T01" / "brief.md").read_text()
         self.assertIn("Files you may touch: `src/contract/**`", brief)
         self.assertIn("--verify --feature 1", brief)
+        self.assertIn("--code-only", brief)  # the builder runs build and lint only
+        self.assertIn("Do not run the whole test suite: the test stage runs it after the review.", brief)
         self.assertIn("- Do not use these names: `LegacyMoney`. New code must not use them", brief)  # from the task's forbid
         self.assertIn("A name is still fine as an object key and in a comment.", brief)
         self.assertNotIn("Team guidelines", brief)  # no guidelines file: none named
@@ -168,7 +175,7 @@ class LoopTest(Base):
         (self.work / "auto" / "T01" / "report.json").write_text(json.dumps({"task": "T01", "ok": True}))
         (app / "src" / "contract").mkdir(parents=True)
         (app / "src" / "contract" / "Money.java").write_text(money)
-        self.assertIn("No check of T01", self.auto("--review", "T01", code=2))
+        self.assertIn("No code check of T01", self.auto("--review", "T01", code=2))
         self.build("T01", "app", {"src/contract/Money.java": money}, commit="T01 add money contract")
         out = self.auto("--review", "T01")
         self.assertIn("Review:   T01 round 1 · 1 files", out)
@@ -197,7 +204,11 @@ class LoopTest(Base):
         pack = (self.work / "auto" / "T01" / "review-2" / "pack.md").read_text()
         self.assertIn("## Already parked, do not raise again", pack)
         self.assertIn("## Fixed in the last round", pack)
-        self.assertIn("Next:     --commit T01", self.review("T01", []))
+        self.assertIn("Next:     --test T01", self.review("T01", []))
+        self.assertIn("T01 is reviewed, not ready. Next: --test T01", self.auto("--commit", "T01", code=2))
+        out = self.stage_test("T01")
+        self.assertIn("Tested:   T01 passed: test", out)
+        self.assertIn("Next:     --commit T01", out)
         out = self.auto("--commit", "T01")
         self.assertIn("Review:   2 fixed, 2 parked, 0 left", out)
         self.assertEqual(git(app, "log", "-1", "--format=%s"), "T01 add money contract")
@@ -211,6 +222,7 @@ class LoopTest(Base):
                                   "src/job/Extra.java": "class Extra {}\n"})
         self.auto("--review", "T02")
         self.review("T02", [])
+        self.stage_test("T02")
         self.assertIn("Outside:  T02 changed files its task does not list: src/job/Extra.java",
                       self.auto("--commit", "T02", code=1))
         (app / "src" / "job" / "Extra.java").unlink()
@@ -226,6 +238,7 @@ class LoopTest(Base):
         self.build("T02", "app", {"src/api/Refund.java": "class Refund { Money m; }\n"})
         self.auto("--review", "T02")
         self.review("T02", [])
+        self.stage_test("T02")
         self.auto("--commit", "T02")
         self.assertEqual(git(app, "log", "-1", "--format=%s"), "T02 Refund Api")
 
@@ -277,13 +290,20 @@ class LoopTest(Base):
         self.assertIn("T03 stopped: the builder could not build it as written: the UI kit has no Button",
                       [e["text"] for e in log])
 
-    def test_failing_checks_stop_the_task_and_max_limits_the_run(self):
+    def test_failing_tests_stop_the_task_and_max_limits_the_run(self):
         out = self.auto("--start", "--max", "1")
         self.assertIn("Run:      1 tasks: T01", out)
         self.auto("--next")
         self.build("T01", "app", {"src/contract/Money.java": "x\n", "FAIL": "x\n"})
-        out = self.auto("--review", "T01", code=1)
-        self.assertIn("the checks still fail after the builder's tries", out)
+        for n in (1, 2):  # each failed test stage goes back to the builder, then the review, then the tests
+            self.auto("--review", "T01")
+            self.review("T01", [])
+            self.assertIn("(try %d of 3)" % n, self.stage_test("T01"))
+            self.build("T01", "app", {"src/contract/Money.java": "x%d\n" % n})
+        self.auto("--review", "T01")
+        self.review("T01", [])
+        out = self.stage_test("T01", code=1)
+        self.assertIn("the tests still fail after 3 tries of the test stage (test)", out)
         self.assertEqual((self.repos["app"] / "FAIL").read_text(), "x\n")  # left for a person, never discarded
         self.assertIn("Next:     nothing left to build.", self.auto("--next"))
         self.assertIn("not pushed: waits for T01", self.auto("--finish"))
@@ -307,6 +327,7 @@ class FixedCountTest(Base):
         # round 2 is the last: the builder fixed the first finding, the reviewer finds another one. No round is left.
         out = self.fix_round("T01", "Missing final", "class Money { long b; }\n")
         self.assertIn("Left:     1 fix items, no rounds left", out)
+        self.stage_test("T01")
         self.assertIn("Review:   1 fixed, 0 parked, 1 left", self.auto("--commit", "T01"))
         self.assertEqual(self.state()["tasks"]["T01"]["fixed"], 1)
 
@@ -317,6 +338,7 @@ class FixedCountTest(Base):
         self.build("T01", "app", {self.MONEY: "final class Money { long a; }\n"})
         self.auto("--review", "T01")
         self.review("T01", [])
+        self.stage_test("T01")
         self.assertIn("Review:   1 fixed, 0 parked, 0 left", self.auto("--commit", "T01"))
 
     def test_the_same_finding_again_is_not_fixed(self):
@@ -324,6 +346,7 @@ class FixedCountTest(Base):
         self.auto("--next")
         self.fix_round("T01", "Cents can be negative", "class Money { long a; }\n")
         self.fix_round("T01", "Cents can be negative", "class Money { long b; }\n")
+        self.stage_test("T01")
         self.assertIn("Review:   0 fixed, 0 parked, 1 left", self.auto("--commit", "T01"))
 
     def test_a_run_saved_before_the_count_keeps_the_old_sum(self):
@@ -368,13 +391,14 @@ class RetryTest(Base):
         self.assertTrue((self.work / "auto" / "T01" / "report-stop-1.json").is_file())
         self.assertIn("retry-1.md to the builder, then --review T01", self.auto("--status"))
         # the check must run again after the retry, then the task goes through review and commit as usual
-        self.assertIn("No check of T01 since it was built", self.auto("--review", "T01", code=2))
+        self.assertIn("No code check of T01 since its last change", self.auto("--review", "T01", code=2))
         self.build("T01", "app", {"src/contract/Money.java": "final class Money {}\n"})
         self.auto("--review", "T01")
         pack = (self.work / "auto" / "T01" / "review-1" / "pack.md").read_text()
         self.assertIn("## Decided by a person, do not raise again", pack)
         self.assertIn("A person decided: The name is fine as an object key.", pack)
         self.review("T01", [])
+        self.stage_test("T01")
         self.assertIn("Next:     --next", self.auto("--commit", "T01"))
         self.assertIn("Task:     T02", self.auto("--next"))
         log = events.read(self.feature)
@@ -409,12 +433,103 @@ class RetryTest(Base):
         self.build("T01", "app", {"src/contract/Money.java": "class Money {}\n"})
         self.auto("--review", "T01")
         self.review("T01", [])
+        self.stage_test("T01")
         st = self.state()  # what the trial left behind after a hand edit: the task goes on, the repo still waits
         st["repos"]["app"]["paused"] = {"task": "T01", "why": "an old stop"}
         (self.work / "auto.json").write_text(json.dumps(st))
         self.auto("--commit", "T01")
         self.assertIsNone(self.state()["repos"]["app"]["paused"])
         self.assertIn("app            pushed", self.auto("--finish"))  # it said "not pushed: waits for T01" before
+
+
+class TestStageTest(Base):
+    """Review before test: the builder runs build and lint only, the review comes next, then the test stage.
+    A test failure goes back to the builder, then to the review again, then to the tests again."""
+
+    MONEY = "src/contract/Money.java"
+
+    def test_a_failed_test_is_fixed_reviewed_then_tested_again(self):
+        self.auto("--start", "--max", "1")
+        self.auto("--next")
+        self.build("T01", "app", {self.MONEY: "class Money {}\n", "FAIL": "x\n"})
+        # the code check is its own file: it never counts as tested
+        self.assertTrue((self.work / "verify" / "T01.code.json").is_file())
+        self.assertFalse((self.work / "verify" / "T01.json").exists())
+        self.auto("--review", "T01")
+        self.assertIn("Next:     --test T01", self.review("T01", []))
+        self.assertIn("--test T01", self.auto("--status"))
+        out = self.stage_test("T01")
+        self.assertIn("Tested:   T01 failed: test (try 1 of 3)", out)
+        self.assertIn("When it is back: --review T01. The fix is reviewed before the tests run again.", out)
+        t = self.state()["tasks"]["T01"]
+        self.assertEqual((t["state"], Path(t["fix"]).name), ("fixing", "fix-test-1.md"))
+        fix = Path(t["fix"]).read_text()
+        self.assertIn("## test failed: `test ! -f FAIL`", fix)
+        self.assertIn("--code-only", fix)
+
+        (self.repos["app"] / "FAIL").unlink()
+        self.build("T01", "app", {self.MONEY: "final class Money {}\n"})
+        self.auto("--review", "T01")
+        pack = (self.work / "auto" / "T01" / "review-2" / "pack.md").read_text()
+        self.assertIn("## A fix for failed tests", pack)
+        self.assertIn("The tests failed (test) after the last review.", pack)
+        self.assertIn("a test made weaker or removed to pass is a finding", pack)
+        self.review("T01", [])
+        self.assertIn("Tested:   T01 passed: test", self.stage_test("T01"))
+        self.assertIsNone(self.state()["tasks"]["T01"]["test_fix"])
+        self.assertIn("Commit:   T01", self.auto("--commit", "T01"))
+        self.assertTrue(json.loads((self.work / "verify" / "T01.json").read_text())["ok"])
+        texts = [e["text"] for e in events.read(self.feature)]
+        self.assertIn("T01 test stage failed (test), try 1 of 3.", texts)
+        self.assertIn("T01 test stage passed (test).", texts)
+
+    def test_a_test_fix_does_not_use_up_the_review_rounds(self):
+        self.auto("--start", "--max", "1")
+        self.auto("--next")
+        self.build("T01", "app", {self.MONEY: "class Money {}\n", "FAIL": "x\n"})
+        self.auto("--review", "T01")
+        self.review("T01", [{"file": self.MONEY, "line": 1, "kind": "bug", "severity": "high", "group": "fix", "what": "A"}])
+        self.build("T01", "app", {self.MONEY: "class Money { long a; }\n"})
+        self.auto("--review", "T01")
+        self.review("T01", [])
+        self.stage_test("T01")  # fails: back to the builder, then a review
+        (self.repos["app"] / "FAIL").unlink()
+        self.build("T01", "app", {self.MONEY: "class Money { long b; }\n"})
+        self.auto("--review", "T01")
+        out = self.review("T01", [{"file": self.MONEY, "line": 1, "kind": "bug", "severity": "high", "group": "fix", "what": "B"}])
+        self.assertIn("Fix:      ", out)  # 1 of 2 review fix rounds used, so the review can still ask for a fix
+        self.assertEqual(self.state()["tasks"]["T01"]["review_fixes"], 2)
+
+    def test_a_retry_gives_the_test_stage_its_tries_again(self):
+        self.auto("--start", "--max", "1")
+        self.auto("--next")
+        self.build("T01", "app", {self.MONEY: "class Money {}\n", "FAIL": "x\n"})
+        for n in (1, 2, 3):
+            self.auto("--review", "T01")
+            self.review("T01", [])
+            self.stage_test("T01", code=1 if n == 3 else 0)
+            if n < 3:
+                self.build("T01", "app", {self.MONEY: "class Money { long a%d; }\n" % n})
+        self.assertEqual(self.state()["tasks"]["T01"]["state"], "stopped")
+        self.auto("--retry", "T01", "--why", "The FAIL file is a fixture; remove it.")
+        self.assertEqual(self.state()["tasks"]["T01"]["test_fails"], 0)
+        note = Path(self.state()["tasks"]["T01"]["fix"]).read_text()
+        self.assertIn("--code-only", note)
+        (self.repos["app"] / "FAIL").unlink()
+        self.build("T01", "app", {self.MONEY: "final class Money {}\n"})
+        self.auto("--review", "T01")
+        self.review("T01", [])
+        self.assertIn("Tested:   T01 passed", self.stage_test("T01"))
+
+    def test_the_spec_status_skips_the_code_check_file(self):
+        sys.path.insert(0, str(HERE.parents[1] / "spec" / "scripts"))
+        import chopchop_spec  # noqa: E402
+        verify = self.work / "verify"
+        verify.mkdir(parents=True)
+        (verify / "T01.code.json").write_text(json.dumps({"task": "T01", "ok": True}))
+        (verify / "T02.json").write_text(json.dumps({"task": "T02", "ok": True}))
+        paths = type("P", (), {"verify": verify})()
+        self.assertEqual(list(chopchop_spec.load_verify(paths)), ["T02"])
 
 
 class WaveTest(Base):

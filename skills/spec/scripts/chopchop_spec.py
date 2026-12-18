@@ -131,6 +131,8 @@ def load_verify(paths):
     out = {}
     if paths.verify.is_dir():
         for f in sorted(paths.verify.glob("T*.json")):
+            if "." in f.stem:  # T02.code.json is the code check before the review, not a test run
+                continue
             try:
                 out[f.stem] = json.loads(f.read_text(encoding="utf-8"))
             except (OSError, ValueError):
