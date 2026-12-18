@@ -10,7 +10,7 @@ A v2 feature moves along the factory line (docs/factory/PLAN.md):
               scope gate   design gate  spec gate
 
 People (or agents, or nobody) decide at three gates. Who decides comes from chopchop.yaml
-(config.Config.gate). /chopchop:factory, /chopchop:run and the dashboard all ask this module the
+(config.Config.gate). /chopchop:factory and the dashboard both ask this module the
 same question: which step is the feature on, who is it waiting for, and what is the next move.
 
 Stations built by other streams plug in through their data files (docs/factory/CONTRACTS.md 6.3):
@@ -355,7 +355,7 @@ def triage_size(feature):
 
 
 def read(feature, cfg=None, _ignore_drop=False):
-    """Everything /chopchop:factory, /chopchop:run and the dashboard need to know about one feature.
+    """Everything /chopchop:factory and the dashboard need to know about one feature.
 
     cfg is the workspace's Config. Left out, it is loaded from the feature's workspace.
     A dropped feature has stage "dropped", and `reached`: the station it was on when it was dropped."""

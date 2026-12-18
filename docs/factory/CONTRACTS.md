@@ -494,7 +494,7 @@ done   every task done
 ```
 
 A legacy feature (a design but no brief and no grooming) skips groom and brief.
-`chopchop_run.py --where` prints the stage; `--approve REF brief|design|spec --by Name` calls the
+`chopchop_factory.py --where` prints the stage; `--approve REF brief|design|spec --by Name` calls the
 gate's own script: groom (`--approve`), design (`--approve --result`), spec (`--approve`).
 
 ### 6.2 Factory stations (A builds this in milestone 2)

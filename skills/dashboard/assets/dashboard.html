@@ -1314,7 +1314,7 @@ function waitInfo(f) {
 function lessonsWait(f) {   // a merged feature whose retro lessons wait for a yes or a no
   return f.stage === "done" && f.waiting_on === "you" && !!(f.line && f.line.after === "lessons");
 }
-function runCmd(f) { return (f.factory ? "/chopchop:factory " : "/chopchop:run ") + f.number; }
+function runCmd(f) { return "/chopchop:factory " + f.number; }
 function whoRank(f) {
   if (f.error) return 7;
   if (f.stage === "done" && !lessonsWait(f)) return 6;
@@ -1811,7 +1811,7 @@ function actionSteps(f) {
   const out = { title: "", lead: "", steps: [] };
   const who = f.waiting_on;
   if (f.list) return null;     // the list decides each step: no lead, no gate, no run command
-  const run2 = f.factory ? "/chopchop:factory " : "/chopchop:run ";
+  const run2 = "/chopchop:factory ";
   const toYou = ((f.land && f.land.comments) || []).filter(function (c) { return c.to_you; });
   if (toYou.length) {
     out.title = toYou.length === 1 ? "Decide on one review comment" : "Decide on " + toYou.length + " review comments";
@@ -2273,7 +2273,7 @@ function landComment(c, n, factory) {
   if (c.reply) li.append(el("p", { class: "say" }, (c.to_you ? "Suggested reply: " : "Reply: ") + c.reply));
   if (c.follow_up) li.append(el("p", { class: "meta" }, "Follow-up: " + c.follow_up));
   if (c.to_you) li.append(el("p", null, el("strong", null, "What to do: "), "tell chopchop to post the reply, or what to say instead.",
-                             commandBar((factory ? "/chopchop:factory " : "/chopchop:run ") + n)));
+                             commandBar("/chopchop:factory " + n)));
   return li;
 }
 function landView(f) {

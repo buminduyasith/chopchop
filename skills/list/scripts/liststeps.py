@@ -158,7 +158,8 @@ def ask_lines(fl):
     root = root_of(fl, it)
     if root and root["step"] == "failed" and root.get("feature"):
         accept = '--accept %d --by "<name>" to build %s as it is, ' % (root["n"], num(root)) if can_accept(root) else ""
-        then = "%s%s, or build %s by hand with /chopchop:run %d, then --next" % (accept, then, num(root), root["feature"])
+        then = "%s%s, or build %s by hand with /chopchop:factory %d, then --next" % (
+            accept, then, num(root), root["feature"])
     step = "%s · blocked" % label(it) if len(blocked) == 1 else "%s and %d more · blocked" % (label(it), len(blocked) - 1)
     return [head(fl), line("Step", step), line("Ask", why), line("Then", then)]
 

@@ -157,14 +157,14 @@ def cmd_accept(args, ws):
     asking = it["step"] == "asking" and ask.get("item") == it["n"]
     if (asking and ask.get("kind") == "skip") or (it["step"] == "failed" and failed_in_build(it)):
         raise UsageError("%s failed in its build, not in its review. --accept is only for a review. Build it by hand "
-                         "with /chopchop:run %d, or --drop %d." % (both(it).capitalize(), it["feature"], it["n"]))
+                         "with /chopchop:factory %d, or --drop %d." % (both(it).capitalize(), it["feature"], it["n"]))
     if not (asking or it["step"] == "failed"):
         raise UsageError("%s is %s. --accept is only for an item that failed its review or asks a question."
                          % (both(it).capitalize(), it["step"]))
     docs = [feature.layout.design, feature.layout.spec]
     if not all(p.is_file() for p in docs):
         raise UsageError("%s has no design.md or spec.md yet. There is nothing to accept: --drop %d, or build it by "
-                         "hand with /chopchop:run %d." % (both(it).capitalize(), it["n"], it["feature"]))
+                         "hand with /chopchop:factory %d." % (both(it).capitalize(), it["n"], it["feature"]))
     if not spec_ready(ws, feature):
         errors = build_errors(ws, feature)
         why = errors[0][len("- [high] "):] if errors else "it says it is not ready"

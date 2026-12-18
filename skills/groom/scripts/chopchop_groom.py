@@ -985,7 +985,7 @@ def cmd_approve(args, ws):
     events.log(feature, "approve", "Brief approved by %s" % name, by=name)
     emit(args, {"status": "approved", "by": name, "on": meta["approved_on"], "version": meta["version"]},
          ["Brief:    approved by %s on %s (version %s)" % (name, meta["approved_on"], meta["version"]),
-          "Next:     the design. /chopchop:run %d goes on." % feature.number])
+          "Next:     the design. /chopchop:factory %d goes on." % feature.number])
     return 0
 
 

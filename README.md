@@ -130,7 +130,6 @@ The commands you can type:
 | `/chopchop:factory` | Take one feature from an idea to PRs. This is the main one. |
 | `/chopchop:list` | Build many small features from one message, with one yes. |
 | `/chopchop:update` | Get the latest release. |
-| `/chopchop:run` | The older name of the factory. It still works. |
 
 The other skills are helpers. The factory starts them when it needs them.
 

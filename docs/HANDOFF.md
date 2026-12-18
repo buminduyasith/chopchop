@@ -31,8 +31,8 @@ Version: 0.12.0 (in `.claude-plugin/plugin.json`).
 8. People decide at gates. Agents never approve, merge, close a PR, or mark a feature done.
 9. `skills/stories/scripts/chopchoplib/{config,features,layout}.py` are copies of the ones in
    `skills/tasks/scripts/chopchoplib/`. `skills/tasks/tests/test_tasks.py` fails if they differ.
-10. Every SKILL.md starts with `---\nname: <folder>\n`. Every skill other than factory, run, list
-    and update has `user-invocable: false` (`skills/init/tests/test_init.py` checks it).
+10. Every SKILL.md starts with `---\nname: <folder>\n`. Every skill other than factory, list and
+    update has `user-invocable: false` (`skills/init/tests/test_init.py` checks it).
 
 ## 2. Where things are
 
@@ -73,7 +73,6 @@ Learning (lessons).
 | Skill | What it does | Script |
 | --- | --- | --- |
 | `factory` | The front door. Classifies what the user typed, asks `stage.read()` where the feature is, and starts the skill of that station. Gates: `--approve`, `--feedback`, `--reviewed`, `--drop`. | `skills/factory/scripts/chopchop_factory.py` |
-| `run` | The older name of factory, kept for one release. Its SKILL.md says so and follows factory's. | `skills/run/scripts/chopchop_run.py` |
 | `land` | Stays with a feature's PRs: checks, review comments (with the triager agent in land mode), replies, base moves, other people's commits, the merge. Keeps `work/land.json` and `land.md`. | `skills/land/scripts/chopchop_land.py` (`landlib/`) |
 | `lessons` | The retro after a merge, yes and no on proposals, stale rules, numbers and trend. | `skills/lessons/scripts/chopchop_lessons.py` |
 

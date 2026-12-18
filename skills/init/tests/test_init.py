@@ -302,10 +302,10 @@ class PluginTest(unittest.TestCase):
         names = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md"))
         # Other streams add skills (land, lessons), so these must be there, and more may be.
         need = {"auto", "check", "code", "comments", "dashboard", "design", "diagram", "factory", "groom", "init",
-                "learn", "list", "review", "run", "spec", "stories", "tasks", "update"}
+                "learn", "list", "review", "spec", "stories", "tasks", "update"}
         self.assertTrue(need <= set(names), sorted(need - set(names)))
         # Only these show in the slash menu. Every other skill is a helper (docs/factory/PLAN.md section 2).
-        visible = {"factory", "run", "list", "update"}
+        visible = {"factory", "list", "update"}
         for name in names:
             front = (SKILLS / name / "SKILL.md").read_text().split("\n---", 1)[0]
             self.assertEqual("user-invocable: false" not in front, name in visible, name)

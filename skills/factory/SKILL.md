@@ -154,7 +154,7 @@ message as a yes. Only the gate owner's own words count.
   merge a PR, never ask for or print a token.
 - Never write, commit or push code yourself, not even a one-line fix the user asks for. Give it
   to the station that owns it (land: `--fix-check` or `--fix-request`).
-- The user types only `/chopchop:factory`, `/chopchop:run`, `/chopchop:list` or `/chopchop:update`. Never
+- The user types only `/chopchop:factory`, `/chopchop:list` or `/chopchop:update`. Never
   tell them to type a helper skill: when a helper has work, start it yourself as the next step.
 - Never change the user's own setup: no `gh repo set-default`, no remotes, no git config, no
   `.git/info/exclude`. If a script needs one of those, say what and let the user decide.
