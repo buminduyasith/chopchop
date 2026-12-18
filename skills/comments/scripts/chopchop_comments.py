@@ -792,8 +792,8 @@ def cmd_plan(args, store, cfg):
     events.log(store.root, "fix", "Fix plan: %s." % ", ".join("%s (%s, %s)" % (b["id"], b["repo"], ", ".join(b["groups"]))
                                                              for b in planned))
     first = planned[0]
-    lines += ["Next:     for each batch, in order: start chopchop:builder with its brief, run the repo's checks, review "
-              "the pending change (python3 %s --pack --repo %s), then --commit %s --message \"...\""
+    lines += ["Next:     for each batch, in order: start chopchop:builder with its brief, run the build and lint, review "
+              "the pending change (python3 %s --pack --repo %s), run the tests, then --commit %s --message \"...\""
               % (REVIEW_SCRIPT, first.get("path") or "<repo>", first["id"])]
     emit(args, {"batches": batches, "warnings": warnings}, lines)
     return 0

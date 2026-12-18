@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""chopchop auto: build a feature's tasks one at a time, each one reviewed before its commit.
+"""chopchop auto: build a feature's tasks one at a time, each one reviewed, then tested, then committed.
 
 Usage
   chopchop_auto.py --plan [REF] [--max N] [--only T01,T02] [--repo NAME]   what a run would do, changes nothing
   chopchop_auto.py --start [REF] [same options] [--step | --wave] [--new]   make the build branches and the run
   chopchop_auto.py --next                       pick the next task and write the builder's brief
   chopchop_auto.py --review T02                 check the build, then write the review pack
-  chopchop_auto.py --sort T02                   sort the review: another fix round, commit, or stop
+  chopchop_auto.py --sort T02                   sort the review: another fix round, the tests, or stop
+  chopchop_auto.py --test T02                   the test stage, after a clean review: pass to commit, fail to fix
   chopchop_auto.py --commit T02 [--message M] [--outside a,b]   commit the task on the build branch
   chopchop_auto.py --stop T02 --why "..."       stop a task: its repo waits for a person, the others go on
   chopchop_auto.py --retry T02 [--why "..."]    a person decided: start a stopped task again
@@ -27,6 +28,7 @@ import argparse
 import json
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -52,7 +54,8 @@ from chopchoplib.features import FeatureError  # noqa: E402
 STATE_FILE = "auto.json"
 RUN_DIR = "auto"
 REPORT = "report.json"
-ACTIVE = ("building", "reviewing", "fixing", "ready")
+ACTIVE = ("building", "reviewing", "fixing", "reviewed", "ready")
+TEST_TRIES = 3  # test stage failures of one task before it stops for a person
 PR_MODES = ("draft", "ready", "push")
 PAUSES = ("wave",)
 CONVENTIONAL = re.compile(r"^[a-z]+(\([^)]*\))?!?: \S")
@@ -139,8 +142,13 @@ class Run:
         return self.state["repos"][t["repo"]]
 
     def verify_cmd(self, tid):
+        """The full check: build, lint and tests (and e2e for a prove task). The test stage runs it."""
         return "python3 %s %s --verify --feature %d --workspace %s" % (
             q(CODE_SCRIPTS / "chopchop_code.py"), tid, self.feature.number, q(self.ws))
+
+    def code_cmd(self, tid):
+        """The code check before the review: build and lint, no tests. The builder runs it."""
+        return self.verify_cmd(tid) + " --code-only"
 
 
 def open_run(ws, args, need=True):
@@ -200,9 +208,19 @@ def assumptions(feature):
         return []
 
 
-def read_verify(feature, tid):
-    f = layout.feature(feature).verify_dir / ("%s.json" % tid)
+def read_verify(feature, tid, name=None):
+    f = layout.feature(feature).verify_dir / (name or "%s.json" % tid)
     return json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
+
+
+def read_code_check(feature, tid):
+    return read_verify(feature, tid, chopchop_code.CODE_CHECK % tid)
+
+
+def review_fix_rounds(t):
+    """How many times a review sent the task back for fixes. A run saved before this key: every round
+    before this one asked for fixes, as the old loop did."""
+    return t["review_fixes"] if "review_fixes" in t else max(t["round"] - 1, 0)
 
 
 def read_report(run, tid):
@@ -552,7 +570,9 @@ def write_brief(run, tid, ctx, forbid=()):
     lines += ["- Guide: `%s`" % (Path(ctx["repo_path"]) / g) for g in ctx["guides"]]
     if ctx["profile"]["exists"]:
         lines.append("- Profile (commands and rules): `%s`" % ctx["profile"]["path"])
-    lines += ["- Check: `%s`" % run.verify_cmd(tid),
+    lines += ["- Code check: `%s`. It runs build and lint, not the tests. Run it until it passes." % run.code_cmd(tid),
+              "- Tests: write them, and you may run your new tests on their own while you code. Do not run the "
+              "whole test suite: the test stage runs it after the review.",
               "- Log a small drift from the task: `%s`" % log, ""]
     lines += brief_rules(run, ctx)
     if ctx["changes"]:
@@ -679,12 +699,12 @@ def cmd_review(args, ws):
     report = read_report(run, tid)
     if report.get("blocked"):
         return stop(run, tid, "the builder could not build it as written: %s" % report["blocked"], args)
-    v = read_verify(run.feature, tid)
+    v = read_code_check(run.feature, tid)
     if not v or str(v.get("when", "")) < t["since"]:
-        raise UsageError("No check of %s since it was built. Run: %s, then --review %s again."
-                         % (tid, run.verify_cmd(tid), tid))
+        raise UsageError("No code check of %s since its last change. Run: %s, then --review %s again."
+                         % (tid, run.code_cmd(tid), tid))
     if not v.get("ok"):
-        return stop(run, tid, "the checks still fail after the builder's tries", args)
+        return stop(run, tid, "the code check (build and lint) still fails after the builder's tries", args)
     path = Path(run.repo(t)["path"])
     files = own_pending(path, ws)
     if not files:
@@ -702,6 +722,7 @@ def cmd_review(args, ws):
             "guides": [str(path / g) for g in ctx["guides"]],
             "profile": ctx["profile"]["path"] if ctx["profile"]["exists"] else None,
             "parked": [review.one_line(p) for p in t["parked"]], "fixed_last": t["asked"],
+            "test_fix": t.get("test_fix"),
             "risks": known_risks(run.feature), "assumptions": assumptions(run.feature),
             "decided": ["It stopped on: %s. A person decided: %s" % (x["stopped"].rstrip("."), x.get("note") or "go on.")
                         for x in t.get("retries") or []]}
@@ -785,8 +806,8 @@ def write_fix(path, tid, round_no, fixes, parked, verify, note=None):
                  ("What", "%d thing%s to fix in %s, inside the task's files." % (len(fixes), "" if len(fixes) == 1 else "s", tid)),
                  ("Parked", "%d idea%s at the end. Do not do them." % (len(parked), "" if len(parked) == 1 else "s")
                   if parked else None),
-                 ("Then", "run the check again until it passes.")]),
-             "Fix each item, inside the task's files. Then run the check again:", "", "`%s`" % verify, ""]
+                 ("Then", "run the code check again until it passes. The review and the tests come after.")]),
+             "Fix each item, inside the task's files. Then run the code check again:", "", "`%s`" % verify, ""]
     if note:
         lines += [note, ""]
     lines += ["%d. %s" % (n, review.one_line(f)) for n, f in enumerate(fixes, 1)]
@@ -796,13 +817,13 @@ def write_fix(path, tid, round_no, fixes, parked, verify, note=None):
     if parked:
         lines += ["", "## Parked, do not do", "", "These change the direction. The spec decides, so leave them.", ""]
         lines += ["- %s" % review.one_line(p) for p in parked]
-    lines += ["", "When the check passes, update `notes` in report.json if what you built changed."]
+    lines += ["", "When the code check passes, update `notes` in report.json if what you built changed."]
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def ask_fix(run, tid, t, fixes, name, note=None):
     fix_file = run.dir(tid) / name
-    write_fix(fix_file, tid, t["round"], fixes, t["parked"], run.verify_cmd(tid), note)
+    write_fix(fix_file, tid, t["round"], fixes, t["parked"], run.code_cmd(tid), note)
     t.update(state="fixing", since=now(), fix=str(fix_file), asked=[review.one_line(f) for f in fixes])
     t["asked_total"] += len(fixes)
     t.setdefault("asked_all", []).extend(t["asked"])
@@ -849,9 +870,12 @@ def cmd_sort(args, ws):
             print(head)
         return stop(run, tid, "the review found something a person must decide: %s" % review.one_line(result["stop"][0]), args)
     fixes = result["fix"]
-    rounds = run.state["options"]["rounds"] + t.get("bonus", 0)  # a retry gives the task its rounds again
+    # rounds is how many reviews may run, so a fix round needs a review left after it. A retry gives the task
+    # its rounds again, and each failed test stage gives one more: the fix for the tests is new code.
+    rounds = run.state["options"]["rounds"] + t.get("bonus", 0) + t.get("test_fails", 0)
     data = {"task": tid, "round": t["round"], "fix": len(fixes), "park": len(result["park"])}
-    if fixes and t["round"] < rounds:
+    if fixes and review_fix_rounds(t) + 1 < rounds:
+        t["review_fixes"] = review_fix_rounds(t) + 1
         fix_file = ask_fix(run, tid, t, fixes, "fix-%d.md" % t["round"])
         run.save()
         events.log(run.feature, "fix", "%s fix round %d: %d item(s) go back to the builder." % (tid, t["round"], len(fixes)),
@@ -861,13 +885,81 @@ def cmd_sort(args, ws):
         emit(args, dict(data, action="fix", fix_file=str(fix_file)), lines)
         return 0
     t["left"] = [review.one_line(f) for f in fixes]
-    t["state"] = "ready"
+    t.setdefault("review_fixes", review_fix_rounds(t))
+    t["state"] = "reviewed"
     run.save()
     lines = [head]
     if fixes:
         lines.append("Left:     %d fix items, no rounds left. They go in the PR text for a person." % len(fixes))
-    lines.append("Next:     --commit %s" % tid)
-    emit(args, dict(data, action="commit"), lines)
+    lines.append("Next:     --test %s" % tid)
+    emit(args, dict(data, action="test"), lines)
+    return 0
+
+
+def failed_steps(v):
+    return [s for s in (v or {}).get("steps") or [] if s.get("ok") is False]
+
+
+def write_test_fix(path, tid, n, verify_out, code_cmd):
+    """The fix list for a failed test stage: the failing steps and the end of their output."""
+    lines = ["# Fix %s · test stage try %d" % (tid, n), "",
+             plain.summary_block([
+                 ("What", "the test stage failed after a clean review. Find the cause and fix it, inside the task's files."),
+                 ("Then", "run the code check. The fix is reviewed, then the tests run again.")]),
+             "Fix the cause, not the test, unless the test itself is wrong for what the task says. "
+             "Then run the code check:", "", "`%s`" % code_cmd, ""]
+    for r in verify_out.get("results") or []:
+        if r.get("ok") is False:
+            lines += ["## %s failed: `%s`" % (r["step"], r["command"]), "", "```", r.get("output_tail") or "", "```", ""]
+    lines += ["When the code check passes, update `notes` in report.json if what you built changed."]
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def cmd_test(args, ws):
+    """The test stage: the full check, after the review is clean. A pass goes to the commit.
+    A failure goes back to the builder, then to the review again, then here again."""
+    run = open_run(ws, args)
+    tid, t = run.task(args.test, ("reviewed",))
+    cmd = run.verify_cmd(tid) + " --json"
+    try:
+        out = subprocess.run(cmd, shell=True, capture_output=True, text=True)
+    except OSError as e:
+        raise UsageError("Could not run the test stage: %s" % e)
+    try:
+        verify_out = json.loads(out.stdout or "{}")
+    except ValueError:
+        verify_out = {}
+    if out.returncode not in (0, 1) or "ok" not in verify_out:
+        raise UsageError("The test stage could not run for %s: %s" % (tid, (out.stderr or out.stdout).strip()[-1500:]))
+    steps = [r["step"] for r in verify_out.get("results") or []]
+    if verify_out["ok"]:
+        t.update(state="ready", tested=now(), test_fix=None)
+        run.save()
+        events.log(run.feature, "build", "%s test stage passed (%s)." % (tid, ", ".join(steps)), task=tid, repo=t["repo"])
+        lines = ["Tested:   %s passed: %s" % (tid, ", ".join(steps)), "Next:     --commit %s" % tid]
+        emit(args, {"task": tid, "ok": True, "steps": steps}, lines)
+        return 0
+    failed = [r["step"] for r in verify_out.get("results") or [] if r.get("ok") is False] or ["a step was skipped"]
+    t["test_fails"] = t.get("test_fails", 0) + 1
+    events.log(run.feature, "build", "%s test stage failed (%s), try %d of %d." % (
+        tid, ", ".join(failed), t["test_fails"], TEST_TRIES), task=tid, repo=t["repo"])
+    if t["test_fails"] >= TEST_TRIES:
+        if not args.json:
+            print("Tested:   %s failed: %s" % (tid, ", ".join(failed)))
+        return stop(run, tid, "the tests still fail after %d tries of the test stage (%s)" % (TEST_TRIES, ", ".join(failed)),
+                    args)
+    fix_file = run.dir(tid) / ("fix-test-%d.md" % t["test_fails"])
+    write_test_fix(fix_file, tid, t["test_fails"], verify_out, run.code_cmd(tid))
+    t.update(state="fixing", since=now(), fix=str(fix_file),
+             asked=["The test stage failed: %s. See %s" % (", ".join(failed), fix_file.name)],
+             test_fix="The tests failed (%s) after the last review. This round checks the fix for that, and "
+                      "anything the fix touched." % ", ".join(failed))
+    run.save()
+    lines = ["Tested:   %s failed: %s (try %d of %d)" % (tid, ", ".join(failed), t["test_fails"], TEST_TRIES),
+             "Fix:      %s" % fix_file,
+             "Next:     send the fix list to the same builder, or a new one with the brief. When it is back: --review %s. "
+             "The fix is reviewed before the tests run again." % tid]
+    emit(args, {"task": tid, "ok": False, "failed": failed, "fix_file": str(fix_file)}, lines)
     return 0
 
 
@@ -876,7 +968,7 @@ def cmd_commit(args, ws):
     tid, t = run.task(args.commit, ("ready",))
     v = read_verify(run.feature, tid)
     if not v or not v.get("ok") or str(v.get("when", "")) < t["since"]:
-        raise UsageError("%s has no passing check since its last change. Run: %s" % (tid, run.verify_cmd(tid)))
+        raise UsageError("%s has no passing test stage since its last change. Run: --test %s" % (tid, tid))
     r = run.repo(t)
     path = Path(r["path"])
     files = own_pending(path, ws)
@@ -1065,7 +1157,8 @@ def write_retry(path, tid, why, note, verify, report):
                  ("The person says", note or None),
                  ("The work so far", "is in the repo, not committed.")]),
              "Read the task file again, then check the work that is there. Fix what stopped the task, inside the "
-             "task's files. Then run the check:", "", "`%s`" % verify, "",
+             "task's files. Then run the code check (build and lint). The review and the tests come after:", "",
+             "`%s`" % verify, "",
              "When it passes, write `%s` again: `blocked` is null, `ok` is true, and `notes` says what you built. "
              "If the task still cannot be built as written, set `blocked` to one line on why, and stop." % report]
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -1098,7 +1191,8 @@ def cmd_retry(args, ws):
         r["paused"] = None
     back = revive(st, tid)
     st["finished"] = None
-    t["bonus"] = t["round"]
+    t["bonus"] = review_fix_rounds(t)
+    t["test_fails"] = 0  # a person's yes gives the test stage its tries again
     d = run.dir(tid)
     old = d / REPORT
     if old.is_file():  # keep the report of the stop, and never read it as the new one
@@ -1113,7 +1207,7 @@ def cmd_retry(args, ws):
                 report.update(blocked=None, ok=True)
                 old.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         fix_file = d / ("retry-%d.md" % n)
-        write_retry(fix_file, tid, why, note, run.verify_cmd(tid), old)
+        write_retry(fix_file, tid, why, note, run.code_cmd(tid), old)
         t.update(state="fixing", since=now(), fix=str(fix_file))
         st["current"] = tid
         lines = ["Retry:    %s goes on. Its work is still in %s, on %s." % (tid, t["repo"], r["build_branch"]),
@@ -1130,7 +1224,7 @@ def cmd_retry(args, ws):
         lines.append("Back:     %s queued again, they only waited for %s" % (", ".join(back), tid))
     if has_work:
         lines.append("Next:     send the retry note to a builder (a new one, with the brief), then --review %s. "
-                     "Already fixed by hand: run the check, then --review %s" % (tid, tid))
+                     "Already fixed by hand: run the code check, then --review %s" % (tid, tid))
     else:
         lines.append("Next:     %s" % next_step(run))
     emit(args, {"task": tid, "state": t["state"], "back": back, "fix_file": t.get("fix") if has_work else None}, lines)
@@ -1601,6 +1695,8 @@ def next_step(run):
             return "start chopchop:code-reviewer with %s, then --sort %s" % (t["pack"], cur)
         if t["state"] == "fixing":
             return "send %s to the builder, then --review %s" % (t["fix"], cur)
+        if t["state"] == "reviewed":
+            return "--test %s" % cur
         return "--commit %s" % cur
     if any(t["state"] == "queued" for t in st["tasks"].values()):
         return "--next"
@@ -1653,7 +1749,7 @@ def cmd_status(args, ws):
 # --------------------------------------------------------------------------- main
 
 
-ACTIONS = ["plan", "start", "next", "review", "sort", "commit", "stop", "retry", "finish", "pr", "status", "close"]
+ACTIONS = ["plan", "start", "next", "review", "sort", "test", "commit", "stop", "retry", "finish", "pr", "status", "close"]
 
 
 def build_parser():
@@ -1664,6 +1760,7 @@ def build_parser():
     p.add_argument("--next", action="store_true", help="pick the next task and write its brief")
     p.add_argument("--review", metavar="TASK", help="check the build, then write the review pack")
     p.add_argument("--sort", metavar="TASK", help="sort the review into fix, park and stop")
+    p.add_argument("--test", metavar="TASK", help="the test stage after a clean review: the full check")
     p.add_argument("--commit", metavar="TASK", help="commit the task on its build branch")
     p.add_argument("--stop", metavar="TASK", help="stop a task (with --why)")
     p.add_argument("--retry", metavar="TASK", help="start a stopped task again, when a person decided to go on")

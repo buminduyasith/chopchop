@@ -107,13 +107,19 @@ fix never undoes another. For each batch, in order:
 
 1. Start one `chopchop:builder` agent: "Fix the review comments in `<brief path>`." Wait for
    its line.
-2. Run the check commands the brief names, in the repo. If they fail, send the output to the
-   builder. After 2 failed tries, leave the batch and tell the person.
+2. Run the build and lint commands the brief names, in the repo (not the tests yet). If they
+   fail, send the output to the builder. After 2 failed tries, leave the batch and tell the
+   person.
 3. Review the pending change with the review skill's script:
    `python3 ${CLAUDE_SKILL_DIR}/../review/scripts/chopchop_review.py --pack --repo <repo path>`.
    Start one `chopchop:code-reviewer` agent with that pack, then run the same script with
-   `--sort <findings path>`. Send the fix-now findings to the builder once, and run the checks
-   again. Never apply a parked finding. A stop finding: leave the batch and tell the person.
+   `--sort <findings path>`. Send the fix-now findings to the builder once, then run the build
+   and lint again. Never apply a parked finding. A stop finding: leave the batch and tell the
+   person.
+   Then the test stage: run every check command the brief names, the tests too. The review
+   comes before the tests, so every fix is tested. If the tests fail, send the output to the
+   builder, review that fix the same way, then run the tests again. After 2 failed test runs,
+   leave the batch and tell the person.
 4. `--commit B1 --message "<subject>"`. Use the `commit` line from the builder's report.
    `Outside:` means files changed that the batch does not cover: ask the builder to undo them.
    Add `--outside <files>` only when the fix truly needs them.

@@ -177,11 +177,12 @@ class Base(unittest.TestCase):
         (self.work / "auto" / tid / "report.json").write_text(json.dumps(
             {"task": tid, "ok": True, "blocked": None, "files": list(files), "tests": ["does_the_thing"],
              "notes": "%s added %s." % (tid, ", ".join(files)), "commit": commit}))
-        run(chopchop_code.main, self.ws, tid, "--verify")
+        run(chopchop_code.main, self.ws, tid, "--verify", "--code-only")
         self.auto("--review", tid)
         pack = Path(self.state()["tasks"][tid]["pack"])
         (pack.parent / "findings.json").write_text(json.dumps({"findings": []}))
         self.auto("--sort", tid)
+        self.auto("--test", tid)
         return self.auto("--commit", tid)
 
 

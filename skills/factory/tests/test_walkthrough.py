@@ -722,7 +722,7 @@ class WalkthroughTest(Walk):
         report = self.fl().work / "auto" / tid / "report.json"
         report.write_text(json.dumps({"task": tid, "ok": True, "blocked": None, "files": list(files),
                                       "tests": ["test_refund_keeps_the_reason"], "notes": "Built.", "commit": commit}))
-        self.run_script("code", tid, "--verify")
+        self.run_script("code", tid, "--verify", "--code-only")
 
     def reviewers(self, tid, base, extra=None):
         """What the chopchop:code-reviewer agents do: write findings next to their pack."""
@@ -759,7 +759,8 @@ class WalkthroughTest(Walk):
                                 "rule": "all:R2", "what": "The error line could be shorter"}])
         out = self.auto("--sort", "T01")
         self.assertIn("1 note", out)
-        self.assertIn("Next:     --commit T01", out)
+        self.assertIn("Next:     --test T01", out)
+        self.assertIn("Next:     --commit T01", self.auto("--test", "T01"))  # the tests run after the review
         out = self.auto("--commit", "T01")
         tree = layout.workspace(self.ws).worktree(self.feature(), "api")
         self.assertEqual(git(tree, "log", "-1", "--format=%s"), "feat: add the refund reason (T01)")
@@ -776,6 +777,7 @@ class WalkthroughTest(Walk):
         self.assertNotIn("Extra:", out)                    # the security reviewer is for api only
         self.reviewers("T02", [])
         self.auto("--sort", "T02")
+        self.auto("--test", "T02")
         self.auto("--commit", "T02")
         out = self.auto("--next")
         self.assertIn("The proof comes before the PRs", out)

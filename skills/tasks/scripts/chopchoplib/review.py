@@ -229,7 +229,8 @@ def banned_places(diff, rules):
 
 def write_pack(folder, info, diff):
     """info: repo, repo_path, mode (pending or branch), base, files, round, task (rules) or None,
-    task_file, style, guidelines (team rules for every repo, or None), guides, profile, parked, fixed_last, risks, assumptions, decided.
+    task_file, style, guidelines (team rules for every repo, or None), guides, profile, parked, fixed_last,
+    test_fix (why this round checks a fix for failed tests, or None), risks, assumptions, decided.
     Writes pack.md, pack.json and diff.patch."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
@@ -298,6 +299,10 @@ def render_pack(info):
     if info.get("parked"):
         lines += ["", "## Already parked, do not raise again", ""]
         lines += ["- %s" % p for p in info["parked"]]
+    if info.get("test_fix"):
+        lines += ["", "## A fix for failed tests", "", info["test_fix"],
+                  "Review the whole change, but look hardest at what changed to make the tests pass: a test "
+                  "made weaker or removed to pass is a finding."]
     if info.get("fixed_last"):
         lines += ["", "## Fixed in the last round, check each one is really fixed", ""]
         lines += ["- %s" % p for p in info["fixed_last"]]

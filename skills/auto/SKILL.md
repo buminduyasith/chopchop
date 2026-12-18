@@ -1,6 +1,6 @@
 ---
 name: auto
-description: Build a feature's tasks automatically, one task at a time. For each task a fresh builder agent writes the tests and code and runs the checks, a fresh reviewer reviews the pending changes, fixes that fit the spec are made, ideas that change the direction are parked, and the task is committed: in new features on the feature branch in a git worktree per repo, in older ones on one build branch per repo. New features stop for the proof, then --finish pushes and opens one draft PR per repo into the base branch; older ones open their PRs into the feature branch. Resumable from a new chat. Use when the user runs auto, wants to build all the tasks, build the feature automatically, run the tasks in a loop, or carry on an auto run.
+description: Build a feature's tasks automatically, one task at a time. For each task a fresh builder agent writes the tests and code and runs the code check (build and lint), a fresh reviewer reviews the pending changes, fixes that fit the spec are made, ideas that change the direction are parked, then the test stage runs the full check (a failure goes back to the builder and the review before the tests run again), and the task is committed: in new features on the feature branch in a git worktree per repo, in older ones on one build branch per repo. New features stop for the proof, then --finish pushes and opens one draft PR per repo into the base branch; older ones open their PRs into the feature branch. Resumable from a new chat. Use when the user runs auto, wants to build all the tasks, build the feature automatically, run the tasks in a loop, or carry on an auto run.
 argument-hint: "[feature] [--max N] [--only T01,T02] [--repo name] [--step | --wave] | --status | --resume | --retry T02"
 user-invocable: false
 ---
@@ -73,6 +73,18 @@ Pass `--step` or `--wave` here when the user asked for it. The plan's `Pause:` l
 
 ## 3. The loop
 
+The order for each task is **build, review, test, commit**. The builder runs only the code
+check (build and lint). The review comes before the tests, so every fix the review asks for
+is tested. A test failure goes back to the builder, then to the review, then to the tests
+again. Nothing is reviewed after the last test run, and nothing is committed untested.
+
+```
+build -> review -> fix -> review -> test -> commit
+                                     | fails
+                                     v
+                     fix -> review -> test (3 tries, then a person decides)
+```
+
 Repeat until `--next` says nothing is left. Each step prints a `Next:` line. Follow it.
 
 1. `--next`. It prints the brief path.
@@ -90,15 +102,21 @@ Repeat until `--next` says nothing is left. Each step prints a `Next:` line. Fol
    - `Fix:` Send the builder the fix list with SendMessage: "Fix the items in `<fix path>`."
      If that builder is gone, start a new one: "Build the task in `<brief path>`. The work is
      already there. Fix the items in `<fix path>`." Then go to 3.
-   - `Next: --commit` Go to 6.
+   - `Next: --test` Go to 6.
    - Exit 1 means the task stopped. Go to 1.
-6. `--commit T02`.
+6. `--test T02`. The test stage: the script runs the full check (build, lint, tests, and the
+   e2e of a prove task). Say its `Tested:` line.
+   - `Next: --commit` Go to 7.
+   - `Fix:` The tests failed. Send the builder the fix list, as in 5. Then go to 3: the fix is
+     reviewed before the tests run again.
+   - Exit 1 means the task stopped: the tests failed 3 times. Go to 1.
+7. `--commit T02`.
    - `Outside:` Ask the builder to undo those files. Only if the task truly needs them, it
      logs the change, and you run `--commit T02 --outside <files>`.
    - `Not allowed:` New code uses a name the task forbids. It wrote a fix list that names
      each `file:line`. Do as in 5, then go to 3. A forbidden name is still fine as an object
      key and in a comment: the list says so, and only its lines must change.
-7. Say the `Commit:` and `Review:` lines. When the script prints a `Pause:` line (`--step`
+8. Say the `Commit:` and `Review:` lines. When the script prints a `Pause:` line (`--step`
    after each task, `--wave` after the last task of a wave), say it, stop and wait for the
    user. On their go, carry on with `--next`.
 
@@ -116,8 +134,9 @@ While the loop runs:
 
 ### A stopped task
 
-A task stops when a person must decide: the builder could not build it as written, the checks
-still fail, or the review found something serious. Its repo waits, its changes stay
+A task stops when a person must decide: the builder could not build it as written, the code
+check still fails, the tests failed 3 times in the test stage, or the review found something
+serious. Its repo waits, its changes stay
 uncommitted, and the other repos go on. The `Stopped:` and `Retry:` lines say why and how to
 go on. Tell the user both, and ask what they decide. Never retry on your own.
 
@@ -131,11 +150,11 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --retry T02 [--why "what th
   the tasks that only waited for it are back in the queue. It prints a retry note. Start a new
   `chopchop:builder`: "Build the task in `<brief path>`. The work is already there. Follow
   `<retry note path>`." Then go to step 3 of the loop. If the user already fixed it by hand,
-  run the brief's check command, then go to step 3.
+  run the brief's code check command, then go to step 3.
 - Nothing was built: the task is back in the queue. Carry on with `--next`.
 - Another task is running: finish that one first. The script says so.
 
-A retry gives the task its review rounds again. What the person decided goes into the next
+A retry gives the task its review rounds and its 3 test tries again. What the person decided goes into the next
 review pack, so the reviewer does not raise it again.
 
 ## 4. Finish
@@ -184,7 +203,7 @@ In `chopchop.yaml`, all optional:
 
 ```yaml
 auto:
-  rounds: 2          # review rounds per task, 1 to 3
+  rounds: 2          # review rounds per task, 1 to 3. A failed test stage adds one, to review the fix
   pr: draft          # draft, ready, or push (you open the PRs)
   pause: wave        # pause after each wave. Leave it out to run without stops
   reviewer_model:    # a model alias for the reviewer, or empty for the chat's own

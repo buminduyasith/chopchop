@@ -454,8 +454,9 @@ def cmd_verify(args, ws):
         raise UsageError("No profile for %s, so chopchop does not know how to test it. Run --profile %s first."
                          % (task.get("repo"), task.get("repo")))
     results, lines = [], []
-    steps = [(kind, meta.get(kind)) for kind in profile.COMMANDS]
-    if task.get("kind") == "prove" and task.get("e2e"):
+    code_only = bool(getattr(args, "code_only", False))
+    steps = [(kind, meta.get(kind)) for kind in (CODE_STEPS if code_only else profile.COMMANDS)]
+    if task.get("kind") == "prove" and task.get("e2e") and not code_only:
         steps.append(("e2e", task.get("e2e")))
     for kind, cmd in steps:
         if not cmd:
@@ -477,28 +478,41 @@ def cmd_verify(args, ws):
         lines.append("%-6s %s  `%s`  (%.1fs)" % (kind, "PASS" if ok else "FAIL", cmd, time.time() - start))
         if not ok:
             lines += ["         " + l for l in tail]
+    if not results and code_only:  # a profile with only a test command: nothing to check before the review
+        lines.append("Result:   no build or lint command in the profile, so nothing to check before the review.")
+        save_verify(feature, task, path, True, [], name=CODE_CHECK % task.id)
+        emit(args, {"task": task.id, "ok": True, "results": [], "code_only": True}, lines)
+        return 0
     if not results:
         raise UsageError("The %s profile has no build, lint or test command. Add them to %s."
                          % (task.get("repo"), rel(ws, profile.path_for(ws, task.get("repo")))))
     ok = all(r["ok"] for r in results if r["ok"] is not None) and not any(r.get("skipped") for r in results)
-    lines.append("Result:   %s" % ("all passed" if ok else "FAILED. Fix it and run --verify again."))
-    save_verify(feature, task, path, ok, results)
+    again = "--verify --code-only" if code_only else "--verify"
+    lines.append("Result:   %s" % ("all passed" if ok else "FAILED. Fix it and run %s again." % again))
+    # The code check (build and lint) keeps its own file, so it never counts as tested.
+    save_verify(feature, task, path, ok, results, name=CODE_CHECK % task.id if code_only else None)
     failed = [r["step"] for r in results if r["ok"] is False]
-    events.log(feature, "build", "%s checks passed (%s)." % (task.id, ", ".join(r["step"] for r in results)) if ok
-               else "%s checks failed: %s." % (task.id, ", ".join(failed) or "a step was skipped"),
+    what = "code check" if code_only else "checks"
+    events.log(feature, "build", "%s %s passed (%s)." % (task.id, what, ", ".join(r["step"] for r in results)) if ok
+               else "%s %s failed: %s." % (task.id, what, ", ".join(failed) or "a step was skipped"),
                task=task.id, repo=str(task.get("repo")))
-    emit(args, {"task": task.id, "ok": ok, "results": results}, lines)
+    emit(args, {"task": task.id, "ok": ok, "results": results, "code_only": code_only}, lines)
     return 0 if ok else 1
 
 
-def save_verify(feature, task, repo_path, ok, results):
-    """Keep the last check of a task, so the spec skill --status can show what is proved."""
+CODE_STEPS = ["build", "lint"]
+CODE_CHECK = "%s.code.json"  # the code check before the review: build and lint, never the tests
+
+
+def save_verify(feature, task, repo_path, ok, results, name=None):
+    """Keep the last check of a task, so the spec skill --status can show what is proved.
+    name: another file in the same folder (the code check), so it never counts as tested."""
     out = layout.feature(feature).verify_dir
     out.mkdir(parents=True, exist_ok=True)
     commit = git(repo_path, "rev-parse", "HEAD")[1].strip() if Path(repo_path).is_dir() else ""
     record = {"task": task.id, "ok": ok, "when": datetime.now().isoformat(timespec="seconds"), "commit": commit,
               "steps": [{"step": r["step"], "command": r["command"], "ok": r["ok"]} for r in results]}
-    (out / ("%s.json" % task.id)).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    (out / (name or "%s.json" % task.id)).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 
 
 def cmd_log(args, ws):
@@ -596,6 +610,8 @@ def build_parser():
     p.add_argument("-p", "--preview", action="store_true", help="look: show everything about the task, change nothing")
     p.add_argument("--start", action="store_true", help="claim the task and create or resume its branch")
     p.add_argument("--verify", action="store_true", help="run the repo's build, lint and test commands")
+    p.add_argument("--code-only", dest="code_only", action="store_true",
+                   help="with --verify: only build and lint, the code check before the review (no tests)")
     p.add_argument("--log", action="store_true", help="log a change in changelog.md")
     p.add_argument("--change", help="with --log: what changed")
     p.add_argument("--why", help="with --log: why")
