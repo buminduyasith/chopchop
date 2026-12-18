@@ -8,7 +8,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
-W, H = 1200, 760
+W, H = 1200, 780
 FONT = "Lexend, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
 MONO = "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace"
 
@@ -25,18 +25,17 @@ THEMES = {
                  bandBorder="#2E2F33", line="#8C8B86", track="#2C2D30", purple="#C4A8FF", purpleSoft="#2A2140"),
 }
 
-# x, y, w, h of the cards in the two rows
-CW, CH = 200, 156
+# the four cards of row 1, then the build band and the land card in row 2
+CW, CH = 262, 170
 ROW1 = 150
-ROW2 = 364
-XS = [40, 268, 496, 724, 952]
+ROW2 = 378
+XS = [40, 326, 612, 898]
 
 STEPS_1 = [
-    ("", "Start", ["A Jira key or link,", "or an idea in a sentence"], None),
-    ("1", "Groom", ["Agents check every story", "against the code, then", "ask you a few questions"], None),
-    ("2", "Brief", ["What we build,", "in plain words"], ("you", "You approve")),
-    ("3", "Design", ["For the lead:", "a ten minute read"], ("lead", "Lead approves")),
-    ("4", "Spec", ["For the agents:", "every file and test"], ("you", "You approve")),
+    ("1", "Intake", ["Your tracker key, link or", "idea, saved as it is.", "First time: a short setup."], None),
+    ("2", "Triage", ["Agents check each story", "against the code, then ask", "you a few short questions"], ("you", "You approve the scope")),
+    ("3", "Design", ["The real choices, a pick", "for each, two diagrams"], ("lead", "The lead approves")),
+    ("4", "Spec", ["The build plan: every file,", "every test by name"], ("you", "You approve")),
 ]
 
 
@@ -91,50 +90,50 @@ def build():
     parts = []
     # title and the one command
     parts.append(t(40, 62, "How chopchop works", 32, "text", 600))
-    parts.append(t(40, 96, "One command takes a feature from a Jira key or an idea to merged pull requests.", 17, "text2"))
-    parts.append(t(40, 120, "People decide at three gates. Agents do the rest.", 17, "text2"))
-    cmd = "/chopchop:run PAY-120"
+    parts.append(t(40, 96, "One command, from a tracker key or an idea to pull requests ready to merge.", 17, "text2"))
+    parts.append(t(40, 120, "People say yes at three gates. Agents do the rest. A person always merges.", 17, "text2"))
+    cmd = "/chopchop:factory PAY-120"
     cw = len(cmd) * 9.6 + 40
     parts.append(rect(W - 40 - cw, 44, cw, 44, 10, "codeBg"))
     parts.append(t(W - 40 - cw / 2, 72, cmd, 16, "codeText", 500, "middle", MONO))
 
-    # row 1
+    # row 1: intake, triage, design, spec
     for i, (n, title, lines, gate) in enumerate(STEPS_1):
         parts.append(card(XS[i], ROW1, n, title, lines, gate))
         if i:
             parts.append(arrow("M%g %g H%g" % (XS[i - 1] + CW + 4, ROW1 + CH / 2, XS[i] - 6)))
-    # down from Spec, back to the left, into Tasks
-    y_mid = ROW1 + CH + 28
-    parts.append(arrow("M%g %g V%g H%g V%g" % (XS[4] + CW / 2, ROW1 + CH + 4, y_mid, XS[0] + CW / 2, ROW2 - 6)))
 
-    # row 2: tasks, the build loop, review, done
-    h2 = 170
-    parts.append(card(XS[0], ROW2, "5", "Tasks", ["Small tasks, one repo", "each, in waves"], None, h=h2))
-    lx, lw = XS[1], XS[3] + CW - XS[1]
+    # row 2: the build loop, then land
+    h2 = 190
+    lx, lw = XS[0], XS[2] + CW - XS[0]
+    # down from Spec, back to the left, into Build
+    y_mid = ROW1 + CH + 29
+    parts.append(arrow("M%g %g V%g H%g V%g" % (XS[3] + CW / 2, ROW1 + CH + 4, y_mid, lx + lw / 2, ROW2 - 6)))
+
     parts.append(rect(lx, ROW2, lw, h2, 16, "band", "bandBorder", dash=True, sw=1.5))
-    parts.append(num(lx + 33, ROW2 + 33, "6"))
-    parts.append(t(lx + 56, ROW2 + 39, "Build loop", 18, "text", 600))
-    parts.append(t(lx + 160, ROW2 + 39, "one task at a time, a fresh agent for each", 14, "muted"))
-    names = ["Build", "Review", "Fix", "Test", "Commit"]
-    pw, gap = 112, 20
+    parts.append(num(lx + 33, ROW2 + 33, "5"))
+    parts.append(t(lx + 56, ROW2 + 39, "Build", 18, "text", 600))
+    parts.append(t(lx + 118, ROW2 + 39, "one task at a time, a fresh agent for each, away from your checkout", 14, "muted"))
+    names = ["Tests", "Code", "Checks", "Review", "Fix", "Commit"]
+    pw, gap = 104, 22
     total = len(names) * pw + (len(names) - 1) * gap
     px0 = lx + (lw - total) / 2
-    py = ROW2 + 66
+    py = ROW2 + 70
     for i, name in enumerate(names):
         px = px0 + i * (pw + gap)
         parts.append(rect(px, py, pw, 40, 20, "surface", "border"))
-        parts.append(t(px + pw / 2, py + 26, name, 15, "accent" if name in ("Build", "Review") else "text", 600, "middle"))
+        parts.append(t(px + pw / 2, py + 26, name, 15, "accent" if name in ("Tests", "Review") else "text", 600, "middle"))
         if i:
             parts.append(arrow("M%g %g H%g" % (px - gap + 2, py + 20, px - 5), "line"))
-    back_y = py + 64
-    parts.append(arrow("M%g %g V%g H%g V%g" % (px0 + 4 * (pw + gap) + pw / 2, py + 42, back_y, px0 + pw / 2, py + 46), "accent", dash=True))
+    back_y = py + 66
+    parts.append(arrow("M%g %g V%g H%g V%g" % (px0 + 5 * (pw + gap) + pw / 2, py + 42, back_y, px0 + pw / 2, py + 46), "accent", dash=True))
     parts.append(t(lx + lw / 2, back_y - 8, "next task", 13, "accent", 500, "middle"))
-    parts.append(t(lx + lw / 2, ROW2 + h2 - 12, "Another agent reviews each change before its commit. One PR per repo.", 13, "muted", 400, "middle"))
-    parts.append(arrow("M%g %g H%g" % (XS[0] + CW + 4, ROW2 + h2 / 2, lx - 6)))
+    parts.append(t(lx + lw / 2, ROW2 + h2 - 14, "A second agent reviews each task against your team's rules. Then the change is proved against the spec.",
+                   13, "muted", 400, "middle"))
 
-    parts.append(card(XS[4], ROW2, "7", "Review", ["Every PR comment", "explained, grouped", "and answered"], None, h=h2 - 0))
-    parts.append(pill(XS[4] + 20, ROW2 + h2 - 40, "A person merges", "you"))
-    parts.append(arrow("M%g %g H%g" % (lx + lw + 4, ROW2 + h2 / 2, XS[4] - 6)))
+    parts.append(card(XS[3], ROW2, "6", "Land", ["Opens one PR per repo,", "fixes failing checks, answers", "review comments"], None, h=h2))
+    parts.append(pill(XS[3] + 20, ROW2 + h2 - 42, "A person merges", "you"))
+    parts.append(arrow("M%g %g H%g" % (lx + lw + 4, ROW2 + h2 / 2, XS[3] - 6)))
 
     # the dashboard band
     by, bh = ROW2 + h2 + 36, 112
@@ -143,15 +142,16 @@ def build():
     parts.append('<path d="M74 %g h20 v16 h-20z M74 %g h20 M80 %g v10" fill="none" stroke="{accent}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
                  % (by + 36, by + 41, by + 41))
     parts.append(t(120, by + 44, "Live dashboard", 18, "text", 600))
-    parts.append(t(120, by + 70, "Every feature, document, task and PR comment, updated as it happens.", 14, "text2"))
-    parts.append(t(120, by + 92, "Runs on your machine. /chopchop:dashboard", 14, "muted"))
-    bx, bw = 760, 40
-    for i in range(8):
-        color = "okBar" if i < 6 else ("warnBar" if i == 6 else "track")
-        parts.append(rect(bx + i * (bw + 6), by + 40, bw, 8, 4, color))
-    parts.append(t(bx, by + 30, "Step 7 of 8 · Review", 14, "text", 600))
-    parts.append(t(bx, by + 76, "Done", 13, "ok", 500))
-    parts.append(t(bx + 6 * (bw + 6), by + 76, "Your turn", 13, "warnText", 600))
+    parts.append(t(120, by + 70, "Every feature, document, task, PR check and review comment, as it happens.", 14, "text2"))
+    parts.append(t(120, by + 92, "Runs on your machine. The command starts it and gives you the link.", 14, "muted"))
+    bw, bgap = 52, 6
+    bx = W - 64 - (6 * bw + 5 * bgap)
+    for i in range(6):
+        color = "okBar" if i < 3 else ("warnBar" if i == 3 else "track")
+        parts.append(rect(bx + i * (bw + bgap), by + 44, bw, 8, 4, color))
+    parts.append(t(bx, by + 34, "Station 4 of 6 · Spec", 14, "text", 600))
+    parts.append(t(bx, by + 78, "Done", 13, "ok", 500))
+    parts.append(t(bx + 3 * (bw + bgap), by + 78, "Your turn", 13, "warnText", 600))
 
     # legend
     ly = H - 26
@@ -159,7 +159,7 @@ def build():
     parts.append(t(64, ly, "A person decides", 13, "muted"))
     parts.append(rect(210, ly - 13, 16, 16, 4, "surface", "border"))
     parts.append(t(234, ly, "Agents do the work", 13, "muted"))
-    parts.append(t(W - 40, ly, "Markdown only · simple English · a Summary on every file", 13, "muted", 400, "end"))
+    parts.append(t(W - 40, ly, "Close the chat at any time. The same command carries on.", 13, "muted", 400, "end"))
     return "\n".join(parts)
 
 
@@ -171,7 +171,7 @@ def render(theme):
     marks = "".join('<marker id="head-%s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
                     '<path d="M1 1 9 5 1 9z" fill="%s"/></marker>' % (k, c[k]) for k in ("line", "accent"))
     return ('<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d" role="img" '
-            'aria-label="How chopchop works: groom, brief, design, spec, tasks, a build loop, review, with a live dashboard">'
+            'aria-label="How chopchop works: intake, triage, design, spec, a build loop and land, with a live dashboard">'
             '<title>How chopchop works</title><defs>%s</defs><rect width="100%%" height="100%%" rx="20" fill="%s"/>\n%s\n</svg>\n'
             % (W, H, W, H, marks, c["bg"], body))
 
