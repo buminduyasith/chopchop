@@ -54,7 +54,6 @@ What the user types to `/chopchop:factory`:
 | "where are we", `--list` | status |
 | "drop it" | mark the feature dropped. Keep the branch. Never close a PR. |
 
-`/chopchop:run` was a second name for factory for one release (0.12). It is removed now.
 The helper skills are hidden from the slash menu (`user-invocable: false`): stories, groom, learn,
 design, diagram, spec, tasks, auto, code, review, check, comments, dashboard, init, and the new
 helpers. Visible: `factory`, `run`, `list`, `update`.

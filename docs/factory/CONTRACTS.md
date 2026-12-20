@@ -51,7 +51,7 @@ What changed against the text below it:
   `agent`. `stage.paths(feature)` gives the feature's files by name: `requirement`,
   `triage_notes`, `triage`, `scope`, `design`, `options`, `spec`, `spec_json`, `tasks`, `auto`,
   `comments`, `proof`, `proof_data`, `land`, `land_json`, `dropped`.
-- **The factory script** (`skills/factory/scripts/chopchop_factory.py`, `run` is a second name)
+- **The factory script** (`skills/factory/scripts/chopchop_factory.py`)
   adds `--approve REF scope|design|spec`, `--reviewed REF GATE --by AGENT`,
   `--drop REF --why` and `--feedback REF GATE --note ... [--by]`. Feedback at a gate, and a
   design approved with conditions or changes, write one `gate_change` lesson candidate per note
