@@ -1,15 +1,10 @@
 """Feature folders: numbering and lookup.
 
-Every feature has one folder. New ones (v2) are in _chopchop/features/, with the documents on top:
+Every feature has one folder in _chopchop/features/, with the documents on top:
 
   _chopchop/features/001-PAY-120-refunds-for-customers/requirement.md
 
-Older ones (v1) sit right under _chopchop/, with a folder per stage:
-
-  _chopchop/001-PAY-120-refunds-for-customers/requirements/requirement.md
-
-layout.py knows every path of both. The number is given once (highest feature number + 1,
-across both kinds) and never reused.
+layout.py knows every path. The number is given once (highest feature number + 1) and never reused.
 """
 
 import json
@@ -18,7 +13,6 @@ from pathlib import Path
 
 from . import layout
 
-REQUIREMENTS_DIR = "requirements"
 REQUIREMENT_FILE = "requirement.md"
 
 FOLDER_RE = layout.FOLDER_RE
@@ -53,7 +47,7 @@ class Feature:
 
     def as_dict(self):
         return {"number": "%03d" % self.number, "folder": self.name, "path": str(self.path),
-                "file": str(self.file), "layout": self.layout.version, "epic": self.epic, "title": self.meta.get("title"),
+                "file": str(self.file), "epic": self.epic, "title": self.meta.get("title"),
                 "stories": self.meta.get("stories"), "synced": self.meta.get("synced")}
 
 
@@ -88,12 +82,12 @@ def normalize_key(value):
 
 
 def all_features(workspace):
-    """Every feature, v1 and v2, by number."""
+    """Every feature, by number."""
     return [Feature(p) for p in layout.workspace(workspace).feature_dirs()]
 
 
 def new_folder(workspace, number, epic_key, title):
-    """The path for a new feature folder: v2 (features/) unless the workspace is still v1. Nothing is created."""
+    """The path for a new feature folder in features/. Nothing is created."""
     return layout.workspace(workspace).new_feature_dir(folder_name(number, epic_key, title))
 
 

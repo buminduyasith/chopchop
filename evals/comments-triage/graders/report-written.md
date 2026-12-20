@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: "_chopchop/*/comments.md"
+path: "_chopchop/features/*/work/comments.md"
 ---

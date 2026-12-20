@@ -138,7 +138,7 @@ def block(feature, doc, notes):
     """The plain text the reviewer pastes to the agent, exactly as in contract C-2. No notes: an empty string."""
     if not notes:
         return ""
-    lines = ["Notes on _chopchop/%s/%s" % (Path(feature.path).name, doc),
+    lines = ["Notes on _chopchop/features/%s/%s" % (Path(feature.path).name, doc),
              "Each note says where it is, the text I picked, and my note."]
     for k, note in enumerate(notes, 1):
         lines.append("")

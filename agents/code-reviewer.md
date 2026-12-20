@@ -18,8 +18,7 @@ The brief gives you the path of `pack.md`. Read it, then:
    for these files. The script picked them from the changed files. Do not add rules of your own
    and do not leave one out.
 4. The policy documents the pack lists. Every reviewer follows them.
-5. The style files, team guidelines, guides and profile it lists. A style file wins over
-   everything else, then the team guidelines.
+5. The style files, guides and profile it lists. A style file wins over everything else.
 6. From the knowledge paths, only what you need to judge the change.
 7. The whole file around a change when the diff alone is not enough, and the code next to
    it, to see how this repo does the same thing.
@@ -60,7 +59,7 @@ Tests
 
 Fit
 - **B14** It looks like the code next to it: folders, names, how errors and logs are done. The
-  style file's rules, then the team guidelines'.
+  style file's rules first.
 - **B15** No dead code, debug prints, or code left commented out.
 - **B16** Only the task's files changed. Nothing from Do not change.
 

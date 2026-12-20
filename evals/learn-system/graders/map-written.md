@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: "_chopchop/system/system-map.json"
+path: "_chopchop/notes/system-map.json"
 ---

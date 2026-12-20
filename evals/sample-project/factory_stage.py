@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Turn the refunds sample into a factory (v2) workspace, with feature 001 at a given station.
+"""Put feature 001 of the refunds sample at a given station on the factory line.
 
 Run it after setup.py, from the sample's folder (the factory eval scaffolds do):
 
-  factory_stage.py --at new          v2 layout and config, no feature yet (the run starts one)
+  factory_stage.py --at new          the workspace and config, no feature yet (the run starts one)
   factory_stage.py --at scope-gate   001 triaged by the real groom script, its scope waits for your yes
   factory_stage.py --at land         001 built and proved, one PR open with five review comments
                                      that wait for a verdict (land.replies: ask, so nothing is posted)
@@ -26,7 +26,7 @@ SKILLS = PLUGIN / "skills"
 sys.path.insert(0, str(SKILLS / "tasks" / "scripts"))
 sys.path.insert(0, str(SKILLS / "land" / "scripts"))
 
-from chopchoplib import features, migrate, proof  # noqa: E402
+from chopchoplib import features, proof  # noqa: E402
 
 GROOM = SKILLS / "groom" / "scripts" / "chopchop_groom.py"
 EV_CANCEL = "payments-api/src/orders/cancel/OrderCancelService.java:12"
@@ -108,16 +108,12 @@ def put(path, meta, body):
     path.write_text(features.render_front_matter(meta) + "\n" + body, encoding="utf-8")
 
 
-def to_v2(root, ws, extra=""):
-    """The v2 layout (init --move-to-v2 does the same) and the new config shape."""
+def config(ws, extra=""):
+    """The sample's config, with no branches block (the default names), plus `extra`."""
     info = json.loads((ws / "sample.json").read_text(encoding="utf-8"))
-    migrate.workspace_v1_to_v2(ws)
     repos = "".join("  %s:\n    path: ../%s\n" % (n, n) for n in info["commits"])
     (ws / "chopchop.yaml").write_text("project:\n  name: payments\n  base_branch: main\nrepos:\n" + repos + extra,
                                       encoding="utf-8")
-    for p in ws.glob("chopchop.yaml.*"):
-        if p.is_file():
-            p.unlink()
 
 
 def scope_gate(ws, approve=None):
@@ -197,10 +193,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     root = Path(args.root).resolve()
     ws = root / "_chopchop"
-    if args.at == "land":
-        to_v2(root, ws, "land:\n  replies: ask\n")
-    else:
-        to_v2(root, ws)
+    config(ws, "land:\n  replies: ask\n" if args.at == "land" else "")
     if args.at == "new":
         for folder in (ws / "features").glob("001-*"):
             shutil.rmtree(str(folder))

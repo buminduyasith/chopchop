@@ -65,7 +65,7 @@ class Base(unittest.TestCase):
 
     def write(self, spec=None, prose=True):
         self.spec_cmd("--scaffold")
-        (self.feature.path / "design").mkdir(exist_ok=True)
+        self.paths.flow.parent.mkdir(parents=True, exist_ok=True)
         self.paths.flow.write_text(FLOW.read_text())
         self.paths.json.write_text(json.dumps(spec or self.spec, indent=2))
         if prose:

@@ -69,7 +69,7 @@ class RealSpecCall(unittest.TestCase):
                                 "tries": 0, "round": 3, "review_tries": 1, "result": None, "failed_at": "reviewing",
                                 "reason": "1 high finding still open after 2 fix rounds"}])
         fl.save()
-        design = self.feature.path / "design" / "design.md"
+        design = self.feature.layout.design
         if not design.is_file():
             design.parent.mkdir(parents=True, exist_ok=True)
             design.write_text(features.render_front_matter({"title": "d", "status": "draft"}) + "# Design\n")
@@ -79,7 +79,7 @@ class RealSpecCall(unittest.TestCase):
         self.assertEqual(code, 2, out.getvalue())
         self.assertIn("Item 1 (feature 001) cannot be built as it is. spec --build is not ready: ", err.getvalue())
         self.assertIn("has no rule", err.getvalue())                 # the real build error, not a guess
-        self.assertNotIn("reviewed_by", features.read_front_matter(self.feature.path / "spec" / "spec.md"))
+        self.assertNotIn("reviewed_by", features.read_front_matter(self.feature.layout.spec))
         self.assertEqual(lists.find(self.ws, 1).state["items"][0]["step"], "failed")
 
 
@@ -97,7 +97,7 @@ class RealSpecPass(spec_tests().Base):
     def setUp(self):
         super().setUp()
         self.ws = Path(self.ws)
-        design = self.feature.path / "design" / "design.md"
+        design = self.feature.layout.design
         design.parent.mkdir(parents=True, exist_ok=True)
         design.write_text(features.render_front_matter({"title": "Refunds", "status": "draft", "size": "small"}) +
                           "# Refunds\n\n## Summary\n\nCustomers ask for refunds.\n", encoding="utf-8")
@@ -106,7 +106,7 @@ class RealSpecPass(spec_tests().Base):
         self.assertEqual(self.spec_meta()["design_status"], "draft")
 
     def spec_meta(self):
-        return features.read_front_matter(self.feature.path / "spec" / "spec.md")
+        return features.read_front_matter(self.feature.layout.spec)
 
     def make_list(self, **item):
         fl = lists.create(self.ws, "Add refunds for card payments please", "refunds")
@@ -128,7 +128,7 @@ class RealSpecPass(spec_tests().Base):
         meta = self.spec_meta()
         self.assertEqual(meta["design_status"], "agent-reviewed")
         self.assertEqual(meta["status"], "ready")
-        for doc in (self.feature.path / "design" / "design.md", self.feature.path / "spec" / "spec.md"):
+        for doc in (self.feature.layout.design, self.feature.layout.spec):
             got = features.read_front_matter(doc)
             self.assertEqual(got["reviewed_by"], by)
             self.assertTrue(stage.reviewed(got, doc), doc)                    # the spec mark is on the built words

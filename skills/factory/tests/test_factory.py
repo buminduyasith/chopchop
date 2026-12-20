@@ -1,4 +1,4 @@
-"""The factory script on a v2 feature: the line, gate owners from chopchop.yaml, agent gates, drop,
+"""The factory script on a feature: the line, gate owners from chopchop.yaml, agent gates, drop,
 and the hooks where the proof, land and lessons stations plug in."""
 
 import contextlib
@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
 
 import chopchop_factory  # noqa: E402
-from chopchoplib import events, features, migrate, stage  # noqa: E402
+from chopchoplib import events, features, stage  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 DESIGN = "# Refunds\n\n## 1. Summary and the ask\n\nA refund can be partial.\n"
@@ -33,7 +33,7 @@ def run(*argv, code=0, ws=None):
 
 
 class Base(unittest.TestCase):
-    """The sample project, moved to v2. Config lines are added per test."""
+    """The sample project. Config lines are added per test."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -41,7 +41,6 @@ class Base(unittest.TestCase):
                              capture_output=True, text=True)
         assert out.returncode == 0, out.stderr
         self.ws = Path(json.loads(out.stdout)["workspace"])
-        migrate.workspace_v1_to_v2(self.ws)
         repos = json.loads((self.ws / "sample.json").read_text())["commits"]
         self.cfg_text = "project:\n  name: payments\n  base_branch: main\nrepos:\n" + "".join(
             "  %s:\n    path: ../%s\n" % (n, n) for n in repos)
@@ -105,9 +104,9 @@ class Base(unittest.TestCase):
 
 
 class LineTest(Base):
-    def test_v2_line_starts_at_triage(self):
+    def test_the_line_starts_at_triage(self):
         d = self.where()
-        self.assertEqual(d["layout"], 2)
+        self.assertNotIn("layout", d)
         self.assertEqual(d["stages"], ["intake", "triage", "design", "spec", "build", "proof", "land", "done"])
         self.assertEqual((d["stage"], d["waiting_on"]), ("triage", "chopchop"))
         self.assertEqual(d["next"]["skill"], "groom")
@@ -250,13 +249,11 @@ class StationHookTest(Base):
         self.config("learning:\n  lessons: auto\n")
         self.assertIsNone(self.where()["waiting_on"])
 
-    def test_list_shows_v1_and_v2(self):
-        (self.ws / "002-OLD-1-old").mkdir()
-        (self.ws / "002-OLD-1-old" / "requirements").mkdir()
+    def test_list_leaves_out_a_folder_of_the_old_layout(self):
+        (self.ws / "002-OLD-1-old" / "requirements").mkdir(parents=True)
         (self.ws / "002-OLD-1-old" / "requirements" / "requirement.md").write_text("# Old\n")
         d = json.loads(run("--list", "--json", ws=self.ws))
-        self.assertEqual([(r["number"], r["layout"]) for r in d["features"]], [(1, 2), (2, 1)])
-        self.assertEqual(d["features"][1]["stage"], "groom")
+        self.assertEqual([r["number"] for r in d["features"]], [1])
 
 
 class GateLessonTest(Base):
@@ -375,7 +372,7 @@ class IntentTest(Base):
         d = self.where("")
         self.assertEqual((d["kind"], d["number"]), ("feature", 2))
 
-    def test_a_v2_workspace_gets_its_missing_folders(self):
+    def test_a_workspace_gets_its_missing_folders(self):
         # trial 2, row 12: no lessons/ folder after the first run
         import shutil
         shutil.rmtree(str(self.ws / "lessons"), ignore_errors=True)

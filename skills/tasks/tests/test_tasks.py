@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,7 @@ def task_text(tid, slug, repo="api", wave=1, deps=(), touches=("src/x/**",), siz
 
 
 def git(path, *args):
-    subprocess.run(["git"] + list(args), cwd=str(path), check=True, capture_output=True, text=True)
+    return subprocess.run(["git"] + list(args), cwd=str(path), check=True, capture_output=True, text=True).stdout.strip()
 
 
 class Base(unittest.TestCase):
@@ -49,13 +50,21 @@ class Base(unittest.TestCase):
         return out.getvalue() + err.getvalue()
 
     def init(self, base="dev", repos=("api=.",)):
-        self.cli("--init", "--base", base)
+        """chopchop.yaml the way init writes it. A repo path is relative to the folder that holds _chopchop/."""
+        self.ws.mkdir(parents=True, exist_ok=True)
+        lines = ["project:", "  base_branch: %s" % base, "repos:"]
         for r in repos:
-            self.cli("--repo", r)
+            name, path = r.split("=", 1)
+            full = Path(path) if Path(path).is_absolute() else self.root / path
+            lines += ["  %s:" % name, "    path: %s" % os.path.relpath(str(full), str(self.ws))]
+        (self.ws / "chopchop.yaml").write_text("\n".join(lines) + "\n")
+
+    def feature_dir(self, name="refunds"):
+        return self.ws / "features" / ("001-%s" % name)
 
     def new_feature(self, name="refunds"):
         self.cli("--new", str(self.design), "--name", name)
-        return self.ws / ("001-%s" % name) / "tasks"
+        return self.feature_dir(name) / "tasks"
 
     def write(self, tdir, *items):
         for tid, slug, kw in items:
@@ -63,29 +72,17 @@ class Base(unittest.TestCase):
 
 
 class ConfigTest(Base):
-    def test_init_saves_base_and_repos(self):
+    def test_repos_come_from_the_config(self):
         self.init(repos=("api=../payments-api", "web=../payments-web"))
-        self.cli("--repo", "api=../api-v2")
-        cfg = load_config(self.ws)
-        self.assertEqual(cfg["base_branch"], "dev")
-        self.assertEqual(cfg["repos"], {self.root.name: ".", "api": "../api-v2", "web": "../payments-web"})
-        self.cli("--base", "develop")
-        self.assertEqual(load_config(self.ws)["base_branch"], "develop")
+        self.assertEqual(chopchop_tasks.repos_of(load_config(self.ws), self.ws)[0],
+                         {"api": "../payments-api", "web": "../payments-web"})
+        self.assertEqual(chopchop_tasks.base_of(load_config(self.ws), self.ws), "dev")
 
-    def test_init_with_repos_drops_the_guess(self):
-        self.cli("--init", "--base", "dev", "--repo", "api=../api")
-        self.assertEqual(load_config(self.ws)["repos"], {"api": "../api"})
-
-    def test_long_form_repo(self):
-        self.cli("--init", "--base", "dev")
-        cfg = self.ws / "chopchop.yaml"
-        cfg.write_text(cfg.read_text().replace("repos:\n", "repos:\n  web:\n    path: ../web\n"))
-        self.assertEqual(chopchop_tasks.repos_of(load_config(self.ws), self.ws)[0]["web"], "../web")
-        self.assertIn("by hand", self.cli("--repo", "web=../x", code=2))
-
-    def test_bad_repo_arg(self):
-        self.cli("--init")
-        self.assertIn("name=path", self.cli("--repo", "nopath", code=2))
+    def test_the_config_is_written_by_init_not_here(self):
+        for arg in (["--init"], ["--repo", "api=../api"]):
+            with self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    chopchop_tasks.main(arg + ["--workspace", str(self.ws)])
 
 
 class NewTest(Base):
@@ -97,16 +94,16 @@ class NewTest(Base):
         out = self.cli("--new", str(self.design), str(spec), "--name", "Refunds for customers")
         self.assertIn("001-refunds-for-customers (new)", out)
         self.assertIn("Base:     NOT SET", out)
-        f = self.ws / "001-refunds-for-customers"
-        self.assertEqual((f / "design" / "design.md").read_text(), self.design.read_text())
-        self.assertTrue((f / "design" / "api" / "refunds.yaml").is_file())
-        self.assertFalse((f / "design" / ".hidden").exists())
-        sources = features.read_front_matter(f / "design" / "SOURCES.md")["files"]
+        f = self.ws / "features" / "001-refunds-for-customers"
+        self.assertEqual((f / "design.md").read_text(), self.design.read_text())
+        self.assertTrue((f / "work" / "design" / "api" / "refunds.yaml").is_file())
+        self.assertFalse((f / "work" / "design" / ".hidden").exists())
+        sources = features.read_front_matter(f / "work" / "design" / "SOURCES.md")["files"]
         self.assertEqual([s["file"] for s in sources], ["api/refunds.yaml", "design.md"])
         for name in ("plan.md", "status.md", "changelog.md"):
             self.assertTrue((f / "tasks" / name).is_file(), name)
             self.assertTrue(plain.has_summary((f / "tasks" / name).read_text()), "%s has no Summary" % name)
-        self.assertTrue(plain.has_summary((f / "design" / "SOURCES.md").read_text()))
+        self.assertTrue(plain.has_summary((f / "work" / "design" / "SOURCES.md").read_text()))
         self.assertEqual(list(f.rglob("*.html")), [])  # Markdown only: the dashboard shows it
         self.assertEqual(plain.summary_points((f / "tasks" / "changelog.md").read_text())[1], "Entries: none yet.")
         self.assertEqual(features.read_front_matter(f / "tasks" / "plan.md")["title"], "Refunds for customers")
@@ -116,7 +113,7 @@ class NewTest(Base):
         self.assertIn("design.md (unchanged)", self.cli("--new", str(self.design), "--feature", "1"))
         self.design.write_text("# Refunds design\n\nNow 14 days.\n")
         self.assertIn("design.md (changed)", self.cli("--new", str(self.design), "--feature", "1"))
-        self.assertIn("14 days", (self.ws / "001-refunds" / "design" / "design.md").read_text())
+        self.assertIn("14 days", (self.feature_dir() / "design.md").read_text())
 
     def test_new_needs_feature_or_name(self):
         self.assertIn("--name", self.cli("--new", str(self.design), code=2))
@@ -137,7 +134,7 @@ class NewTest(Base):
                                                        "--epic", "PAY-120", code=2))
 
     def test_numbers_follow_existing_features(self):
-        (self.ws / "004-PAY-1-old" / "requirements").mkdir(parents=True)
+        (self.ws / "features" / "004-PAY-1-old").mkdir(parents=True)
         self.assertIn("005-next", self.cli("--new", str(self.design), "--name", "next"))
 
 
@@ -258,21 +255,23 @@ class BranchTest(Base):
 
         out = self.cli("--branch", "1", "--create")
         self.assertIn("created", out)
-        self.assertEqual(self.remote_branches(), ["dev", "feature/001-refunds"])
+        self.assertEqual(self.remote_branches(), ["dev"])  # pushed when the PR opens
         current = subprocess.run(["git", "branch", "--show-current"], cwd=str(self.repo),
                                  capture_output=True, text=True).stdout.strip()
-        self.assertEqual(current, "dev")  # never checks out
+        self.assertEqual(current, "dev")  # never checks out in the user's checkout
+        tree = self.ws / ".worktrees" / "001-refunds" / "app"
+        self.assertEqual(git(tree, "branch", "--show-current"), "feature/001-refunds")
 
         body = (self.tdir / "T01-contracts.md").read_text()
-        self.assertIn("git checkout -b feature/001/T01-contracts origin/feature/001-refunds", body)
-        self.assertIn("Open the PR into `feature/001-refunds`", body)
-        self.assertIn("cd %s" % self.repo, body)
+        self.assertIn("No task branch: the task is built and committed on the feature branch `feature/001-refunds`", body)
+        self.assertIn("goes from `feature/001-refunds` into `dev`", body)
         plan = features.read_front_matter(self.tdir / "plan.md")
         self.assertEqual(plan["feature_branch"], "feature/001-refunds")
         self.assertEqual(plan["branch_repos"], ["app"])
         self.assertIn("- **Feature branch:** `feature/001-refunds`", (self.tdir / "plan.md").read_text())
-        self.assertEqual([(e["kind"], e["text"]) for e in events.read(self.tdir.parent)],
-                         [("tasks", "Feature branch feature/001-refunds created from dev in app")])
+        self.assertEqual([(e["kind"], e["text"]) for e in events.read(self.tdir.parent)][-1],
+                         ("tasks", "Feature branch feature/001-refunds created from dev in app"))
+        self.assertEqual(events.read(self.tdir.parent)[0]["kind"], "worktree")
 
         self.assertIn("exists", self.cli("--branch", "1", "--create"))
         self.assertIn("does not rename", self.cli("--branch", "1", "--branch-name", "feature/other", code=2))
@@ -285,45 +284,47 @@ class BranchTest(Base):
     def test_needs_base_branch(self):
         cfg = self.ws / "chopchop.yaml"
         cfg.write_text(cfg.read_text().replace("base_branch: dev", "base_branch:"))
-        self.assertIn("Base branch is not set", self.cli("--branch", "1", code=2))
+        self.assertIn("project.base_branch is missing", self.cli("--branch", "1", code=2))
 
-    def build_branch(self, push):
-        """feature/001/build one commit ahead of dev. Returns its commit."""
-        git(self.repo, "checkout", "-q", "-b", "feature/001/build")
+    def earlier_branch(self, push):
+        """feature/000-earlier, the branch of an earlier feature, one commit ahead of dev. Returns its commit."""
+        git(self.repo, "checkout", "-q", "-b", "feature/000-earlier")
         git(self.repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "built")
         sha = git(self.repo, "rev-parse", "HEAD")
         if push:
-            git(self.repo, "push", "-q", "origin", "feature/001/build")
+            git(self.repo, "push", "-q", "origin", "feature/000-earlier")
         git(self.repo, "checkout", "-q", "dev")
         return sha
 
-    def test_branch_from_cuts_from_the_earlier_build_branch(self):
-        sha = self.build_branch(push=True)
-        out = self.cli("--branch", "1", "--create", "--from", "app=feature/001/build")
-        self.assertIn("created from origin/feature/001/build and pushed to origin", out)
-        self.assertEqual(self.remote_branches(), ["dev", "feature/001-refunds", "feature/001/build"])
-        self.assertEqual(git(self.repo, "rev-parse", "origin/feature/001-refunds"), sha)
+    def tree_head(self):
+        return git(self.ws / ".worktrees" / "001-refunds" / "app", "rev-parse", "HEAD")
+
+    def test_branch_from_cuts_from_the_earlier_branch(self):
+        sha = self.earlier_branch(push=True)
+        out = self.cli("--branch", "1", "--create", "--from", "app=feature/000-earlier")
+        self.assertIn("worktree made on a new feature/001-refunds cut from origin/feature/000-earlier", out)
+        self.assertEqual(self.tree_head(), sha)
         plan = features.read_front_matter(self.tdir / "plan.md")
         self.assertEqual(plan["base_branch"], "dev")
-        self.assertEqual(plan["stacked_on"], {"app": "feature/001/build"})
+        self.assertEqual(plan["stacked_on"], {"app": "feature/000-earlier"})
 
     def test_branch_from_needs_a_known_repo(self):
-        self.build_branch(push=True)
+        self.earlier_branch(push=True)
         out = self.cli("--branch", "1", "--create", "--from", "shop=x", code=2)
         self.assertIn("--from names shop, which is not one of this feature's repos: app", out)
-        self.assertEqual(self.remote_branches(), ["dev", "feature/001/build"])
+        self.assertEqual(self.remote_branches(), ["dev", "feature/000-earlier"])
+        self.assertFalse((self.ws / ".worktrees" / "001-refunds" / "app").exists())
 
-    def test_branch_from_a_local_only_build_branch(self):
-        sha = self.build_branch(push=False)
-        out = self.cli("--branch", "1", "--create", "--from", "app=feature/001/build")
-        self.assertIn("created from feature/001/build and pushed to origin", out)
-        self.assertEqual(self.remote_branches(), ["dev", "feature/001-refunds"])
-        self.assertEqual(git(self.repo, "rev-parse", "origin/feature/001-refunds"), sha)
+    def test_branch_from_a_local_only_branch(self):
+        sha = self.earlier_branch(push=False)
+        out = self.cli("--branch", "1", "--create", "--from", "app=feature/000-earlier")
+        self.assertIn("worktree made on a new feature/001-refunds cut from feature/000-earlier", out)
+        self.assertEqual(self.tree_head(), sha)
 
     def test_branch_from_a_repo_that_already_has_the_branch_is_not_stacked(self):
-        self.build_branch(push=True)
+        self.earlier_branch(push=True)
         self.cli("--branch", "1", "--create")  # cut from dev
-        out = self.cli("--branch", "1", "--create", "--from", "app=feature/001/build")
+        out = self.cli("--branch", "1", "--create", "--from", "app=feature/000-earlier")
         self.assertIn("exists", out)
         plan = features.read_front_matter(self.tdir / "plan.md")
         self.assertNotIn("stacked_on", plan)
@@ -347,7 +348,7 @@ class StatusTest(Base):
     def test_status_writes_markdown_with_a_summary(self):
         out = self.cli("--status", "1")
         self.assertIn("Todo:        T01, T02 (waiting on T01)", out)
-        self.assertIn("File:        _chopchop/001-refunds/tasks/status.md", out)
+        self.assertIn("File:        _chopchop/features/001-refunds/tasks/status.md", out)
         md = self.status_md()
         self.assertEqual(plain.summary_points(md), [
             "Done: 0 of 2 tasks", "Counts: Todo 2 · In progress 0 · In review 0 · Done 0", "Ready to start: T01"])
@@ -360,9 +361,9 @@ class StatusTest(Base):
 
     def test_status_shows_the_auto_run(self):
         work = self.tdir.parent / "work"
-        work.mkdir()
+        work.mkdir(exist_ok=True)
         (work / "auto.json").write_text(json.dumps({
-            "repos": {"api": {"build_branch": "feature/001/build"}},
+            "repos": {"api": {"build_branch": "feature/001-refunds"}},
             "tasks": {"T01": {"repo": "api", "state": "committed", "commit": "a1b2c3d", "round": 1},
                       "T02": {"repo": "api", "state": "stopped", "why": "the checks still fail", "round": 2}}}))
         self.cli("--status", "1")

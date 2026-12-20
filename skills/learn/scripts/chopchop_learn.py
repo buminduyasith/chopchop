@@ -6,7 +6,7 @@ Usage
   chopchop_learn.py --write UPDATE.json [UPDATE.json ...]  check helper updates, merge, write the map
   chopchop_learn.py --status [--json]                      how fresh the map is
 
-The map is _chopchop/notes/system-map.json (system/ in an older workspace), with system-map.md
+The map is _chopchop/notes/system-map.json, with system-map.md
 beside it for people.
 --prepare gives each repo a mode:
   full     the map has never read it (or its commit is gone): read the whole repo
@@ -114,7 +114,6 @@ def prepare(ws, cfg, only=None):
             "work": str(work), "repos": out,
             "to_read": [f["name"] for f in out if f["mode"] in ("full", "refresh")],
             "calls": {"explorer": helpers.for_role(helpers.settings(cfg), "explorer")},
-            # only an old config without agents: asks the helper questions; the new shape has defaults
             "helpers_ask": not helpers.settings(cfg)["set"]}
 
 

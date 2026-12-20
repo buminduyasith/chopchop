@@ -7,11 +7,6 @@ user-invocable: false
 
 # Spec
 
-**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
-`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
-`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
-notes are in `_chopchop/notes/`. Always use the paths the script prints.
-
 The design decided what to build. The spec says exactly how: which files, which code to copy,
 which tests prove it, and how we know it is done. Tasks are cut from the spec, never from the
 design. Write it for two readers at once: a developer new to the repo, and an agent that will
@@ -19,7 +14,7 @@ build one package with nothing else open.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py`. Run it with `python3` from the
 user's project folder. It needs the `tasks` skill folder next to it. Read these before you
-write: `${CLAUDE_SKILL_DIR}/SCHEMA.md` (the spec.json shape), `references/code.md` (code that
+write: `${CLAUDE_SKILL_DIR}/SCHEMA.md` (the shape of `work/spec.json`), `references/code.md` (code that
 fits the repo) and `references/writing.md` (words people can read).
 
 ## What the user typed
@@ -52,11 +47,11 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --prepare <ref> --json
   When `--build` says "too long for small work", give that line, with its cap, to the same
   writer once to cut it, then `--build` again. A second time it is only a warning: go on.
 - Design not approved: say so in one line, and go on. The lead can approve while you write.
-- A repo with no profile (`_chopchop/repos/<repo>.md`): its tests have no run command. Offer
+- A repo with no profile (`_chopchop/notes/<repo>.md`): its tests have no run command. Offer
   to make it with the code skill (`--profile <repo>`), and use the commands it finds.
-- Helper settings not set: ask the 3 helper questions once, the way the design skill does.
-  With `--auto`, save the recommended ones without asking, as its step 2 says. Then `--plan <size> --repos <repo1,repo2>` and say its line. It refuses
-  a repo name that is not in `chopchop.yaml`: use the names `--prepare` lists.
+- Helpers: their settings come from `chopchop.yaml`. Run `--plan <size> --repos <repo1,repo2>`
+  and say its line. It refuses a repo name that is not in `chopchop.yaml`: use the names
+  `--prepare` lists.
 
 ## 2. Read the code
 
@@ -67,12 +62,11 @@ The goal is code that looks like it was always there. For each repo the design c
 2. **The exact files** to create or change, and why each one.
 3. **Existing methods and types to reuse**, with where they live. Never plan a new helper when
    one exists.
-4. **The team's style file**, if `chopchop.yaml` sets `repos.<name>.style`, and the rules in it
-   that apply. Then **the team guidelines for every repo**: `--prepare` prints them as
-   `Rules:`. When it gives a file with rules, read it, and put the rules that apply into each
-   rule's style rules and each package, like the style file's. The repo's style file wins when
-   they disagree. When it says the file has only placeholders, or there is none, ignore it:
-   never treat the examples in its comments as rules.
+4. **The repo's documents**: the files listed under `repos.<name>.knowledge` in
+   `chopchop.yaml` (`knowledge` in `--prepare`), such as the style file `_chopchop/notes/<repo>-style.md`, and
+   the rules in them that apply. Put those rules into each rule's style rules and each package.
+   The team's rules are in the `Team:` file (step 1). When a document has only placeholders,
+   ignore it: never treat the examples in its comments as rules.
 5. **How tests are named and run**: the unit test command, and the e2e suite (CI files,
    package scripts, Makefile, README). Note the command and where you found it.
 6. **Traps**: code that looks reusable but is the wrong pattern (the way options.md did not
@@ -80,7 +74,7 @@ The goal is code that looks like it was always there. For each repo the design c
 
 Every fact about code is a citation: `repo/path:12-17@abc1234`, read at the repo's HEAD.
 Reuse the design run's reports in `work/reports/` first. For medium and large features, start
-one `chopchop:explorer` per repo in mode `spec`, with the repo, its style file and the output file.
+one `chopchop:explorer` per repo in mode `spec`, with the repo, its documents and the output file.
 For small ones, read it yourself. Save what you learn in `work/reports/spec-<repo>.md`.
 
 ## 3. Ask only when needed
@@ -100,7 +94,7 @@ blocking question for the lead.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_spec.py --scaffold <ref>
 ```
 
-Fill `spec/spec.json` as `SCHEMA.md` says:
+Fill `work/spec.json` as `SCHEMA.md` says:
 
 - **rules**: every story and AC becomes one or more rules. Each says what is possible, what
   shows it was met (with a real value), and at least one Given/When/Then example. Put the
@@ -166,7 +160,7 @@ Keep it short:
 1. One line: rules, packages, repos, tests, journeys.
 2. What is still open: questions, warnings you left, a design that is not approved yet.
 3. Where to read it: the dashboard link (`--open` prints it), Spec tab. The file is
-   `spec/spec.md`.
+   `spec.md`.
 4. Next: a person reads the spec and approves it (the spec skill (`--approve "Name"`)). Then
    the tasks skill (`<ref>`) cuts one task per package, and one prove task per journey.
 
@@ -175,7 +169,7 @@ Keep it short:
 Only when a writer brief from `/chopchop:list` says so. You are a subagent: you cannot start
 helpers, and nobody answers questions. Do everything `--auto` does, and also:
 
-- Helpers are 0. Read the code yourself, and save no helper settings.
+- Helpers are 0. Read the code yourself.
 - Skip the cold read (step 7). A separate reviewer runs it, with the lenses the list picks.
 - Never approve, never sign and never set done. The list marks the spec after its review.
 - Tests: unit and integration tests only. No journeys, no manual checks: write
@@ -200,7 +194,7 @@ warns, and does not stop, when it cuts tasks from a spec nobody approved.
 
 ## Later
 
-- `--status` shows what is planned, built (its task is merged) and proved (its checks passed).
+- `--status` shows what is planned, built (its task is done) and proved (its checks passed).
   the code skill (`--verify`) saves the results, so status needs nothing else.
 - When the design changes after the spec, run the spec again. Keep every id. If tasks exist,
   do not rewrite them: tell the user which packages changed, and let the tasks skill decide.

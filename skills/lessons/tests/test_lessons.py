@@ -48,15 +48,10 @@ class Base(unittest.TestCase):
     def cfg(self):
         return configlib.load(self.ws, strict=False)
 
-    def make_feature(self, name, v1=False):
-        if v1:
-            d = self.ws / name
-            (d / "requirements").mkdir(parents=True)
-            (d / "requirements" / "requirement.md").write_text("---\ntitle: x\n---\n# x\n")
-        else:
-            d = self.ws / "features" / name
-            d.mkdir(parents=True)
-            (d / "requirement.md").write_text("---\ntitle: x\n---\n# x\n")
+    def make_feature(self, name):
+        d = self.ws / "features" / name
+        d.mkdir(parents=True)
+        (d / "requirement.md").write_text("---\ntitle: x\n---\n# x\n")
         return d
 
     def candidate(self, signal="review_fix", lands_in=lessons.RULES, feature=None, **prop):
@@ -143,13 +138,13 @@ class CandidateTest(Base):
         with self.assertRaises(lessons.LessonError):
             lessons.write_candidate(self.ws, self.feature, "review_fix", {"kind": "comment"}, {"lands_in": "README.md"})
 
-    def test_feature_by_name_and_v1(self):
-        v1 = self.make_feature("002-PAY-130-old", v1=True)
+    def test_feature_by_name(self):
+        other = self.make_feature("002-PAY-130-old")
         item = lessons.write_candidate(self.ws, "002-PAY-130-old", "answered_question", {"kind": "question", "ref": "Q1"},
                                        {"lands_in": lessons.LEARNED, "text": "Support reads refunds."})
         self.assertEqual(item["feature"], "002-PAY-130-old")
         self.assertIn("-002-", item["id"])
-        self.assertTrue(self.lesson_events(v1))
+        self.assertTrue(self.lesson_events(other))
 
     def test_add_from_cli(self):
         path = self.root / "c.json"
@@ -292,14 +287,6 @@ class DecideTest(Base):
         text = self.w.repo_notes("payments-api").read_text()
         self.assertEqual(text.count("## Learned"), 1)
         self.assertLess(text.index("FakeClock"), text.index("UUIDs"))
-
-    def test_take_repo_note_v1_place(self):
-        (self.ws / "repos").mkdir()
-        (self.ws / "repos" / "payments-api.md").write_text("# old notes\n")
-        lid = self.proposed(lands_in="notes/payments-api.md", rule=None, text="Ids are UUIDs.")
-        out = lessons.take(self.ws, lid)
-        self.assertTrue(out["written"].endswith("repos/payments-api.md"))
-        self.assertIn("Ids are UUIDs.", (self.ws / "repos" / "payments-api.md").read_text())
 
     def test_take_config_and_team_docs_never_written(self):
         for where in ("config", "team_docs"):
@@ -559,16 +546,6 @@ class NumbersTest(Base):
         self.assertEqual(n["hours_to_ready"], 3.0)
         self.assertEqual(n["review_comments"], {"total": 0, "real": 0, "prs": 0, "per_pr": None})
         self.assertEqual(n["ci_failed_after_local"], 0)
-
-    def test_v1_feature(self):
-        old = self.make_feature("002-PAY-130-old", v1=True)
-        fl = layout.feature(old)
-        self.assertFalse(fl.is_v2)
-        fl.triage_json.parent.mkdir(parents=True)
-        fl.triage_json.write_text(json.dumps({"questions": [{"id": "Q1"}], "stories": []}))
-        n = lessons.write_numbers(self.ws, old)
-        self.assertEqual(n["questions_asked"], 1)
-        self.assertTrue(fl.numbers.is_file())
 
     def test_trend(self):
         self.full(self.feature)

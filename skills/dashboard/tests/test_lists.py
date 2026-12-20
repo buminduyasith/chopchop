@@ -81,8 +81,8 @@ class ListServer(unittest.TestCase):
         return folder
 
     def make_feature(self, number=2, name=None):
-        folder = self.ws / (name or "%03d-IDEA-%d-refund-reason" % (number, number))
-        write(folder / "requirements" / "requirement.md", "# Refund reason\n")
+        folder = self.ws / "features" / (name or "%03d-IDEA-%d-refund-reason" % (number, number))
+        write(folder / "requirement.md", "# Refund reason\n")
         return folder
 
     def get(self, path):
@@ -146,8 +146,8 @@ class ListServer(unittest.TestCase):
 
     def test_reviewed_gate_is_agent_reviewed_not_approved(self):
         feature = self.make_feature(2)
-        write(feature / "requirements" / "brief.md", render_front_matter({"status": "approved", "approved_by": "Asha"}) + "\n# B\n")
-        design = write(feature / "design" / "design.md", render_front_matter({"status": "draft"}) + "\n# Design\n\nWords.\n")
+        write(feature / "scope.md", render_front_matter({"status": "approved", "approved_by": "Asha"}) + "\n# S\n")
+        design = write(feature / "design.md", render_front_matter({"status": "draft"}) + "\n# Design\n\nWords.\n")
         reviewed.mark(design, "chopchop:reviewer")
         self.start()
         status, body = self.get("/api/feature/2")
@@ -217,16 +217,16 @@ class ListServer(unittest.TestCase):
 
     def make_child(self, number=2, via="list 001", design=True, built=False):
         folder = self.make_feature(number)
-        brief = {"status": "approved", "approved_by": "list 001"}
+        scope = {"status": "approved", "approved_by": "list 001"}
         if via:
-            brief["via"] = via
-        write(folder / "requirements" / "brief.md", render_front_matter(brief) + "\n# Brief\n")
+            scope["via"] = via
+        write(folder / "scope.md", render_front_matter(scope) + "\n# Scope\n")
         if design:
-            write(folder / "design" / "design.md",
+            write(folder / "design.md",
                   render_front_matter({"status": "approved", "approved_by": "x"} if built else {"status": "draft"}) + "\n# Design\n\nWords.\n")
-        if built:    # every task committed and the repo pushed: the stage is the PR step
-            write(folder / "spec" / "spec.md", render_front_matter({"status": "approved", "approved_by": "x"}) + "\n# Spec\n")
-            write(folder / "spec" / "spec.json", json.dumps({"status": "approved"}))
+        if built:    # every task committed and the repo pushed: the stage is past the build
+            write(folder / "spec.md", render_front_matter({"status": "approved", "approved_by": "x"}) + "\n# Spec\n")
+            write(folder / "work" / "spec.json", json.dumps({"status": "approved"}))
             write(folder / "tasks" / "T01-reason.md", render_front_matter(
                 {"id": "T01", "title": "Reason", "repo": "app", "wave": 1, "size": "S", "status": "in-progress",
                  "depends_on": [], "touches": [], "pr": None}) + "\n# T01\n")
@@ -288,13 +288,13 @@ class ListServer(unittest.TestCase):
         if prs:
             write(folder / "work" / "comments" / "prs.json", json.dumps({"prs": prs}))
         if spec_done:
-            write(folder / "spec" / "spec.md", render_front_matter({"status": "done", "done_by": "Asha"}) + "\n# Spec\n")
+            write(folder / "spec.md", render_front_matter({"status": "done", "done_by": "Asha"}) + "\n# Spec\n")
         self.start()
         return self.get("/api/feature/2")[1], self.get("/api/list/1")[1], self.get("/api/lists")[1]["lists"][0]
 
     def test_pushed_build_with_no_pr_is_built_and_pushed_not_done(self):
         row, body, card = self.child_with("done")
-        self.assertEqual((row["stage"], row["list"]["step"], row["waiting"]), ("prs", "built", "Built and pushed"))
+        self.assertEqual((row["stage"], row["list"]["step"], row["waiting"]), ("proof", "built", "Built and pushed"))
         self.assertEqual(body["items"][0]["step"], "built")
         self.assertEqual((body["counts"]["done"], body["counts"]["built"]), (0, 1))
         self.assertEqual(card["status"], "built")
@@ -319,7 +319,7 @@ class ListServer(unittest.TestCase):
 
     def test_the_steps_do_not_reach_done_before_then(self):
         row, _, _ = self.child_with("done")
-        self.assertEqual({s["id"]: s["state"] for s in row["steps"]}["prs"], "now")
+        self.assertEqual({s["id"]: s["state"] for s in row["steps"]}["proof"], "now")
         self.assertEqual({s["id"]: s["state"] for s in row["steps"]}["done"], "todo")
 
     def test_failed_item_not_built_stays_failed(self):

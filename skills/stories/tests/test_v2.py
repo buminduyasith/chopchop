@@ -1,4 +1,4 @@
-"""Stories --ingest in a v2 workspace: a new feature goes in features/<name>/requirement.md."""
+"""Stories --ingest: a new feature goes in features/<name>/requirement.md."""
 
 import contextlib
 import io
@@ -37,7 +37,7 @@ class V2IngestTest(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         return out.getvalue()
 
-    def test_v2_workspace_puts_the_feature_in_features(self):
+    def test_the_feature_goes_in_features(self):
         (self.ws / "features").mkdir(parents=True)
         out = self.ingest()
         folder = self.ws / "features" / "001-PAY-120-refunds-for-customers"
@@ -46,10 +46,10 @@ class V2IngestTest(unittest.TestCase):
         self.assertFalse((self.ws / "001-PAY-120-refunds-for-customers").exists())
         self.assertIn("features/001-PAY-120-refunds-for-customers/requirement.md", out)
         f = features.resolve(self.ws, "PAY-120")
-        self.assertEqual((f.path, f.layout.version), (folder, 2))
+        self.assertEqual(f.path, folder)
         self.assertIn("PAY-121", f.file.read_text())
 
-    def test_resync_keeps_the_v2_feature_in_place(self):
+    def test_resync_keeps_the_feature_in_place(self):
         (self.ws / "features").mkdir(parents=True)
         self.ingest()
         more = dict(STORIES, stories=STORIES["stories"] + [{"id": "PAY-122", "title": "See the refund",
@@ -59,15 +59,15 @@ class V2IngestTest(unittest.TestCase):
         self.assertIn("Added:    PAY-122", out)
         self.assertEqual([p.name for p in (self.ws / "features").iterdir()], ["001-PAY-120-refunds-for-customers"])
 
-    def test_new_workspace_is_v2(self):
+    def test_a_new_workspace_gets_features(self):
         self.ingest()
         self.assertTrue((self.ws / "features" / "001-PAY-120-refunds-for-customers" / "requirement.md").is_file())
 
-    def test_v1_workspace_stays_v1(self):
+    def test_an_empty_workspace_gets_features_too(self):
         self.ws.mkdir()
         self.ingest()
-        self.assertTrue((self.ws / "001-PAY-120-refunds-for-customers" / "requirements" / "requirement.md").is_file())
-        self.assertFalse((self.ws / "features").exists())
+        self.assertTrue((self.ws / "features" / "001-PAY-120-refunds-for-customers" / "requirement.md").is_file())
+        self.assertFalse((self.ws / "001-PAY-120-refunds-for-customers").exists())
 
 
 if __name__ == "__main__":

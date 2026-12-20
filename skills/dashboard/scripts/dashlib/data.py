@@ -40,8 +40,6 @@ EVENTS = 200
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._#@+-]{0,120}$")
 MERMAID_FENCE = re.compile(r"(?ms)^```mermaid[^\n]*\n.*?^```[ \t]*$")
 
-EXTRA_DOC_DIRS = ["", "requirements", "design", "spec"]   # v1 only: v2 keeps its documents on top
-GATES = [("brief", "you"), ("design", "lead"), ("spec", "you")]
 COLUMNS = ["todo", "building", "committed", "review", "done"]
 
 
@@ -123,18 +121,19 @@ def mtime(path):
 def workspace_info(ws):
     ws = Path(ws)
     info = {"path": str(ws), "project": ws.parent.name, "exists": ws.is_dir(),
-            "config": (ws / "chopchop.yaml").is_file(), "team": None, "config_problem": None}
+            "config": (ws / "chopchop.yaml").is_file(), "name": None, "config_problem": None}
     if info["config"]:
         try:
             cfg = load_config(ws)
-            info["team"] = text_or_none(cfg.get("team"))
+            project = cfg.get("project") if isinstance(cfg.get("project"), dict) else {}
+            info["name"] = text_or_none(project.get("name"))
         except Exception as e:  # noqa: BLE001  a broken config still shows the features
             info["config_problem"] = str(e)
     return info
 
 
 def all_features(ws):
-    """(features, broken). v1 folders (in _chopchop/) and v2 folders (in features/), from the layout.
+    """(features, broken). The feature folders in features/, from the layout.
     A folder that cannot be read is listed as broken, so the page still loads."""
     good, broken = [], []
     try:
@@ -178,6 +177,7 @@ LIST_WORDS = {"queued": "In the queue", "writing": "Writing the design and spec"
               "reviewed": "Reviewed by an agent", "tasks": "Cutting the tasks", "building": "Building it",
               "saving": "Saving it", "done": "Done", "built": "Built and pushed", "pr": "PR open", "dropped": "Left out"}
 LIST_ENDED = ("done", "built", "pr", "dropped")
+AFTER_BUILD = ("proof", "land", "done")   # stage.read() stages once every task is built
 
 
 def pr_states(f, row):
@@ -203,7 +203,7 @@ def pr_states(f, row):
 def finish_of(f, row):
     """How far a list child really is, once it is built: done (a person set it), merged, pr, built, or None.
     The list says 'done' when the build is pushed. That is not done: no PR may be open yet."""
-    if row.get("error") or row.get("stage") not in ("prs", "done"):
+    if row.get("error") or row.get("stage") not in AFTER_BUILD:
         return None
     if (row.get("status") or {}).get("spec") == "done":
         return "done"
@@ -216,7 +216,7 @@ def finish_of(f, row):
 def built_step(step, row):
     """The step a list item shows. A failed item whose build is pushed is built: the list may not know yet.
     A built or done item is 'pr' once a PR is recorded, and 'done' only when a person set it done or its PRs merged."""
-    if step == "failed" and row.get("stage") in ("prs", "done"):
+    if step == "failed" and row.get("stage") in AFTER_BUILD:
         auto = row.get("auto") or {}
         pushed = bool(auto.get("repos")) and all(r in (auto.get("pushed") or []) for r in auto["repos"])
         if row.get("stage") == "done" or pushed or bool(row.get("prs")):
@@ -249,7 +249,7 @@ def list_step_text(step, it):
 
 def list_origin(f, row):
     """Where a feature made by a list stands: {number, folder, item, step, reason, text}. None for a feature with no
-    `via: "list NNN"` in its brief. Such a feature has no lead and no design or spec gate for a person."""
+    `via: "list NNN"` in its scope. Such a feature has no lead and no design or spec gate for a person."""
     try:
         m = VIA_RE.match(str(front_matter(f.layout.scope).get("via") or "").strip())
     except Exception:  # noqa: BLE001
@@ -259,7 +259,7 @@ def list_origin(f, row):
     number = int(m.group(1))
     row["finish"] = finish_of(f, row)
     out = {"number": number, "folder": None, "item": None, "step": None, "reason": None, "text": "Made by list %03d." % number}
-    for n, folder in list_stores(Path(f.path).parent):
+    for n, folder in list_stores(f.layout.workspace):
         if n != number:
             continue
         out["folder"] = folder.name
@@ -294,18 +294,17 @@ def feature_row(f, cfg=None):
         for s in row.get("steps") or []:
             if s.get("state") == "waiting":
                 s["state"] = "now"
-        if row.get("stage") == "done" and step != "done":    # pushed, not finished: Review is still on, Done is not reached
+        if row.get("stage") == "done" and step != "done":    # pushed, not finished: Land is still on, Done is not reached
             for s in row.get("steps") or []:
-                if s.get("id") in ("prs", "done"):
-                    s["state"] = "now" if s["id"] == "prs" else "todo"
+                if s.get("id") in ("land", "done"):
+                    s["state"] = "now" if s["id"] == "land" else "todo"
     fl = f.layout
-    row["layout"] = fl.version
     if isinstance(row.get("tasks"), dict):
         row["tasks"]["built"] = built_count(f, row)
     try:
-        row["line"] = factory.line(row, fl, cfg, factory.triage_size(fl) if fl.is_v2 else None, factory.proof_view(fl))
+        row["line"] = factory.line(row, fl, cfg, factory.triage_size(fl), factory.proof_view(fl))
     except Exception:  # noqa: BLE001  the line is extra: a bug in it must not hide the feature
-        row["line"] = {"stations": [], "at": None, "factory": fl.is_v2, "waiting_on": None, "waiting_who": None}
+        row["line"] = {"stations": [], "at": None, "factory": True, "waiting_on": None, "waiting_who": None}
     row["factory"] = row["line"]["factory"]
     return row
 
@@ -354,16 +353,9 @@ def decide_lesson(ws, lid, body):
 # --------------------------------------------------------------------------- one feature
 
 
-# v1 features keep their old document keys, so old links (#/f/1/doc/brief) still work.
-V1_KEYS = {"scope": "brief", "triage_notes": "grooming", "proof": "check", "land": "comments"}
 TASK_DOCS = [("plan", "tasks/plan.md", "Task plan"), ("status", "tasks/status.md", "Task status"),
              ("changelog", "tasks/changelog.md", "Changes found while building")]
-GATE_LABELS = {"brief": "Brief", "scope": "Scope", "design": "Design", "spec": "Spec"}
-
-
-def doc_key(fl, name):
-    """The page's key for a layout document: v2 uses the layout name, v1 its old key."""
-    return name if fl.is_v2 else V1_KEYS.get(name, name)
+GATE_LABELS = {"scope": "Scope", "design": "Design", "spec": "Spec"}
 
 
 def doc_list(f):
@@ -371,7 +363,7 @@ def doc_list(f):
     requirement, scope, design, spec, the task files, proof, land. Then any other .md file."""
     fl = f.layout
     root = Path(f.path)
-    gate_keys = {doc_key(fl, "scope"), "design", "spec"}
+    gate_keys = {"scope", "design", "spec"}
     out, seen = [], set()
 
     def add(key, rel, label, station=None):
@@ -397,29 +389,25 @@ def doc_list(f):
             for key, rel, label in TASK_DOCS:
                 add(key, rel, label, "build")
         if paths.get(name):
-            add(doc_key(fl, name), paths[name], factory.doc_label(fl, name), factory.DOC_STATION.get(name))
-    for folder in (EXTRA_DOC_DIRS if not fl.is_v2 else [""]):
-        here = root / folder if folder else root
-        try:
-            extra = sorted(p for p in here.glob("*.md") if p.is_file())
-        except OSError:
-            extra = []
-        for p in extra:
-            rel = (folder + "/" if folder else "") + p.name
-            add(rel, rel, p.stem.replace("-", " ").replace("_", " ").capitalize())
+            add(name, paths[name], factory.doc_label(fl, name), factory.DOC_STATION.get(name))
+    try:
+        extra = sorted(p for p in root.glob("*.md") if p.is_file())
+    except OSError:
+        extra = []
+    for p in extra:
+        add(p.name, p.name, p.stem.replace("-", " ").replace("_", " ").capitalize())
     return out
 
 
 def gates(f, cfg=None):
-    """The three places where a person says yes: who, and whether they did.
-    v1: brief (you), design (the lead), spec (you). v2: scope, design, spec, with who from the config."""
+    """The three places where a person says yes: scope, design, spec. Who, from the config, and whether they did."""
     fl = f.layout
-    size = factory.triage_size(fl) if fl.is_v2 else None
+    size = factory.triage_size(fl)
     out = []
     for key in fl.gates:
         path = fl.gate_doc(key)
-        doc = "scope" if key in ("brief", "scope") else key
-        who = factory.cfg_gate(cfg, doc, size) if fl.is_v2 else dict(GATES)[key]
+        doc = key
+        who = factory.cfg_gate(cfg, doc, size)
         exists = path.is_file()
         meta = front_matter(path) if exists else {}
         status = str(meta.get("status") or "")
@@ -955,7 +943,7 @@ def safe_path(root, rel):
     """The file a request may read: a .md or .json file that really lives inside root."""
     rel = (rel or "").strip()
     if not rel:
-        raise Refused("Say which file: ?path=design/design.md")
+        raise Refused("Say which file: ?path=design.md")
     pure = PurePosixPath(rel)
     if ("\x00" in rel or "\\" in rel or pure.is_absolute() or re.match(r"^[A-Za-z]:", rel)
             or any(part in ("..", ".") or part.startswith(".") for part in pure.parts)):
@@ -1049,7 +1037,7 @@ def render_file(path, rel, feature_=None):
     swaps, drawn = {}, []
     # The page draws the design's Mermaid itself, in the theme's colours (draw_design stays for other callers).
     embed = None
-    if feature_ is not None and rel == "spec/spec.md":
+    if feature_ is not None and rel == factory.rel(feature_.layout, feature_.layout.spec):
         m = re.search(r"<!-- chopchop:files -->(.*?)<!-- /chopchop:files -->", body, re.S)
         if m:
             embed = "CHOPCHOPCHANGES%s" % secrets.token_hex(8)
@@ -1079,7 +1067,7 @@ def doc(ws, number, rel):
 
 
 def system_path(ws):
-    path = layout.workspace(ws).system_map_md   # notes/ (v2) or system/ (v1)
+    path = layout.workspace(ws).system_map_md   # notes/system-map.md
     try:
         if not path.is_file():
             return None

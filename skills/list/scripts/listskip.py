@@ -1,4 +1,4 @@
-"""--skip N: save a stopped build on its own build branch, never push, go back, close the run, fail the item.
+"""--skip N: save a stopped build on its feature branch, in its worktree, never push, close the run, fail the item.
 
 The step is saving while it runs, so a rerun carries on from where a stop left it: a clean tree is not
 committed again, a closed run says so, and the item is failed once. Nothing is reset, cleaned or deleted.
@@ -34,15 +34,13 @@ def cmd_skip(args, ws):
     fl.save()
     lines = []
     for name, r in ((run or {}).get("repos") or {}).items():
-        path, branch, back = Path(r["path"]), r["build_branch"], r.get("was_on")
-        if not gitops.local_branch_exists(path, branch):
-            lines.append(line("Saved", "%s: no build branch, nothing saved" % name))   # never a commit on base
+        path, branch = Path(r["path"]), r["build_branch"]         # the worktree, on the feature branch
+        if not gitops.is_repo(path) or not gitops.local_branch_exists(path, branch):
+            lines.append(line("Saved", "%s: no branch to save on, nothing saved" % name))   # never a commit on base
             continue
         pending = chopchop_auto.own_pending(path, ws)       # leaves the workspace out
         on = chopchop_code.current_branch(path)
-        if not pending:                                      # a rerun: the commit is made, maybe not the way back
-            if on == branch and back and back != branch and chopchop_code.git(path, "checkout", "-q", back)[0] == 0:
-                lines.append(line("Saved", "%s: nothing left to save, back on %s." % (name, back)))
+        if not pending:                                      # a rerun: the commit is made
             continue
         if on != branch:
             return stop_and_ask(args, fl, it, "%s is not on %s. Nothing was changed." % (name, branch))
@@ -52,10 +50,7 @@ def cmd_skip(args, ws):
             code, out, err = git(path, "commit", "-q", "-m", WIP % it["feature"])
         if code != 0:
             return stop_and_ask(args, fl, it, "the commit failed in %s: %s" % (name, (err or out).strip()[-300:]))
-        if back and back != branch and not chopchop_auto.own_pending(path, ws):
-            git(path, "checkout", "-q", back)
-        lines.append(line("Saved", "%s: %d files on %s, back on %s. Not pushed."
-                          % (name, len(pending), branch, chopchop_code.current_branch(path))))
+        lines.append(line("Saved", "%s: %d files on %s. Not pushed." % (name, len(pending), branch)))
     if run and not run.get("closed"):
         run_script(AUTO, "--close", "failed", "--feature", str(it["feature"]), "--why", why, ws=ws)
         lines.append(line("Closed", "the auto run of %03d as failed" % it["feature"]))

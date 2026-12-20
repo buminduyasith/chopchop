@@ -10,21 +10,14 @@ Safety rules:
 - A folder in the way that git does not know is moved aside, never deleted (unless it is empty).
 - Every call is safe to make twice: a worktree that is already right is left as it is.
 
-The git model of a feature (model()):
-- "worktree": the new model. No build branch, no task branches. The feature branch is built in
-  the worktree and one PR per repo goes into the base branch.
-- "build": the old model (v1 features, and runs that started with a build branch). The build
-  branch is checked out in the user's checkout and the PR goes into the feature branch.
+There is no build branch and there are no task branches. The feature branch is built in the
+worktree and one PR per repo goes into the base branch.
 """
 
-import json
 from datetime import datetime
 from pathlib import Path
 
 from . import events, gitops, layout
-
-WORKTREE, BUILD = "worktree", "build"
-
 
 def _ws(ws):
     return layout.workspace(ws)
@@ -141,8 +134,8 @@ def list_all(ws, feature=None):
 
 
 def work_path(ws, feature, repo, repo_path):
-    """Where the code of this repo is worked on for the feature: its worktree when there is one,
-    else the user's checkout (the old model)."""
+    """Where the code of this repo is read for the feature: its worktree when there is one, else
+    the user's checkout (before the worktree is made; nothing is changed there)."""
     where = path(ws, feature, repo)
     return where if (where / ".git").exists() else Path(repo_path)
 
@@ -301,43 +294,3 @@ def cleanup(ws, feature, repo_paths=None):
     if root.is_dir() and not any(root.iterdir()):
         root.rmdir()
     return out
-
-
-# --------------------------------------------------------------------------- which git model
-
-
-def _plan_meta(feature_dir):
-    from . import features
-    return features.read_front_matter(layout.feature(feature_dir).tasks_dir / "plan.md")
-
-
-def model(feature, auto_state=None, repo_paths=None, build_branch=None):
-    """"worktree" or "build" for a feature. See the module notes.
-
-    Order: a run in work/auto.json says it; then plan.md (git_model); then a v1 folder is "build";
-    then a build branch that already exists in one of the repos is "build"; else "worktree"."""
-    fdir = Path(getattr(feature, "path", feature))
-    st = auto_state
-    if st is None:
-        f = layout.feature(fdir).auto
-        try:
-            st = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
-        except ValueError:
-            st = None
-    if isinstance(st, dict) and st.get("repos"):
-        repos = list(st["repos"].values())
-        if any(r.get("worktree") for r in repos):
-            return WORKTREE
-        if any(r.get("build_branch") and r.get("build_branch") != st.get("feature_branch") for r in repos):
-            return BUILD
-    said = str(_plan_meta(fdir).get("git_model") or "").strip()
-    if said in (WORKTREE, BUILD):
-        return said
-    if layout.feature(fdir).version == layout.V1:
-        return BUILD
-    if build_branch:
-        for p in (repo_paths or {}).values():
-            if gitops.is_repo(p) and gitops.local_branch_exists(p, build_branch):
-                return BUILD
-    return WORKTREE
-

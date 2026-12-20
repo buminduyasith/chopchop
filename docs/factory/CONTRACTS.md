@@ -16,9 +16,9 @@ What changed against the text below it:
   rules that matched a file are listed.
 - **Land state** (section 5.4) has more keys than listed (`next`, `groups`, `me`, per PR
   `merge_state` and `foreign`, per comment `thread`, `risk`, `posted` ...). Readers may ignore
-  them. See `NOTES.md`, part Land. The report is `land.md` in v2 and `work/land.md` in v1.
-- **Proof** (section 5.6): a v1 proof goes to `work/proof.md` (`check.md` stays the design
-  check); in v2 the design check goes to `work/check.md`. Extra keys: `rules.fixed`,
+  them. See `NOTES.md`, part Land. The report is `land.md`.
+- **Proof** (section 5.6): the proof is `proof.md`, and the design check goes to
+  `work/check.md`. Extra keys: `rules.fixed`,
   `rules.note_lines`, `tests_ran`, `fixes`. `spec_match` is null when `proof.spec_match` is off.
 - **Triage** (section 5.1): a question for the BA starts as `state: to_ba`. Working fields
   (`size_why`, `hashes`, `feedback`, `idea` ...) are listed in `NOTES.md`, part Triage.
@@ -37,42 +37,33 @@ What changed against the text below it:
 
 2026-12-03, stream A milestone 2. Names from milestone 1 are unchanged. What changed:
 
-- **A v1 workspace stays v1 until init moves it.** `Workspace.new_feature_dir(name)` and
-  `features.new_folder(...)` give `features/<name>` in a v2 workspace (or one that does not exist
-  yet) and `_chopchop/<name>` in a v1 workspace. A path with a v1 twin (`system_dir`,
-  `repo_notes`) gives the place that exists, v2 first; when neither exists, the place of the
-  workspace's own layout. So old test fixtures (the sample project) stay v1, and
-  `migrate.workspace_v1_to_v2(ws)` (or `init --move-to-v2`) makes a v2 one for v2 tests.
 - **A station is on when its code is installed** (section 6.3): proof when
   `chopchoplib/proof.py` exists, land when `skills/land/SKILL.md` exists, lessons when
   `skills/lessons/SKILL.md` exists (`stage.STATION_FILES`). Off: the feature moves as before.
   On, with no data file yet: the station is not passed and `next` names its skill.
 - **New, additive:** `FeatureLayout.workspace` (the `_chopchop/` folder), `FeatureLayout.dropped`
   (`work/dropped.json`, `{"by", "when", "why"}`), `layout.feature_of(path)` (the feature that
-  holds a file), `chopchoplib/migrate.py` (`workspace_v1_to_v2`, `feature_v1_to_v2`, `plan`,
-  `needs_move`, `STARTER_RULES`), `helpers.settings(cfg)` takes a Config, `Repo.listed_knowledge`,
-  `Workspace.team_decisions` (`notes/team-decisions.md`, v1 `team-decisions.md`).
+  holds a file), `helpers.settings(cfg)` takes a Config, `Repo.listed_knowledge`,
+  `Workspace.team_decisions` (`notes/team-decisions.md`).
 - **`stage.read(feature, cfg=None)`** loads the Config when none is given, and its result has
-  more keys: `layout` (1 or 2), `stages` (the step list of that layout), `gate` (the open gate's
-  name or None), `gates` (`{gate: owner}`), `size`, `triage`, `proof`, `land`, `lessons`,
-  `dropped`. `waiting_on` can be `agent`. `stage.paths(feature)` keeps its keys (`brief` is the
-  scope file in both layouts) and adds `scope`, `triage`, `proof`, `proof_data`, `land`,
-  `land_json`, `dropped`.
+  more keys: `stages` (the step list), `gate` (the open gate's name or None), `gates`
+  (`{gate: owner}`), `size`, `triage`, `proof`, `land`, `lessons`, `dropped`. `waiting_on` can be
+  `agent`. `stage.paths(feature)` gives the feature's files by name: `requirement`,
+  `triage_notes`, `triage`, `scope`, `design`, `options`, `spec`, `spec_json`, `tasks`, `auto`,
+  `comments`, `proof`, `proof_data`, `land`, `land_json`, `dropped`.
 - **The factory script** (`skills/factory/scripts/chopchop_factory.py`, `run` is a second name)
-  adds `--approve REF scope|brief|design|spec`, `--reviewed REF GATE --by AGENT`,
+  adds `--approve REF scope|design|spec`, `--reviewed REF GATE --by AGENT`,
   `--drop REF --why` and `--feedback REF GATE --note ... [--by]`. Feedback at a gate, and a
   design approved with conditions or changes, write one `gate_change` lesson candidate per note
   (section 5.5) unless `cfg.lessons()` is `off`.
-- **Small work:** `stage.triage_size(feature)` gives the triage size (v2 `triage.json`, else the
+- **Small work:** `stage.triage_size(feature)` gives the triage size (`triage.json`, else the
   scope's front matter). design and spec `--prepare` print `Size: small` and a `short_form`
-  (design under about 80 lines, spec under about 200 lines); design `--scaffold` takes that size. `--approve REF scope` calls `chopchop_groom.py N --approve NAME`, as
-  `brief` did: stream C makes that write the v2 `scope.md` (`fl.scope`).
+  (design under about 80 lines, spec under about 200 lines); design `--scaffold` takes that size. `--approve REF scope` calls `chopchop_groom.py N --approve NAME`, which
+  approves `scope.md` (`fl.scope`).
 - **Helper skills are hidden.** Every new skill other than factory, run, list and update must
   have `user-invocable: false` in its frontmatter; `skills/init/tests/test_init.py` checks it.
   That test now asks for a minimum set of skills and agents, so new ones do not break it.
-- **`layout.detect` order:** v2 marks now win over v1 marks, so a stray `requirements/` folder
-  made by a script that still builds v1 paths does not turn a v2 feature into v1.
-- **Fixed:** `config.find_workspace` read repo paths of a new-shape config as relative to the
+- **Fixed:** `config.find_workspace` read repo paths of the config as relative to the
   folder above `_chopchop/`. They are relative to the config file.
 
 `PLAN.md` says WHAT to build. This file says HOW the parts fit: module names, function names,
@@ -87,8 +78,8 @@ this file is made by stream A (or the orchestrator) and told to every stream.
   stream's scripts. Stream A moves only the files A owns (section 4).
 - Edit only files you own. A one-line import fix in another stream's file, to keep tests green,
   is allowed: say so in your report.
-- v1 feature folders keep working. Tests that use v1 fixtures stay as they are. New tests run
-  the same flow on a v2 feature too.
+- chopchop reads only the layout of section 2 and the config of section 3. Tests build that
+  layout.
 - Python standard library only. `unittest`, no network. Simple English. No long dash.
 
 Import from a skill script (the tasks skill holds the library):
@@ -114,66 +105,60 @@ fails if `config.py`, `features.py` or `layout.py` differ between the two.
 | `config` | `chopchop.yaml` |
 | `rules_dir`, `rules_all`, `rules_learned` | `rules/`, `rules/all.yaml`, `rules/learned.yaml` |
 | `rules_for(repo)` | `rules/<repo>.yaml` |
-| `guidelines` | v1 only: `guidelines.md` (the old team rules file) |
 | `notes_dir` | `notes/` |
-| `system_dir`, `system_map_json`, `system_map_md` | `notes/system-map.*`, or v1 `system/system-map.*` when only that exists |
-| `repo_notes(repo)` | `notes/<repo>.md`, or v1 `repos/<repo>.md` when only that exists |
+| `system_dir`, `system_map_json`, `system_map_md` | `notes/`, `notes/system-map.json`, `notes/system-map.md` |
+| `repo_notes(repo)` | `notes/<repo>.md` |
+| `style_file(repo)` | `notes/<repo>-style.md` (the style file init writes from the code) |
 | `learned_notes` | `notes/learned.md` |
 | `lessons_dir`, `lessons_inbox`, `lessons_log` | `lessons/`, `lessons/inbox/`, `lessons/log.md` |
 | `worktrees_dir`, `worktree(feature, repo)` | `.worktrees/`, `.worktrees/<feature folder>/<repo>` |
 | `loose_prs_dir` | `prs/` (review comments of a PR with no feature) |
 | `features_dir` | `features/` |
-| `version` | `2` when `features/`, `rules/`, `notes/` or `lessons/` exists (or no workspace yet), else `1` |
-| `feature_dirs()` | every feature folder, v1 (in `_chopchop/`) and v2 (in `features/`), by number |
-| `new_feature_dir(name)` | `features/<name>`, or `_chopchop/<name>` in a v1 workspace init has not moved |
+| `feature_dirs()` | every feature folder in `features/`, by number |
+| `new_feature_dir(name)` | `features/<name>` |
 | `feature(folder)` | a `FeatureLayout` |
-
-Fallback rule: a path with a v1 twin gives the place that exists (v2 first). When neither exists,
-the place of the workspace's own layout (`version`).
 
 ### Feature: `layout.feature(folder) -> FeatureLayout`
 
 `folder` is a path, a `features.Feature` or a `FeatureLayout`. `features.Feature` has it as
-`feature.layout`. `layout.detect(folder)` returns `layout.V1` or `layout.V2`: v2 marks (a
-document on top, like `requirement.md`) win, then v1 marks (`requirements/`, `design/`, `spec/`
-folders), then the place (`features/` means v2).
+`feature.layout`. Paths are inside the feature folder.
 
-| Name | v1 | v2 |
-| --- | --- | --- |
-| `version`, `is_v2` | `1`, False | `2`, True |
-| `requirement` | `requirements/requirement.md` | `requirement.md` |
-| `requirements_dir` | `requirements/` | the feature folder |
-| `scope` | `requirements/brief.md` | `scope.md` |
-| `triage_notes` | `requirements/grooming.md` | `work/triage.md` |
-| `triage_dir` | `work/groom/` | `work/triage/` |
-| `triage_json` | `work/groom/groom.json` (old shape) | `work/triage/triage.json` (section 5.1) |
-| `design` | `design/design.md` | `design.md` |
-| `design_dir` | `design/` | `work/design/` |
-| `options`, `architecture`, `flow`, `sources` | `design/options.md`, `.../architecture.json`, `.../flow.json`, `.../SOURCES.md` | the same names in `work/design/` |
-| `options_json` | `work/options.json` | `work/options.json` |
-| `spec` | `spec/spec.md` | `spec.md` |
-| `spec_dir`, `spec_json` | `spec/`, `spec/spec.json` | `work/`, `work/spec.json` |
-| `signoffs` | `work/proof.json` (manual checks a person signed, spec skill) | same |
-| `verify_dir` | `work/verify/` | same |
-| `tasks_dir` | `tasks/` | `tasks/` |
-| `proof` | `check.md` | `proof.md` |
-| `proof_data` | `work/proof-data.json` (section 5.6) | same |
-| `land` | `comments.md` | `land.md` |
-| `land_json` | `work/land.json` (section 5.4) | same |
-| `comments_dir` | `work/comments/` (the comments skill, `skills/comments/SCHEMA.md`) | same |
-| `review_report(tid)` | `work/reviews/<TID>.json` (section 5.3) | same |
-| `numbers` | `work/numbers.json` (section 5.7) | same |
-| `work`, `events`, `auto`, `dashboard_notes`, `reviews_dir` | `work/`, `work/events.jsonl`, `work/auto.json`, `work/.dashboard-notes.json`, `work/reviews/` | same |
-| `gates`, `scope_gate` | `("brief", "design", "spec")`, `"brief"` | `("scope", "design", "spec")`, `"scope"` |
-| `gate_doc(gate)` | the document a gate approves. `brief` and `scope` both mean `scope` | |
-| `documents()` | `{key: Path}` of the documents that exist, in line order: requirement, scope, triage_notes, design, options, spec, proof, land | |
-| `as_dict()` | every path as a string, plus `version` | |
+| Name | Path |
+| --- | --- |
+| `requirement` | `requirement.md` |
+| `requirements_dir` | the feature folder |
+| `scope` | `scope.md` |
+| `triage_notes` | `work/triage.md` |
+| `triage_dir` | `work/triage/` |
+| `triage_json` | `work/triage/triage.json` (section 5.1) |
+| `design` | `design.md` |
+| `design_dir` | `work/design/` |
+| `options`, `architecture`, `flow`, `sources` | `options.md`, `architecture.json`, `flow.json`, `SOURCES.md` in `work/design/` |
+| `options_json` | `work/options.json` |
+| `spec` | `spec.md` |
+| `spec_dir`, `spec_json` | `work/`, `work/spec.json` |
+| `signoffs` | `work/proof.json` (manual checks a person signed, spec skill) |
+| `verify_dir` | `work/verify/` |
+| `tasks_dir` | `tasks/` |
+| `proof` | `proof.md` |
+| `proof_data` | `work/proof-data.json` (section 5.6) |
+| `land` | `land.md` |
+| `land_json` | `work/land.json` (section 5.4) |
+| `comments_dir` | `work/comments/` (the comments skill, `skills/comments/SCHEMA.md`) |
+| `review_report(tid)` | `work/reviews/<TID>.json` (section 5.3) |
+| `numbers` | `work/numbers.json` (section 5.7) |
+| `work`, `events`, `auto`, `dashboard_notes`, `reviews_dir` | `work/`, `work/events.jsonl`, `work/auto.json`, `work/.dashboard-notes.json`, `work/reviews/` |
+| `gates` | `("scope", "design", "spec")` |
+| `gate_doc(gate)` | the document a gate approves |
+| `documents()` | `{key: Path}` of the documents that exist, in line order: requirement, scope, triage_notes, design, options, spec, proof, land |
+| `as_dict()` | every path as a string |
 
 ### Features (`chopchoplib/features.py`)
 
-- `features.all_features(ws)` lists v1 and v2 features. `next_number(ws)` counts both.
-- `features.new_folder(ws, number, key, title)` is the path of a new feature folder (v2, unless
-  the workspace is still v1).
+- `features.all_features(ws)` lists the features in `features/`. `next_number(ws)` is the
+  highest number plus one.
+- `features.new_folder(ws, number, key, title)` is the path of a new feature folder in
+  `features/`.
 - `Feature.file` is `layout.requirement`. `Feature.layout` is the `FeatureLayout`.
 
 ## 3. Config API (`chopchoplib/config.py`)
@@ -185,27 +170,25 @@ problem, one per line, like
 `cfg.errors` and `cfg.problems()` list the problems (for init and status screens).
 `config.load_config(ws)` still returns the raw map for code that is not moved yet.
 
-The old shape (`team`, `base_branch`, `repos` with `style`, `guidelines`, `agents` with
-`max/model/effort/roles`, `auto`, `comments`, `branches`, `dashboard`) is read too. Its odd
-values are warnings (`cfg.warnings`), never errors, as before. Paths: new shape relative to the
-config file, old shape relative to the folder that holds `_chopchop/`. Both come back absolute.
+A key of the old config shape (`team`, `base_branch` at the top,
+`repos.<r>.style`, `guidelines`, `auto`, `comments`, `agents` with `max/model/effort/roles`,
+`branches.task`, `branches.build`) is a `ConfigError` that says to run the init skill. Paths are
+relative to the config file and come back absolute.
 
 | Accessor | Returns |
 | --- | --- |
-| `cfg.shape` | `"new"` or `"old"` |
 | `cfg.path`, `cfg.workspace`, `cfg.base_dir` | the config file, `_chopchop/`, the folder config paths are relative to |
 | `cfg.warnings`, `cfg.errors`, `cfg.problems()` | strings, strings, `[{"line", "key", "message"}]` |
-| `cfg.project_name()` | `project.name` (old `team`), else the folder name |
-| `cfg.base_branch()` | `project.base_branch` (old `base_branch`). None only in an old config that lacks it |
+| `cfg.project_name()` | `project.name`, else the folder name |
+| `cfg.base_branch()` | `project.base_branch`. None when the config does not say |
 | `cfg.tracker()` | `jira`, `github`, `linear`, `azure`, `none`, or None (not set) |
 | `cfg.update_tracker()` | bool, default False |
-| `cfg.repos()` | `{name: Repo}` in order. With no repos (old shape), the git repo that holds `_chopchop/` |
+| `cfg.repos()` | `{name: Repo}` in order. With no repos (a config with problems, read with `strict=False`), the git repo that holds `_chopchop/` |
 | `cfg.repo(name)` | one `Repo`. Unknown name: `ConfigError` |
 | `cfg.repos_listed()` | False when the stand-in repo is used |
-| `Repo` | `.name`, `.path` (Path), `.knowledge` (list of str), `.listed_knowledge` (as written in the file, old `style`), `.checks` (`{"test": "npm test"}`), `.agents` (`{role: {model, effort}}`), `.as_dict()` |
+| `Repo` | `.name`, `.path` (Path), `.knowledge` (list of str), `.listed_knowledge` (as written in the file), `.checks` (`{"test": "npm test"}`), `.agents` (`{role: {model, effort}}`), `.as_dict()` |
 | `cfg.knowledge(repo=None)` | absolute paths: the project list, plus the repo's list when a repo is given. Defaults in section 3.1 |
-| `cfg.guidelines_file()` | old shape: the guidelines file path (str). New shape: None |
-| `cfg.gate(doc, line="factory", size=None)` | `you`, `lead`, `agent` or `none`. `doc` is `scope` (or `brief`), `design`, `spec`. With `size="small"` and `small_work_skips_lead`, a `lead` design gate gives `you` |
+| `cfg.gate(doc, line="factory", size=None)` | `you`, `lead`, `agent` or `none`. `doc` is `scope`, `design`, `spec`. With `size="small"` and `small_work_skips_lead`, a `lead` design gate gives `you` |
 | `cfg.gates(line="factory", size=None)` | `{"scope", "design", "spec"}` |
 | `cfg.questions(line="factory")` | `ask` or `decide` |
 | `cfg.small_work_skips_lead(line="factory")` | bool |
@@ -217,16 +200,14 @@ config file, old shape relative to the folder that holds `_chopchop/`. Both come
 | `cfg.lessons()` | `ask`, `auto` or `off` |
 | `cfg.agent(role, repo=None)` | `{"model", "effort"}`. None means leave the parameter out |
 | `cfg.limit(name)`, `cfg.limits()` | an int, or all of them |
-| `cfg.branches()` | `{"feature", "task", "build"}` patterns, or None (built-in ones) |
+| `cfg.branches()` | `{"feature": pattern}`, or None (the built-in one) |
 | `cfg.dashboard()` | `{"auto": bool, "open": bool, "port": int or None}` |
-| `cfg.auto_options()` | `{"pr": "draft"\|"ready"\|"push", "pause": "wave" or None}` (old `auto:`) |
 | `cfg.as_dict()` | everything above, for `--json` and the dashboard |
 
 `cfg.agent(role, repo)`: roles are `analyst`, `architect`, `developer`, `reviewer`. Agent file names
 map to them: `groomer`, `explorer`, `retro` -> analyst; `builder`, `triager` -> developer;
 `code-reviewer`, `verifier` -> reviewer (`config.ROLE_OF`). Order per key: the repo's override for
-the role, `agents.<role>`, `agents.<mapped role>`, `agents.default`. Old shape roles (`explorer`,
-`architect`, `reviewer`, `verifier`) are read under their own names.
+the role, `agents.<role>`, `agents.<mapped role>`, `agents.default`.
 
 ### 3.1 Defaults
 
@@ -234,15 +215,13 @@ Gates `scope: you, design: lead, spec: you`; `questions: ask`; `small_work_skips
 Dark line: `questions: decide`, gates `scope: none, design: agent, spec: agent`.
 `proof`: `tests: first`, `spec_match: true`, `model_check: auto`. `land`: `pr_into: base`,
 `open_as: draft`, `fix_checks: true`, `fix_reviews: true`, `replies: all`. `learning.lessons: ask`.
-Agents: new shape `model: sonnet, effort: high`; old shape `inherit` (None).
+Agents: `model: sonnet, effort: high`.
 Limits: `fix_rounds 2` (1..3), `check_tries 3` (1..10), `push_back 1` (0..3),
-`helpers_at_once 3` (0..20, old `agents.max`), `run_hours 6` (1..48).
-Old `auto.rounds` is `fix_rounds`, old `auto.pr` is `land.open_as`, old `comments.ignore/keep`
-is `land.ignore/keep`.
+`helpers_at_once 3` (0..20), `run_hours 6` (1..48).
 
 Knowledge with nothing listed: project level, `docs/` next to `_chopchop/` when it is a folder.
 Repo level, the repo's `docs/`, `README.md`, `CLAUDE.md`, `AGENTS.md` that exist. Listed paths
-are returned whether or not they exist. Old shape: a repo's `style` files are its knowledge.
+are returned whether or not they exist.
 
 ### 3.2 YAML gotcha
 
@@ -259,7 +238,7 @@ A stream edits only its own files. Where a file is shared, the functions are spl
 | A foundation | `chopchoplib/`: `layout.py`, `config.py`, `features.py`, `stage.py`, `tasks.py`, `specdata.py`, `designdoc.py`, `options.py`, `diagrams.py`, `systemmap.py`, `requirements.py`, `board.py`, `changes.py`, `lists.py`, `helpers.py`, `events.py`, and the small ones nobody else names (`plain.py`, `cite.py`, `mdhtml.py`, `reviewed.py`). The stories copies (`skills/stories/scripts/chopchoplib/*`). Skills `tasks`, `run`, `factory` (new), `stories`, `design`, `diagram`, `spec`, `learn`, `code`, `list`, `init`, `update`. Agents `architect.md`, `explorer.md`, `reviewer.md`. The `user-invocable` line in every SKILL.md frontmatter. |
 | B git model | `chopchoplib/gitops.py`, a new `chopchoplib/worktrees.py`. The branch and PR functions named below in `tasks`, `code` and `auto`. |
 | C triage | Skill `groom` (all of it), `agents/groomer.md`. |
-| D rules and review | `chopchoplib/review.py`, `chopchoplib/guidelines.py`, a new `chopchoplib/rules.py`. Skill `review`. The brief and pack functions named below in `auto`. `agents/code-reviewer.md`, `agents/builder.md`. |
+| D rules and review | `chopchoplib/review.py`, a new `chopchoplib/rules.py`. Skill `review`. The brief and pack functions named below in `auto`. `agents/code-reviewer.md`, `agents/builder.md`. |
 | E land | Skill `comments` (with `commentslib/` and `SCHEMA.md`), a new skill `land`, `agents/triager.md`. |
 | F proof | Skill `check`, a new `chopchoplib/proof.py`, a new spec match agent (`agents/spec-checker.md`). |
 | G learning | A new skill `lessons`, a new `chopchoplib/lessons.py`, a new `agents/retro.md`. |
@@ -276,7 +255,7 @@ New evals go in `evals/<stream-name>-*`, owned by the stream that adds them.
 
 | Stream | Functions |
 | --- | --- |
-| B | `make_plan` (branches, repo paths, base), `open_build_branch`, `cmd_start`, `own_pending`, `cmd_commit`, `cmd_finish`, `cmd_pr`, `cmd_close`, `earlier_pr`, `pr_text` |
+| B | `make_plan` (branches, repo paths, base), `cmd_start`, `own_pending`, `cmd_commit`, `cmd_finish`, `cmd_pr`, `cmd_close`, `earlier_pr`, `pr_text` |
 | D | `write_brief`, `cmd_review`, `write_fix`, `ask_fix`, `fixed_count`, `cmd_sort`, `review_notes`, `known_risks`, `assumptions`, `read_report` |
 | A | everything else: `emit`, `settings`, `ids`, `q`, `Run`, `open_run`, `read_verify`, `order`, `plan_lines`, `cmd_plan`, `skip`, `pick_next`, `cmd_next`, `stop`, `waves`, `wave_ended`, `task_subject`, `ids_or_paths`, `cmd_stop`, `revive`, `write_retry`, `cmd_retry`, `feature_title`, `list_notes`, `next_step`, `cmd_status`, `build_parser`, `main`, the constants |
 
@@ -296,7 +275,7 @@ and `rules.pr_notes(reports)` (D) for the `should` notes. Until those exist it l
 Times are local, like `2026-12-03T10:00:00`. Paths inside the data are `repo/path` or
 `repo/path:line`. Every file has a `version`.
 
-### 5.1 Triage result (C writes, A reads): `layout.triage_json` in v2
+### 5.1 Triage result (C writes, A reads): `layout.triage_json`
 
 ```json
 {"version": 1, "updated": "2026-12-03T10:00:00", "mode": "locked",
@@ -321,7 +300,7 @@ Times are local, like `2026-12-03T10:00:00`. Paths inside the data are `repo/pat
 - `size`: `small`, `medium`, `large`. `has_states`: bool, recorded only.
 - `ready`: true when no story is `clash` or `unclear`. An answer moves the story to another verdict.
 - `questions[].ask`: `dev` or `ba`. `state`: `open`, `answered`, `assumed`, `to_ba`.
-- `scope.md` front matter (same rules as `brief.md` today): `status` (`draft`, `approved`),
+- `scope.md` front matter: `status` (`draft`, `approved`),
   `approved_by`, `approved_on`, `changed_since_approval`, `size`.
 
 ### 5.2 Rules matcher (D builds `chopchoplib/rules.py`)
@@ -469,39 +448,29 @@ Nobody else writes it.
 
 ### 5.8 Event kinds (`events.KINDS`)
 
-Existing: `groom question answer brief design spec tasks approve run build review fix commit stop
+Existing: `groom question answer design spec tasks approve run build review fix commit stop
 push pr comment triage reply merge done note list`. New: `intake` (C, A), `scope` (C), `worktree`
 (B), `rule` (D), `proof` (F), `land` (E), `check` (E, a CI check), `lesson` (G), `drop` (A).
 An entry is `{"ts", "kind", "text", ...extra}`; extras are free (for example `task`, `repo`, `pr`).
 
 ## 6. The stage machine
 
-### 6.1 Today
+### 6.1 The reader
 
 `stage.read(feature)` reads only files and returns one dict: `stage`, `waiting_on`, `waiting`
 (one sentence), `next` (`{"skill", "args", "say"}`), `steps`, `docs`, `status`, `tasks`, `auto`,
-`comments`, `prs`. It keeps no state. The order of checks:
+`comments`, `prs`, and the keys named at the top of this file. It keeps no state. `status` has
+`scope`, `design`, `spec`, `scope_ok`, `design_ok`, `spec_ok`, `design_reviewed`,
+`spec_reviewed`, `reviewed_by`. The stages and their order are in 6.2.
 
-```
-groom  no brief.md yet          -> chopchop/you/ba, skill groom
-brief  brief not approved       -> you, say "approve the brief"
-design no design.md, changes-needed, or not approved/reviewed -> chopchop (skill design) or lead
-spec   no spec.json or draft    -> chopchop, skill spec; not approved/reviewed -> you
-tasks  no tasks                 -> chopchop, skill tasks
-build  open tasks               -> chopchop (skill auto) or you (a task stopped)
-prs    built, no PR / comments  -> chopchop or you (skills auto, comments) or reviewers
-done   every task done
-```
-
-A legacy feature (a design but no brief and no grooming) skips groom and brief.
-`chopchop_factory.py --where` prints the stage; `--approve REF brief|design|spec --by Name` calls the
+`chopchop_factory.py --where` prints the stage; `--approve REF scope|design|spec --by Name` calls the
 gate's own script: groom (`--approve`), design (`--approve --result`), spec (`--approve`).
 
 ### 6.2 Factory stations (A builds this in milestone 2)
 
-v2 `stage` values, in order: `intake`, `triage`, `design`, `spec`, `build`, `proof`, `land`, `done`.
-Gates: `scope` (end of triage), `design`, `spec`. v1 features keep today's names and order.
-`tasks` becomes the first part of `build` in v2 (`next` is the tasks skill when there are none).
+`stage` values, in order: `intake`, `triage`, `design`, `spec`, `build`, `proof`, `land`, `done`.
+Gates: `scope` (end of triage), `design`, `spec`.
+`tasks` is the first part of `build` (`next` is the tasks skill when there are none).
 The gate owner comes from `cfg.gate(doc, "factory", size)`, with `size` from the triage result:
 
 - `you` or `lead`: the stage waits on that person. Approval: `--approve REF scope|design|spec`.
@@ -521,15 +490,15 @@ None while its file does not exist. A station is on when its code is installed
 | lessons (G) | `lessons_view(ws, fl, cfg)`: counts `{candidate, proposed, taken, dropped}` | `lessons/inbox/*.json` with this `feature` | `proposed` is 0, or `cfg.lessons()` is not `ask` | at `done`: `{"skill": "lessons", "args": "<n>"}`, who you |
 
 Order after build: all tasks committed -> proof (when the reader says it is not passed) -> land
-(when `land.json` exists; else today's `prs` logic from `auto.json` and `work/comments/`) ->
+(when `land.json` exists; else the PR logic from `auto.json` and `work/comments/`) ->
 done. A station's skill writes its file in the shape of section 5; it never edits `stage.py`.
 The factory script asks `stage.read()` and runs `next`; it never decides a step on its own.
 
 ## 7. Milestones
 
 - A milestone 1 (done, dfe2f3f): `layout.py`, `config.load()`, this file.
-- A milestone 2 (done): A's scripts move to the API, `init` writes the new shape and moves v1
-  to v2, `skills/factory/`, the stage readers of section 6.3, helper skills hidden.
+- A milestone 2 (done): A's scripts move to the API, `init` writes the new config,
+  `skills/factory/`, the stage readers of section 6.3, helper skills hidden.
 - Other streams start from milestone 1 and move their own scripts.
 - Streams B to H (done): merged on `feature/factory` (344e9f3). What is worth keeping from their notes is in `NOTES.md`.
 - Integration (I1 core fixes, I2 dashboard, docs and evals): after the merge.

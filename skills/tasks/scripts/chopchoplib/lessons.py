@@ -799,7 +799,7 @@ def _ts(text):
         return None
 
 
-GATE_OF = {"brief": "scope", "scope": "scope", "groom": "scope", "design": "design", "spec": "spec"}
+GATE_OF = {"scope": "scope", "groom": "scope", "design": "design", "spec": "spec"}
 CHANGE_RE = re.compile(r"asked for changes|changes needed|changes-needed|change asked at the|notes on the scope", re.I)
 
 

@@ -1,4 +1,4 @@
-"""The new git model end to end: a two-repo v2 feature built in worktrees, one draft PR per repo into the
+"""The git model end to end: a two-repo feature built in worktrees, one draft PR per repo into the
 base branch. Local repos with bare remotes and a fake gh on PATH. No network."""
 
 import contextlib
@@ -205,7 +205,8 @@ class WorktreeFlowTest(Base):
         for name in self.repos:
             self.assertEqual(git(self.tree(name), "branch", "--show-current"), BRANCH)
         plan = features.read_front_matter(self.fdir / "tasks" / "plan.md")
-        self.assertEqual((plan["feature_branch"], plan["git_model"], plan["base_branch"]), (BRANCH, "worktree", "dev"))
+        self.assertEqual((plan["feature_branch"], plan["base_branch"]), (BRANCH, "dev"))
+        self.assertNotIn("git_model", plan)
         self.assertIn("exists", self.tasks("--branch", "1", "--create"))  # safe twice
         self.assertEqual(git(self.root / "app.git", "branch", "--list", BRANCH), "")  # pushed only when the PR opens
 
@@ -217,7 +218,8 @@ class WorktreeFlowTest(Base):
         out = self.auto("--start")
         self.assertIn("Worktree: resumed %s in app" % BRANCH, out)
         st = self.state()
-        self.assertEqual((st["git_model"], st["pr_into"], st["options"]["pr"]), ("worktree", "dev", "draft"))
+        self.assertEqual((st["pr_into"], st["options"]["pr"]), ("dev", "draft"))
+        self.assertTrue(all(r["worktree"] for r in st["repos"].values()))
         self.assertEqual(st["repos"]["app"]["path"], str(self.tree("app")))
         self.assertEqual(st["repos"]["app"]["build_branch"], BRANCH)
 
@@ -329,23 +331,6 @@ class WorktreeFlowTest(Base):
         log = git(self.root / "web.git", "log", "--format=%s", BRANCH)
         self.assertIn("their fix", log)  # never overwritten
         self.assertIn("T01", log)
-
-
-class OldModelTest(Base):
-    def test_a_v2_feature_already_in_flight_with_a_build_branch_stays_on_it(self):
-        self.tasks("--branch", "1", "--create")
-        plan = self.fdir / "tasks" / "plan.md"
-        meta, body = features.parse_front_matter(plan.read_text())
-        meta.pop("git_model")
-        plan.write_text(features.render_front_matter(meta) + body)
-        for p in self.repos.values():  # what an older run left behind: the build branch, and no worktree
-            git(p, "branch", "feature/PAY-1/build", "dev")
-        worktrees.cleanup(self.ws, self.feature, self.repos)
-        for p in self.repos.values():
-            git(p, "push", "-q", "origin", "dev:refs/heads/%s" % BRANCH)
-        out = self.auto("--plan")
-        self.assertIn("Repo:     web · resume feature/PAY-1/build from %s" % BRANCH, out)
-        self.assertIn("into %s. Never into dev." % BRANCH, out)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# spec/spec.json
+# work/spec.json
 
 The facts of the spec. You write it. The script checks it, writes 13 sections of spec.md from
 it, and `/chopchop:tasks` cuts the tasks from it. A full, real example is
@@ -70,12 +70,12 @@ Each package becomes one task: one repo, one PR.
 | `copy` | `[{"cite", "why", "change"}]`: the closest existing code, as `repo/path:12-17@abc1234`. |
 | `reuse` | `[{"name", "does", "cite"}]`: existing methods and types to call. The name must be in the cited lines. |
 | `sketch` | `[{"file", "code"}]`: new code in the repo's style. `file` is one of the package's files. |
-| `tests` | At least one: `{"name", "level", "file", "proves", "rules", "failures"}`. `level` is `unit` or `integration`. `failures` names failure answers of design/flow.json, such as `2.twice`. |
+| `tests` | At least one: `{"name", "level", "file", "proves", "rules", "failures"}`. `level` is `unit` or `integration`. `failures` names failure answers of work/design/flow.json, such as `2.twice`. |
 | `run` | `{"command", "expect"}`: how to run this package's tests. |
 | `do_not` | What this package must not touch. |
 | `forbid` | Optional: more code names this package may not use, on top of its repo's. |
 
-Every failure answer in design/flow.json needs a test, a journey or a manual check that names
+Every failure answer in work/design/flow.json needs a test, a journey or a manual check that names
 it in `failures`, unless a person accepted it as a risk.
 
 ## journeys
@@ -122,7 +122,7 @@ The script writes it. Do not edit it by hand.
 | 6 Repos and files | `packages[].files`, with the file map |
 | 7 Fit the existing code | `repos`, `packages[].copy` (with the real lines), `packages[].reuse` |
 | 9 Contracts | `contracts` |
-| 11 Errors and failure cases | design/flow.json and the tests that name each failure |
+| 11 Errors and failure cases | work/design/flow.json and the tests that name each failure |
 | 14 Work packages | `packages` |
 | 15, 16 Unit and integration tests | `packages[].tests` |
 | 17 End-to-end journeys | `journeys` |

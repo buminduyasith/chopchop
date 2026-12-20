@@ -1,6 +1,6 @@
 """The system map: every repo, API, event, table and outside system, and how they connect.
 
-It lives in _chopchop/system/system-map.json. Helpers (explorers) read the code and send an
+It lives in _chopchop/notes/system-map.json. Helpers (explorers) read the code and send an
 update per repo. The script checks it, merges it and writes system-map.md for people.
 
   {"version": 1, "updated": "...",
@@ -44,7 +44,7 @@ MAX_CHANGED = 200
 
 
 def path_of(ws):
-    """notes/system-map.json, or v1 system/system-map.json when only that exists (layout.py)."""
+    """notes/system-map.json (layout.py)."""
     return layout.workspace(ws).system_map_json
 
 

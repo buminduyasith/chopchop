@@ -26,7 +26,6 @@ class ExampleConfig(unittest.TestCase):
         self.cfg = config.load(EXAMPLE)
 
     def test_it_loads_with_no_problem(self):
-        self.assertEqual(self.cfg.shape, "new")
         self.assertEqual((self.cfg.errors, self.cfg.warnings), ([], []))
         self.assertEqual(self.cfg.project_name(), "payments")
         self.assertEqual(self.cfg.base_branch(), "dev")
@@ -125,7 +124,7 @@ class EvalSuites(unittest.TestCase):
                                  text=True, cwd=str(root))
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
         ws = root / "_chopchop"
-        self.assertEqual(config.load(ws).shape, "new")
+        self.assertEqual(config.load(ws).errors, [])
         return ws
 
     def test_the_factory_scaffolds(self):
@@ -133,7 +132,7 @@ class EvalSuites(unittest.TestCase):
         self.assertEqual(features.all_features(ws), [])
         ws = self.stage_at("scope-gate")
         st = stage.read(features.resolve(ws, "1"))
-        self.assertEqual((st["layout"], st["stage"], st["gate"], st["waiting_on"]), (2, "triage", "scope", "you"))
+        self.assertEqual((st["stage"], st["gate"], st["waiting_on"]), ("triage", "scope", "you"))
         self.assertTrue((ws / "features" / "001-PAY-120-refunds-for-card-payments" / "scope.md").is_file())
         ws = self.stage_at("land")
         f = features.resolve(ws, "1")

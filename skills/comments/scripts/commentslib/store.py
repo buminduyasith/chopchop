@@ -1,7 +1,7 @@
 """Where the review comments of a feature (or of one loose PR) live, and how to find the right one.
 
   <feature>/work/comments/              prs.json  threads.json  triage.json  pack.md  replies.md  fix/
-  <feature>/comments.md                 the report people read (v2: <feature>/work/comments.md)
+  <feature>/work/comments.md            the report people read
   _chopchop/prs/<owner>-<repo>-<n>/     the same, for a PR that belongs to no feature
 """
 
@@ -160,9 +160,8 @@ class Store:
     def __init__(self, ws, root, feature=None):
         self.ws, self.root, self.feature = Path(ws), Path(root), feature
         self.dir = comments_dir(self.root)
-        fl = layout.feature(self.root)
-        # v1 and loose PRs: comments.md on top. v2: work/comments.md (land.md is the land report there)
-        self.report = fl.work / REPORT if fl.is_v2 else self.root / REPORT
+        # a feature: work/comments.md (land.md is the land report). A loose PR: comments.md on top
+        self.report = layout.feature(self.root).work / REPORT if feature is not None else self.root / REPORT
         self.reload()
 
     def reload(self):
@@ -195,8 +194,9 @@ class Store:
     @property
     def title(self):
         if self.feature:
-            for doc in ("requirements/brief.md", "design/design.md", "spec/spec.md"):
-                title = features.read_front_matter(self.root / doc).get("title")
+            fl = layout.feature(self.root)
+            for doc in (fl.scope, fl.design, fl.spec):
+                title = features.read_front_matter(doc).get("title")
                 if title:
                     return str(title)
             return str(self.feature.meta.get("title") or self.feature.slug.replace("-", " "))
@@ -276,7 +276,7 @@ def stored_prs(root):
 
 
 def feature_branches(feature):
-    """The feature branch and the build branches of a feature, plus the head branches of its PRs."""
+    """The feature branch of a feature, the branch each repo was built on, and the head branches of its PRs."""
     names = set()
     auto = read_json(layout.feature(feature).auto)
     if isinstance(auto, dict):

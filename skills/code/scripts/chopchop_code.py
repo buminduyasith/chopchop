@@ -4,14 +4,14 @@
 Usage
   chopchop_code.py                          tasks you can start now (same as --ready)
   chopchop_code.py T02 --preview            look: everything about T02, changes nothing (also: T02 alone)
-  chopchop_code.py T02 --start              claim T02 (in-progress) and create or resume its branch
+  chopchop_code.py T02 --start              claim T02 (in-progress) and make or resume the feature's worktree
   chopchop_code.py T02 --verify             run the repo's build, lint and test commands
   chopchop_code.py T02 --log --change "amounts are cents" [--why "..."] [--affects T03,T05]
   chopchop_code.py --done T02               mark T02 done (only a person decides this)
   chopchop_code.py --profile payments-api [--refresh | --confirm]   show, draft or confirm how a repo works
 
-Pushing and opening the PR are done with what the team already uses. When the PR is open,
-record it with tasks: chopchop_tasks.py --set T02 in-review --pr <url>.
+There is no task branch: every task is committed on the feature branch, in the feature's worktree
+of its repo. The auto skill pushes the branch and opens one PR per repo when every task is built.
 
 Options: --feature REF (when the task id is in more than one feature), --force (start although
 dependencies are not done), --take (take over a task someone else owns), --json, --workspace PATH.
@@ -37,7 +37,7 @@ sys.path.insert(0, str(TASKS_SCRIPTS))
 
 import chopchop_tasks  # noqa: E402
 from codelib import changes, profile  # noqa: E402
-from chopchoplib import events, features, gitops, guidelines, layout, worktrees  # noqa: E402
+from chopchoplib import events, features, gitops, layout, worktrees  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, load_config  # noqa: E402
@@ -110,17 +110,17 @@ def repo_of(ws, cfg, name):
 
 
 def work_path(ws, cfg, feature, name):
-    """(path, options) of a repo for a feature: the feature's worktree when there is one (the new
-    git model), else the user's checkout. Stream B."""
+    """(path, options) of a repo for a feature: the feature's worktree when there is one, else the
+    user's checkout (before the worktree is made)."""
     path, options = repo_of(ws, cfg, name)
     return worktrees.work_path(ws, feature, name, path), options
 
 
 def style_files(path, options, ws):
-    """The repo's own code style files from chopchop.yaml (repos.<name>.style), in the order given.
+    """The repo's own code style files from chopchop.yaml (repos.<name>.knowledge), in the order given.
 
     A path is absolute, relative to the repo, or relative to _chopchop/ (for example
-    styles/payments-api.md made by init). Returns [{"file", "path", "exists"}]."""
+    notes/payments-api-style.md made by init). Returns [{"file", "path", "exists"}]."""
     raw = options.get("style")
     items = raw if isinstance(raw, list) else [raw] if raw else []
     out = []
@@ -178,11 +178,10 @@ def context(ws, cfg, feature, task):
     conf = chopchop_tasks.as_config(cfg, ws)
     fl = layout.feature(feature)
     plan, _ = chopchop_tasks.read_plan(feature, cfg)
-    patterns = chopchop_tasks.patterns_of(conf, ws)
     all_tasks = tasklib.load_tasks(fl.tasks_dir)
     by_id = {t.id: t for t in all_tasks}
     name = str(task.get("repo") or "")
-    path, options = work_path(ws, cfg, feature, name)  # stream B: the worktree when there is one
+    path, options = work_path(ws, cfg, feature, name)
     is_repo = gitops.is_repo(path)
     meta, _ = profile.load(ws, name)
     log = tasklib.read_changelog(fl.tasks_dir / tasklib.CHANGELOG_FILE)
@@ -194,7 +193,7 @@ def context(ws, cfg, feature, task):
         "me": who, "wave": task.get("wave"), "size": task.get("size"),
         "touches": tasklib.as_list(task.get("touches")), "stories": tasklib.as_list(task.get("stories")),
         "pr": task.get("pr"), "feature": feature.name, "task_file": str(task.path),
-        "layout": fl.version, "design_dir": str(fl.design_dir),
+        "design_dir": str(fl.design_dir),
         "design": str(fl.design) if fl.design.is_file() else None,
         "spec": str(fl.spec) if fl.spec.is_file() else None,
         "requirement": str(fl.requirement) if fl.requirement.exists() else None,
@@ -204,7 +203,6 @@ def context(ws, cfg, feature, task):
         "dirty": dirty_files(path) if is_repo else [],
         "base_branch": plan.get("base_branch") or chopchop_tasks.base_of(conf, ws),
         "feature_branch": plan.get("feature_branch"),
-        "task_branch": tasklib.task_branch_name(feature, task, patterns),
         "depends_on": [{"id": d, "title": by_id[d].get("title") if d in by_id else None,
                         "status": by_id[d].get("status") if d in by_id else "missing"}
                        for d in tasklib.as_list(task.get("depends_on"))],
@@ -218,7 +216,6 @@ def context(ws, cfg, feature, task):
                     "pr": (meta or {}).get("pr")},
         "guides": profile.guides(path) if is_repo else [],
         "style": style_files(path, options, ws),
-        "guidelines": guidelines.info(ws, conf if conf is not None else {}),
     }
     ctx["blockers"], ctx["warnings"] = check_start(ctx)
     return ctx
@@ -237,12 +234,12 @@ def check_start(ctx):
         blockers.append("The feature branch is not created yet. Run the tasks skill --branch first.")
     if not ctx["repo_ok"]:
         blockers.append("%s is not a git repo. Fix its path in chopchop.yaml." % ctx["repo_path"])
-    if ctx["dirty"] and ctx["current_branch"] != ctx["task_branch"]:
+    if ctx["dirty"]:
         blockers.append("%s has uncommitted changes on %s: %s. Commit or stash them first."
                         % (ctx["repo"], ctx["current_branch"], ", ".join(ctx["dirty"][:5])))
     missing = [s["file"] for s in ctx["style"] if not s["exists"]]
     if missing:
-        blockers.append("Style file %s from chopchop.yaml (repos.%s.style) is not in the repo. Fix the path."
+        blockers.append("Style file %s from chopchop.yaml (repos.%s.knowledge) is not in the repo. Fix the path."
                         % (", ".join(missing), ctx["repo"]))
     if not ctx["profile"]["exists"] and not ctx["profile"]["known"]:
         warnings.append("No profile for %s yet. Run --profile %s." % (ctx["repo"], ctx["repo"]))
@@ -270,15 +267,14 @@ def context_lines(ws, ctx, preview=False):
              "Owner:    %s (you are %s)" % (ctx["owner"] or "nobody", ctx["me"]),
              "Repo:     %s at %s%s" % (ctx["repo"], rel(ws, ctx["repo_path"]),
                                        ", on branch %s" % ctx["current_branch"] if ctx["current_branch"] else ""),
-             "Branch:   %s <- from %s" % (ctx["task_branch"], ctx["feature_branch"] or "(no feature branch yet)"),
+             "Branch:   %s (no task branch: built in the feature's worktree)" % (
+                 ctx["feature_branch"] or "(no feature branch yet)"),
              "Depends:  %s" % deps,
              "Profile:  %s" % prof] + ([prs] if prs else []) + [
              "Style:    %s" % (", ".join(s["file"] for s in ctx["style"]) + " (from chopchop.yaml, always follow it)"
                                  if ctx["style"] else "not set in chopchop.yaml. Follow the code and the profile rules."),
-             "Rules:    %s" % guidelines.describe(ctx["guidelines"]),
              "Guides:   %s" % (", ".join(ctx["guides"]) or "none found"),
-             "Design:   %s%s" % (rel(ws, ctx["design"] if ctx.get("layout") == 2 and ctx.get("design")
-                                         else ctx["design_dir"]),
+             "Design:   %s%s" % (rel(ws, ctx["design"] or ctx["design_dir"]),
                                  " · story: %s" % rel(ws, ctx["requirement"]) if ctx["requirement"] else "")]
     for c in ctx["changes"]:
         lines.append("Change:   %s (from %s, %s): %s" % (c["id"], c["task"] or "?", c["date"] or "?",
@@ -286,9 +282,8 @@ def context_lines(ws, ctx, preview=False):
     if ctx["pr"]:
         lines.append("PR:       %s" % ctx["pr"])
     if preview and not ctx["blockers"]:
-        resume = ctx["status"] in ("in-progress", "in-review")
-        lines.append("Start:    will %s %s and set %s" % (
-            "resume" if resume else "create", ctx["task_branch"],
+        lines.append("Start:    will work on %s in the feature's worktree and set %s" % (
+            ctx["feature_branch"],
             "status in-progress" if ctx["status"] == "todo" else "nothing new (status stays %s)" % ctx["status"]))
     lines += ["Blocked:  %s" % b for b in ctx["blockers"]]
     lines += ["Warning:  %s" % w for w in ctx["warnings"]]
@@ -345,66 +340,11 @@ def cmd_start(args, ws):
     ctx = context(ws, cfg, feature, task)
     blockers = [b for b in ctx["blockers"]
                 if not (args.force and b.startswith("Waiting on")) and not (args.take and "is owned by" in b)]
-    if worktrees.model(feature) == worktrees.WORKTREE:
-        return start_in_worktree(args, ws, cfg, feature, task, ctx, blockers)
-    if blockers:
-        raise UsageError("Cannot start %s:\n  %s" % (task.id, "\n  ".join(blockers)))
-    path, fb, tb = Path(ctx["repo_path"]), ctx["feature_branch"], ctx["task_branch"]
-    problem = gitops.safe_name(tb, ctx["base_branch"] or "")
-    if problem or tb == fb:
-        raise UsageError(problem or "The task branch must not be the feature branch.")
-
-    code, _, err = git(path, "fetch", "origin", fb)
-    if code != 0:
-        raise UsageError("Cannot fetch %s from origin in %s: %s" % (fb, ctx["repo"], err))
-    git(path, "fetch", "origin", tb)  # fine when it does not exist yet
-    remote_fb = "origin/%s" % fb
-    if ctx["current_branch"] == tb:
-        action = "already on"
-    elif gitops.local_branch_exists(path, tb):
-        git(path, "checkout", tb, check=True)
-        action = "switched to"
-    elif git(path, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + tb)[0] == 0:
-        git(path, "checkout", "-b", tb, "--track", "origin/" + tb, check=True)
-        action = "checked out"
-    else:
-        git(path, "checkout", "-b", tb, "--no-track", remote_fb, check=True)
-        action = "created"
-
-    merged = None
-    if action != "created" and git(path, "merge-base", "--is-ancestor", remote_fb, "HEAD")[0] != 0:
-        if dirty_files(path):
-            raise UsageError("%s has new commits, but the task branch has uncommitted changes. Commit them, "
-                             "then run --start again to bring them in." % fb)
-        code, out, err = git(path, "merge", "--no-edit", remote_fb)
-        if code != 0:
-            conflicts = git(path, "diff", "--name-only", "--diff-filter=U")[1].split()
-            git(path, "merge", "--abort")
-            raise UsageError("Merging the latest %s into %s conflicts in: %s. The merge was undone. A person "
-                             "must resolve this." % (fb, tb, ", ".join(conflicts) or err or out))
-        merged = fb
-
-    owner = ctx["me"] if (not ctx["owner"] or args.take) else KEEP
-    status = "in-progress" if ctx["status"] == "todo" else KEEP
-    old = set_status(ws, cfg, feature, task.id, status=status, owner=owner)
-    ctx = context(ws, cfg, feature, reload(feature, task.id))
-    events.log(feature, "build", "%s started by %s on %s." % (task.id, ctx["owner"] or ctx["me"], tb),
-               task=task.id, repo=ctx["repo"], by=ctx["owner"] or ctx["me"])
-    lines = ["Branch:   %s %s (in %s)" % (action, tb, ctx["repo"])]
-    if merged:
-        lines.append("Merged:   the latest %s into it" % merged)
-    lines.append("Status:   %s -> %s, owner %s" % (old, ctx["status"], ctx["owner"]))
-    if args.force and ctx["waiting_on"]:
-        lines.append("Warning:  started before %s is done. Code against the contracts and stub the rest."
-                     % ", ".join(ctx["waiting_on"]))
-    lines += [""] + context_lines(ws, ctx)
-    ctx.update({"branch_action": action, "merged": merged})
-    emit(args, ctx, lines)
-    return 0
+    return start_in_worktree(args, ws, cfg, feature, task, ctx, blockers)
 
 
 def start_in_worktree(args, ws, cfg, feature, task, ctx, blockers):
-    """The new git model: no task branch. The task is built on the feature branch, in the feature's
+    """No task branch: the task is built on the feature branch, in the feature's
     worktree of its repo. The worktree is made when it is not there, and brought up to date with
     what others pushed. The user's own checkout is never touched."""
     resume = ctx["status"] in ("in-progress", "in-review")
@@ -448,7 +388,7 @@ def start_in_worktree(args, ws, cfg, feature, task, ctx, blockers):
 def cmd_verify(args, ws):
     cfg = configlib.load(ws)
     feature, task = find_task(ws, args.task, args.feature)
-    path, _ = work_path(ws, cfg, feature, str(task.get("repo")))  # stream B: the worktree when there is one
+    path, _ = work_path(ws, cfg, feature, str(task.get("repo")))
     meta, _ = profile.load(ws, str(task.get("repo")))
     if meta is None:
         raise UsageError("No profile for %s, so chopchop does not know how to test it. Run --profile %s first."

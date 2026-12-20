@@ -31,32 +31,31 @@ Where the text says "stream" and a letter, read it as the part:
 ### API
 
 ```python
-from chopchoplib import layout, config as configlib, features, stage, migrate
+from chopchoplib import layout, config as configlib, features, stage
 
 w = layout.workspace(ws)            # Workspace: config, rules_all, rules_for(repo), rules_learned,
                                     # notes_dir, system_map_json/_md, repo_notes(repo), learned_notes,
                                     # team_decisions, lessons_inbox, lessons_log, worktree(feature, repo),
-                                    # features_dir, version, feature_dirs(), new_feature_dir(name)
+                                    # style_file(repo), features_dir, feature_dirs(), new_feature_dir(name)
 fl = layout.feature(folder)         # or feature.layout. requirement, scope, triage_notes, triage_json,
                                     # design, design_dir, options, architecture, flow, spec, spec_json,
                                     # tasks_dir, proof, proof_data, land, land_json, comments_dir,
                                     # review_report(tid), numbers, events, auto, dropped, workspace,
-                                    # gates, scope_gate, gate_doc(gate), documents(), version, is_v2
-layout.detect(folder); layout.feature_of(path)
+                                    # gates, gate_doc(gate), documents()
+layout.feature_of(path)
 
 cfg = configlib.load(ws)            # strict=False keeps defaults and lists cfg.errors
 cfg.base_branch(); cfg.tracker(); cfg.repos(); cfg.repo(name)   # Repo: path, knowledge,
                                     # listed_knowledge, checks, agents
 cfg.knowledge(repo=None); cfg.gate(doc, line, size); cfg.gates(); cfg.questions()
 cfg.review_policy(); cfg.reviewers(); cfg.proof(); cfg.land(); cfg.lessons()
-cfg.agent(role, repo=None); cfg.limit(name); cfg.branches(); cfg.dashboard(); cfg.auto_options()
+cfg.agent(role, repo=None); cfg.limit(name); cfg.branches(); cfg.dashboard()
 
 features.all_features(ws); features.new_folder(ws, number, key, title)
-stage.read(feature, cfg=None)       # stage, waiting_on, next, gate, gates, size, stages, layout, ...
+stage.read(feature, cfg=None)       # stage, waiting_on, next, gate, gates, size, stages, ...
 stage.paths(feature); stage.triage_size(feature); stage.SHORT_FORM
 stage.proof_view(fl), stage.land_view(fl), stage.lessons_view(ws, fl)   # the station readers
 stage.STATION_FILES                 # a station is on when its file exists; tests may patch it
-migrate.workspace_v1_to_v2(ws); migrate.feature_v1_to_v2(folder); migrate.needs_move(ws)
 ```
 
 CLI:
@@ -64,36 +63,30 @@ CLI:
 ```
 chopchop_factory.py --where ["text"] [--json] [--no-dashboard]
 chopchop_factory.py --list [--json]
-chopchop_factory.py --approve REF scope|brief|design|spec --by NAME [--result ...] [--note ...]
+chopchop_factory.py --approve REF scope|design|spec --by NAME [--result ...] [--note ...]
 chopchop_factory.py --reviewed REF GATE --by AGENT
 chopchop_factory.py --feedback REF GATE --note "..." [--by NAME]
 chopchop_factory.py --drop REF --why "..." [--by NAME]
-chopchop_init.py --write answers.json | --check | --move-to-v2 | --detect
+chopchop_init.py --write answers.json | --check | --detect | --style-skeleton NAME
 chopchop_design.py --scaffold [--size small|medium|large]   (default: the triage size)
 ```
 
 ### Decisions
 
-- **A v1 workspace stays v1 until init moves it.** New features in it are v1, and its notes and
-  system map stay in the v1 places. Otherwise the sample project that every stream's tests use
-  would turn v2 halfway, and scripts not moved yet would break. `init --move-to-v2` (or
-  `migrate.workspace_v1_to_v2` in a test) makes it v2.
-- **v2 marks win in `layout.detect`.** A stray `requirements/` folder made by a script that still
-  builds v1 paths never turns a v2 feature into v1.
-- **v2 places for files the plan did not name:** triage notes `work/triage.md`, triage state
+- **Places for files the plan did not name:** triage notes `work/triage.md`, triage state
   `work/triage/`, design data and `options.md` in `work/design/`, proof data
   `work/proof-data.json` (`work/proof.json` stays the spec's sign-offs), numbers `work/numbers.json`,
   review reports `work/reviews/<TID>.json`, dropped `work/dropped.json`.
-- **The old config never fails a run.** Its odd values are warnings, as before. The new shape is
-  strict: a wrong key or value stops every command with its line.
+- **The config is strict.** A wrong key or value stops every command with its line. A key of
+  the old config shape is an error that says to run the init skill.
 - **A station is on when its code is installed** (`stage.STATION_FILES`). Until then the feature
   moves as it does today, so the line works before streams E, F and G land.
 - **An `agent` gate** waits on an agent's review mark (`--reviewed`); **`none`** passes when the
   document exists. Small work with `small_work_skips_lead` gives the design gate to you.
 - **Gate feedback** goes through `--feedback` so it is logged and kept as a lesson candidate
   before the document's skill changes the document.
-- Init writes old settings that have no place in the new shape as comments, and says so
-  (`Dropped:`), so nothing is lost silently.
+- Init does not read a config in the old shape. It names each setting it drops
+  (`Dropped:`), so nothing is lost silently, and starts the new file from the defaults.
 
 ## Git model: worktrees, branches, PRs
 
@@ -111,7 +104,6 @@ chopchop_design.py --scaffold [--size small|medium|large]   (default: the triage
 | `sync(where, branch)` | "up to date", "no remote", "merged the latest origin/<branch>"; raises `gitops.GitError` on a conflict (merge undone) |
 | `remove(ws, feature, repo, repo_path=None)` | `{"status": removed\|gone\|kept\|failed}`. Keeps the branch. Keeps a dirty worktree |
 | `cleanup(ws, feature, repo_paths=None)` | **for stream E after a merge**: removes every worktree of the feature, keeps the branches |
-| `model(feature, auto_state=None, repo_paths=None, build_branch=None)` | `"worktree"` or `"build"` |
 
 `chopchoplib.gitops` (new): `push(path, branch)`, `recent_subjects(path)`, `commit_style(path)`
 (`{"conventional": True|False|None, "examples": [...]}`), `fit_subject(subject, style)`,
@@ -119,24 +111,23 @@ chopchop_design.py --scaffold [--size small|medium|large]   (default: the triage
 `open_pr(path, head, base, title, body_file, draft)`, `edit_pr_body(path, url, body_file)`.
 
 `chopchop_auto`: `merge_order(run)`, `pr_links(run, name)`, `record_pr(run, ws, name, url)`,
-`write_pr_file(run, name, done)`. `work/auto.json` in the worktree model has `git_model`,
-`pr_into`, and per repo `worktree: true`, `repo_path` (the user's checkout), `path` (the worktree).
+`write_pr_file(run, name, done)`. `work/auto.json` has `pr_into`, and per repo `build_branch`
+(the branch the run builds on: the feature branch), `worktree: true`, `repo_path` (the user's
+checkout) and `path` (the worktree).
 
 `chopchop_code.work_path(ws, cfg, feature, name)`: `(path, options)` for a task's repo.
 
 ### Decisions
 
-- The model is decided in this order: `auto.json` (a run that started one way stays that way),
-  then `git_model` in `plan.md`, then a v1 folder is `build`, then a build branch that already
-  exists in a repo is `build` (a v1 feature moved to v2 by init), else `worktree`.
-- In the worktree model the branch is not pushed when it is made, only when the PR opens.
-  `--no-push` has no effect there.
+- Every task is built on the feature branch, in the feature's worktree of each repo. There is
+  no other git model.
+- The branch is not pushed when it is made, only when the PR opens.
 - A branch checked out in another folder is refused with a clear message. `--force` worktrees
   (two checkouts of one branch) are never used.
 - Commit style: with fewer than 3 commits the style is unknown and the subject stays as the
   builder wrote it. A subject typed with `--message` is never changed.
 - PRs are opened with `gh` only. No `gh`, or `gh` fails: the run says so and a person opens it
-  (`--pr repo url`), as before. `auto.pr: push` still means a person opens them.
+  (`--pr repo url`), as before.
 - The PR file `work/auto/pr-<repo>.md` keeps the title on the first line; `pr-<repo>.body.md` is
   the text without it, for `gh`.
 - Template filling: headings that ask for a summary, testing or links get chopchop's parts;
@@ -151,19 +142,19 @@ chopchop_design.py --scaffold [--size small|medium|large]   (default: the triage
 
 All take `[REF] [--workspace PATH] [--json]`. Exit 0 ok, 1 not ready (scope), 2 bad input.
 
-| Command | What it does (v2) |
+| Command | What it does |
 | --- | --- |
 | `--prepare` | where triage stands, `next`, `tracker_changes`, `recheck`, helper settings, files |
 | `--findings DIR\|FILE` | merge the groomer reports (a folder of `<repo>.json` works), check, save |
 | `--questions dev\|ba\|all` | open questions; `ba` prints the list to paste |
 | `--answer Qn --text "..." [--by dev\|ba] [--assume] [--verdict fits\|extra]` | one answer |
 | `--answers FILE` | many answers; `{"id", "ask": "ba"}` hands one to the BA |
-| `--ask-ba Q1,Q2`, `--add-question --story ID --text ... --why ...`, `--round` | as v1 |
+| `--ask-ba Q1,Q2`, `--add-question --story ID --text ... --why ...`, `--round` | hand questions to the BA, add a question, count one interview round |
 | `--changed` | the stories changed in the tracker: open them again, reopen the gate |
-| `--scope` (or `--brief`) | start scope.md (refused while not ready), or check it |
+| `--scope` | start scope.md (refused while not ready), or check it |
 | `--approve "Name" [--note ...]` | the scope gate. The factory script calls this |
 | `--feedback "notes" [--by Name]` | notes on the scope: it is written again and approved again |
-| `--status`, `--mode locked\|open` | as v1 |
+| `--status`, `--mode locked\|open` | where triage stands, set the mode |
 
 Python, for the factory or the dashboard: `triage_cli.run(args, ws, feature, cfg)`,
 `triage_cli.start_idea(feature, text, title)`, `triage.load(fl)`, `triage.tech_words(text)`.
@@ -183,7 +174,7 @@ Python, for the factory or the dashboard: `triage_cli.run(args, ws, feature, cfg
   `changed_since_approval`, `hash`, `notes`.
 - `work/triage/reports/<repo>.json` and `work/triage/findings.json` (the merged reports).
 - Lesson candidates in `lessons/inbox/`, CONTRACTS 5.5, signal `answered_question`, lands in
-  `notes/learned.md`. Only for an answer a person gave, only for v2, never when
+  `notes/learned.md`. Only for an answer a person gave, never when
   `cfg.lessons()` is `off`.
 
 ### Events
@@ -193,7 +184,7 @@ for approval, notes, reopened), `question`, `answer`, and `approve` with `gate: 
 
 ### Decisions
 
-1. v2 lives in two new files next to the old script, so v1 stays as it was.
+1. Triage lives in `triage.py` and `triage_cli.py`, next to `chopchop_groom.py`.
 2. A question to the BA has `ask: ba` and `state: to_ba` from the start. `open` means it waits
    for the developer. So `open.dev` counts `open` and `open.ba` counts `to_ba`.
 3. An answer moves a story when its last open question closes: to `extra` when an answer cuts it
@@ -217,8 +208,8 @@ for approval, notes, reopened), `question`, `answer`, and `approve` with `gate: 
     database, column, JSON...) are errors. Rules without an example are a warning.
 11. Feedback is kept in `triage.json`. A note is done once `--scope` sees the body changed since
     the note. `--approve` refuses while a note is open.
-12. Helper settings for v2 come from `cfg.agent("groomer")` (analyst) and
-    `cfg.limit("helpers_at_once")`. An old-shape config keeps the `explorer` role as before.
+12. Helper settings come from `cfg.agent("groomer")` (analyst) and
+    `cfg.limit("helpers_at_once")`.
 
 ## Rules and review
 
@@ -261,7 +252,6 @@ when there are notes.
 - Two rules with the same id in one file is an error (with the line and a free id to use).
 - `rules.load` is strict (raises). The review and the brief use `strict=False`: a broken file is
   left out, named on a `Problem:` line and in the pack, and the review goes on.
-- The rules folder is read for an old config too, so a v1 workspace can add `rules/` and get it.
 - The builder brief matches rules against the task's `touches`: plain paths as they are, globs
   through `git ls-files`, plus probe paths for files that do not exist yet (`src/api/**` with a
   rule for `**/*.java` probes `src/api/x.java`). The probe shows as the touch glob.
@@ -272,17 +262,14 @@ when there are notes.
 - Extra reviewers run in round 1. In a later round only the ones that asked for a fix in the
   round before. Their finding ids get their name in front (`security-F1`). Model: the
   reviewer's own `agent`, else `cfg.agent("reviewer")`.
-- Base reviewer model: the old `auto.reviewer_model`, else `cfg.agent("code-reviewer", repo)`.
+- Base reviewer model: `cfg.agent("code-reviewer", repo)`.
 - Review report: only rules that matched a file are listed (a rule with no file was not checked,
   so it should not count as checked in proof). Findings are unique by reviewer, rule, file and
   text across rounds; ids `F1`, `F2`... in report order. `state`: fixed when a later round did not
   find it again, open when it is in the last round. The report is written after every sort,
   also when the task stops.
-- Lesson candidates `repeat_finding`: per repo and id, 3 tasks or more, once per feature. Only in
-  a v2 workspace (making `lessons/` would turn a v1 workspace into v2), and not when
-  `cfg.lessons()` is `off`. `lands_in` is `notes/<repo>.md`.
-- `guidelines.md` stays the old-config path. It shows as "Team guidelines" in the brief and pack,
-  as before.
+- Lesson candidates `repeat_finding`: per repo and id, 3 tasks or more, once per feature. Not
+  when `cfg.lessons()` is `off`. `lands_in` is `notes/<repo>.md`.
 
 ## Land
 
@@ -364,7 +351,7 @@ triager's own verdict), `fix`, `was`, `decided_by`. Readers can ignore all of th
 from chopchoplib import proof
 proof.pr_section(feature)    # str, the "### Proof" part for the PR text. None until the proof is done
 proof.load(feature)          # the proof data (CONTRACTS 5.6), or None
-proof.human_path(feature)    # proof.md (v2) or work/proof.md (v1)
+proof.human_path(feature)    # proof.md (layout.proof)
 proof.section(data)          # the PR part from a proof data dict
 proof.spec_items(spec)       # the items the spec match checks
 proof.rules_numbers(proof.review_reports(feature))   # {"checked", "broken", "fixed", "notes", "note_lines"}
@@ -384,20 +371,18 @@ chopchop_check.py <n> --proof --no-run | --again
 
 ### Decisions
 
-- **v1 proof file.** In v1 `layout.proof` is `check.md`, the design check. So a v1 proof goes to
-  `work/proof.md`, and `check.md` is never touched by `--proof`.
-- **v2 design check.** In v2 `proof.md` is the proof, so the design check report goes to
+- **Design check.** `proof.md` is the proof, so the design check report goes to
   `work/check.md`. Its design files are `design.md`, `work/design/options.md` and `spec.md`.
 - **Item ids.** Rules, contracts and journeys keep the spec's ids (`R-1`, `C-1`, `J1`). A file is
   `file:<repo>/<path>`, a test is `test:<repo>/<name>`.
 - **`spec_match.rounds`** is the number of spec match runs: 1 when clean, 2 after the extra round.
   `spec_match` is `null` when `proof.spec_match` is false.
 - **Where it builds.** The feature worktree (`layout.worktree`) when it exists. Else the repo path
-  of `auto.json` on its build branch (or feature branch), else the repo on its current branch.
+  of `auto.json` on its `build_branch` (the feature branch), else the repo on its current branch.
   The fix round only builds where that branch is checked out. It never switches branches.
   Otherwise the item is listed as not proved.
 - **The base** is `cfg.base_branch()`, else `auto.json` `base_branch`. `origin/<base>` is tried too.
-- **Checks** for the fix round and the test command: `repos.<name>.checks` (new config), else the
+- **Checks** for the fix round and the test command: `repos.<name>.checks`, else the
   front matter of the repo notes (`layout.repo_notes`, the code skill's profile).
 - **Fix round fails its checks, or the builder is blocked:** nothing is committed, the change is
   left in the repo for a person, and it is listed as not proved. No second try.
@@ -460,7 +445,7 @@ CLI: `chopchop_lessons.py [FEATURE] | --retro F [--write FILE] | --take ID... [-
    read by PyYAML and the built-in parser).
 5. **Notes:** `notes/learned.md` gets a `# Learned` head and one line per lesson.
    `notes/<repo>.md` gets a `## Learned` part (made at the end when missing); it uses
-   `layout.repo_notes`, so a v1 `repos/<repo>.md` is used when only that exists.
+   `layout.repo_notes`.
 6. **`config` and `team_docs`** are never written. `take` marks them taken and returns the
    suggestion; the CLI says "not written. Suggest to the user".
 7. **Log:** `lessons/log.md`, one line per yes or no, newest first, under a fixed header.
@@ -475,12 +460,12 @@ CLI: `chopchop_lessons.py [FEATURE] | --retro F [--write FILE] | --take ID... [-
 9. **Numbers:** `started` is the first event (else `auto.json` `started`). `ready` is the first
    `land`/`done` event with `state: ready|merged`, or a `merge` event, else `land.json`
    `updated` when its state is ready or merged. `questions_asked` is the length of
-   `triage_json.questions` (v1 `groom.json` too). `review_comments` from `land.json`: `real` is
+   `triage_json.questions`. `review_comments` from `land.json`: `real` is
    verdict `fix` or `part`; `per_pr` is null with no PRs. `fix_rounds` per task is review rounds
    after the first: the report's `rounds - 1`, else `auto.json` `round - 1` for reviewed tasks.
    `ci_failed_after_local` counts `land.json` checks with `state: fail` or `tries > 0`, not
    `flaky`. `gate_changes` counts events (not `approve`) whose text says "asked for changes" or
-   "changes needed", by the event's `gate` extra or its kind (`brief`/`groom` mean scope). A
+   "changes needed", by the event's `gate` extra or its kind (`groom` means scope). A
    missing or broken source gives null.
 10. **Trend** reads each feature's `numbers.json`, or computes it without writing. Averages skip
     nulls.
@@ -496,8 +481,8 @@ The home answer has `waiting` (the waiting list) and `lessons` (`{mode, open}`).
 
 `line` = `{stations: [{id, label, state, gate, who, parts?}], at, factory, waiting_on, waiting_who, part}`.
 Stations: intake, triage, design, spec, build, land. `state`: done, now, waiting, todo, skipped.
-`gate` on triage, design and spec: you, lead, agent, none (v2 from `cfg.gate(doc, "factory", size)`,
-size from the triage result; v1: you, lead, you). Build has `parts`: tasks, code, proof.
+`gate` on triage, design and spec: you, lead, agent, none (from `cfg.gate(doc, "factory", size)`,
+size from the triage result). Build has `parts`: tasks, code, proof.
 
 `/api/feature/<n>` adds: `paths` (`{requirement, scope, triage_notes, design, options, spec, proof,
 land}`: paths inside the feature folder), `scope` (5.1), `reviews` (`{task id: report}`, 5.3),
@@ -518,22 +503,18 @@ Public Python functions (in `dashlib.factory`): `line(row, fl, cfg, size, proof)
 
 ### Decisions
 
-1. **The line comes from `stage.read()`.** I map both the v2 stage values (CONTRACTS 6.2: intake,
-   triage, design, spec, build, proof, land, done) and the v1 ones (groom and brief to triage,
-   tasks to build, prs to land) to the six stations. `proof` is the last part of build. groom with
-   no requirement file is intake. A legacy feature (groom and brief skipped) shows intake and
-   triage as skipped.
-2. **Factory mark:** a feature is "factory" when it uses the v2 layout, or when `stage.read()` says
-   `line: "factory"`.
-3. **v1 looks as today.** v1 keeps its tab names (Brief, Tasks, Review), its document keys
-   (`brief`, `grooming`, `check`, `comments`) and has no Proof tab unless it has proof data. v2
-   says Scope, Build, Land. The tab ids in the URL did not change (`#/f/2/doc/brief`, `/tasks`,
-   `/review`), so old links work; `/proof` is new.
+1. **The line comes from `stage.read()`.** I map the stage values (CONTRACTS 6.2: intake,
+   triage, design, spec, build, proof, land, done) to the six stations. `proof` is the last part
+   of build.
+2. **Factory mark:** every feature is on the factory line (`line.factory` is true).
+3. **Tab names** are Scope, Build and Land. The tab ids `/tasks` and `/review` in the URL did not
+   change, so old links work; `/proof` is new.
 4. **Land replaces the Review tab when `land.json` exists.** The old comments view (work/comments,
-   the comments skill) still shows below it when it has threads, and alone for v1 features.
+   the comments skill) still shows below it when it has threads, and alone when there is no
+   `land.json`.
 5. **Waiting list kinds:** `gate` (you, the lead or the BA at triage, design or spec), `comment`
    (a `to_you` comment in land.json), `task` (a stopped task), `turn` (any other wait on a person,
-   like v1 review comments), `lesson` (a `proposed` lesson in `ask` mode). Each has `do` (one
+   like review comments in the comments skill), `lesson` (a `proposed` lesson in `ask` mode). Each has `do` (one
    sentence) and `say` (what to type). A feature with a `to_you` comment is not listed as a gate too.
 6. **Lesson proposals** are inbox files with `state: proposed`, shown only when
    `cfg.lessons()` is `ask`. `candidate` files are counted, not decided (the retro turns them

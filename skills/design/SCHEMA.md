@@ -1,10 +1,10 @@
 # Design files
 
 Four files carry the data. You (or a helper) write them. The script checks them, draws from
-them, and builds `design/options.md` and the generated blocks of `design/design.md`. Both are
+them, and builds `work/design/options.md` and the generated blocks of `design.md`. Both are
 Markdown and start with a Summary. The dashboard draws the two diagrams from the same files.
 
-## design/architecture.json and design/flow.json
+## work/design/architecture.json and work/design/flow.json
 
 The two diagrams. Their format, with a full example and the failure questions each message
 kind must answer, is in the diagram skill: `../diagram/references/format.md`.

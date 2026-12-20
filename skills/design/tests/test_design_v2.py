@@ -1,6 +1,4 @@
-"""The design script on a v2 feature: documents on top, machine files under work/.
-
-The sample project is built as v1, then moved to v2 with migrate, and the main flows run again."""
+"""The design script and the feature layout: documents on top, machine files under work/."""
 
 import json
 import sys
@@ -11,18 +9,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import test_design as v1  # noqa: E402  (puts the design and tasks scripts on the path)
+import test_design as base  # noqa: E402  (puts the design and tasks scripts on the path)
 import chopchop_design  # noqa: E402
-from chopchoplib import events, features, migrate  # noqa: E402
+from chopchoplib import events, features  # noqa: E402
 
 
 class V2Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        info = v1.sample(self.tmp.name)
+        info = base.sample(self.tmp.name)
         self.ws = info["workspace"]
         self.first = info["commits"]["payments-api"]["first"]
-        migrate.workspace_v1_to_v2(self.ws)
         self.feature = features.resolve(self.ws, "")
         self.folder = self.feature.path
         self.paths = chopchop_design.Paths(self.feature)
@@ -31,42 +28,42 @@ class V2Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def design(self, *argv, code=0):
-        return v1.run(chopchop_design.main, *argv, code=code, ws=self.ws)
+        return base.run(chopchop_design.main, *argv, code=code, ws=self.ws)
 
     def write_inputs(self, opts=None, body=None):
         self.design("--scaffold", "--size", "medium")
-        self.paths.options.write_text(json.dumps(opts or v1.options_json(self.first)))
-        self.paths.arch.write_text(json.dumps(v1.architecture()))
-        self.paths.flow.write_text(json.dumps(v1.flow()))
+        self.paths.options.write_text(json.dumps(opts or base.options_json(self.first)))
+        self.paths.arch.write_text(json.dumps(base.architecture()))
+        self.paths.flow.write_text(json.dumps(base.flow()))
         meta, _ = chopchop_design.read_design(self.paths)
-        chopchop_design.write_design(self.paths, meta, (body or v1.DESIGN_BODY).replace("{first}", self.first[:7]))
+        chopchop_design.write_design(self.paths, meta, (body or base.DESIGN_BODY).replace("{first}", self.first[:7]))
 
 
 class V2PathsTest(V2Base):
-    def test_the_feature_is_v2(self):
+    def test_the_feature_paths(self):
         self.assertEqual(self.folder.parent.name, "features")
-        self.assertTrue(self.feature.layout.is_v2)
+        self.assertEqual(self.feature.layout.folder.parent.name, "features")
         self.assertEqual(self.paths.design, self.folder / "design.md")
         self.assertEqual(self.paths.arch, self.folder / "work" / "design" / "architecture.json")
         self.assertEqual(self.paths.options_md, self.folder / "work" / "design" / "options.md")
-        self.assertEqual(self.paths.brief, self.folder / "scope.md")
-        self.assertEqual(self.paths.grooming, self.folder / "work" / "triage.md")
+        self.assertEqual(self.paths.scope, self.folder / "scope.md")
+        self.assertEqual(self.paths.triage_notes, self.folder / "work" / "triage.md")
 
-    def test_prepare_reads_the_v2_files(self):
+    def test_prepare_reads_the_files(self):
         d = json.loads(self.design("--prepare", "--json"))
         self.assertEqual(d["requirements"]["stories"], ["PAY-121", "PAY-122"])
         self.assertEqual(d["requirements"]["file"], str(self.folder / "requirement.md"))
         self.assertEqual(d["files"]["design"], str(self.folder / "design.md"))
-        self.assertEqual(d["files"]["brief"], str(self.folder / "scope.md"))
-        self.assertFalse(d["brief"]["exists"])
+        self.assertEqual(d["files"]["scope"], str(self.folder / "scope.md"))
+        self.assertFalse(d["scope"]["exists"])
         (self.folder / "scope.md").write_text(features.render_front_matter(
             {"title": "Refunds", "status": "approved", "approved_by": "Dana", "approved_on": "2026-11-14"})
             + "# Scope\n\n## Summary\n\n- Refunds for card payments.\n")
         (self.folder / "work").mkdir(exist_ok=True)
         (self.folder / "work" / "triage.md").write_text("# Triage\n\n## Summary\n\n- 3 questions, all answered.\n")
         text = self.design("--prepare")
-        self.assertIn("Brief:    %s (approved by Dana)." % (self.folder / "scope.md"), text)
-        self.assertIn("Grooming: %s." % (self.folder / "work" / "triage.md"), text)
+        self.assertIn("Scope:    %s (approved by Dana)." % (self.folder / "scope.md"), text)
+        self.assertIn("Triage:   %s." % (self.folder / "work" / "triage.md"), text)
         self.assertIn("payments-api", d["repos"])
 
 
@@ -90,7 +87,7 @@ class V2BuildTest(V2Base):
         out = self.design("--scaffold", "--size", "medium")
         self.assertIn(str(self.folder / "design.md"), out)
         self.assertTrue((self.folder / "design.md").is_file())
-        self.assertFalse((self.folder / "design").exists())  # no v1 folder in a v2 feature
+        self.assertFalse((self.folder / "design").exists())  # no design/ folder, the design is on top
         self.write_inputs()
         out = self.design("--build", code=1)
         self.assertIn("Blocks:   choice 1 not picked yet", out)
@@ -116,11 +113,11 @@ class V2BuildTest(V2Base):
         self.assertIn("approve", kinds)
         self.assertFalse((self.folder / "design").exists())
 
-    def test_failures_and_broken_flow_name_the_v2_file(self):
+    def test_failures_and_broken_flow_name_the_file(self):
         self.design("--scaffold")
         self.assertIn("No work/design/flow.json yet.", self.design("--failures", code=2))
         self.write_inputs()
-        fl = v1.flow()
+        fl = base.flow()
         fl["messages"][0]["to"] = "nowhere"
         self.paths.flow.write_text(json.dumps(fl))
         self.assertIn("work/design/flow.json has problems", self.design("--build", code=2))

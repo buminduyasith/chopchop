@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 import chopchop_auto  # noqa: E402  (puts the code and tasks scripts on the path)
 import chopchop_tasks  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
-from chopchoplib import features, migrate  # noqa: E402
+from chopchoplib import features  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 
@@ -42,7 +42,6 @@ class V2AutoTest(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.ws = Path(json.loads(out.stdout)["workspace"])
-        migrate.workspace_v1_to_v2(self.ws)
         self.feature = features.all_features(self.ws)[0]
         self.fl = self.feature.layout
         self.fl.work.mkdir(parents=True, exist_ok=True)
@@ -84,7 +83,7 @@ class V2AutoTest(unittest.TestCase):
         cfg = configlib.load(self.ws)
         s = chopchop_auto.settings(cfg)
         self.assertEqual(s, chopchop_auto.settings(cfg.raw))
-        self.assertEqual(s, {"rounds": 2, "pr": "draft", "reviewer_model": None, "pause": None})
+        self.assertEqual(s, {"rounds": 2, "pr": "draft", "reviewer_model": "sonnet"})   # agents.default
 
 
 if __name__ == "__main__":

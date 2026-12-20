@@ -237,14 +237,13 @@ class WorkspaceRulesTest(unittest.TestCase):
         out = run("--rules", "pay/x.py", "README.md", "--repo", str(self.repo), "--workspace", str(self.ws))
         self.assertIn("**all:R2** (should, `**/pay/**`): Amounts are in cents. Files: `pay/x.py`.", out)
 
-    def test_old_guidelines_still_reach_the_pack(self):
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: main\nrepos:\n  shop:\n    path: shop\n")
+    def test_a_guidelines_file_is_not_read(self):
         (self.ws / "guidelines.md").write_text("# Rules\n\n- Money is always in cents.\n")
         (self.repo / "app.py").write_text("def total(xs):\n    return sum(xs) + 0\n")
         run("--pack", "--repo", str(self.repo), "--workspace", str(self.ws))
         pack = (self.repo / ".git" / "chopchop-review" / "r1" / "pack.md").read_text()
-        self.assertIn("Team guidelines for every repo", pack)
-        self.assertIn("- **all:R1** (must, `**/*.py`)", pack)  # the rules folder is read for an old config too
+        self.assertNotIn("guidelines", pack.lower())
+        self.assertIn("- **all:R1** (must, `**/*.py`)", pack)  # the rules folder holds the team's rules
 
 
 if __name__ == "__main__":

@@ -4,18 +4,17 @@
 Usage
   chopchop_factory.py --where ["text"] [--json] [--no-dashboard]   what the text is, and the next step
   chopchop_factory.py --list [--json]                              every feature and who it waits for
-  chopchop_factory.py --approve REF scope|brief|design|spec --by "Name" [--result approved|conditions|changes] [--note "..."]
-  chopchop_factory.py --reviewed REF scope|brief|design|spec --by AGENT   an agent's review mark (never an approval)
+  chopchop_factory.py --approve REF scope|design|spec --by "Name" [--result approved|conditions|changes] [--note "..."]
+  chopchop_factory.py --reviewed REF scope|design|spec --by AGENT   an agent's review mark (never an approval)
   chopchop_factory.py --drop REF --why "..." [--by "Name"]          a person drops the feature
-  chopchop_factory.py --feedback REF scope|brief|design|spec --note "..." [--by "Name"]
+  chopchop_factory.py --feedback REF scope|design|spec --note "..." [--by "Name"]
                                                                    a person asks for changes at a gate
 
 "text" can be a feature (number, epic key, part of its name), a tracker key or link that is not
 here yet, or an idea in plain words. With no text: the only feature, or the list.
 
-A v2 feature moves along the line: intake, triage, design, spec, build, proof, land, done.
-A v1 feature (made by an older chopchop) keeps its steps: groom, brief, design, spec, tasks,
-build, review, done. Gates: scope (brief in v1), design and spec. Who says yes at each gate
+A feature moves along the line: intake, triage, design, spec, build, proof, land, done.
+Gates: scope, design and spec. Who says yes at each gate
 comes from chopchop.yaml (lines.factory.gates): you, lead, agent or none.
 This script only reads the files and says where things stand (chopchoplib/stage.py). The skills
 do the work.
@@ -52,8 +51,7 @@ from chopchoplib.config import CONFIG_FILE, ConfigError, find_workspace  # noqa:
 from chopchoplib.features import FeatureError  # noqa: E402
 
 DASHBOARD = SKILLS / "dashboard" / "scripts" / "chopchop_dashboard.py"
-SCRIPTS = {"brief": SKILLS / "groom" / "scripts" / "chopchop_groom.py",
-           "scope": SKILLS / "groom" / "scripts" / "chopchop_groom.py",
+SCRIPTS = {"scope": SKILLS / "groom" / "scripts" / "chopchop_groom.py",
            "design": SKILLS / "design" / "scripts" / "chopchop_design.py",
            "spec": SKILLS / "spec" / "scripts" / "chopchop_spec.py"}
 RESULTS = ["approved", "conditions", "changes"]
@@ -274,9 +272,8 @@ def cmd_where(args, ws):
         return 0
     cfg = configlib.load(ws)
     w = layout.workspace(ws)
-    if w.version == layout.V2:  # a workspace made another way still gets every folder (trial 2, row 12)
-        for d in (w.features_dir, w.rules_dir, w.notes_dir, w.lessons_inbox):
-            d.mkdir(parents=True, exist_ok=True)
+    for d in (w.features_dir, w.rules_dir, w.notes_dir, w.lessons_inbox):  # a workspace made another way
+        d.mkdir(parents=True, exist_ok=True)                                # still gets every folder (trial 2, row 12)
     text, flags = strip_flags(args.where or "")
     found = classify(ws, text)
     url = dashboard(ws, cfg, off=args.no_dashboard)
@@ -347,12 +344,11 @@ def cmd_approve(args, ws):
     ref, what = args.approve
     what = what.lower()
     if what not in SCRIPTS:
-        raise UsageError("Approve what? One of: scope, brief, design, spec (scope and brief are the same gate).")
+        raise UsageError("Approve what? One of: scope, design, spec.")
     name = (args.by or "").strip()
     if not name:
         raise UsageError("Who approves? Add --by \"Name\". A person decides, never chopchop.")
     feature = features.resolve(ws, ref)
-    what = gate_name(feature, what)
     script = SCRIPTS[what]
     if not script.is_file():
         raise UsageError("The %s skill is not installed next to run (%s)." % (what, script))
@@ -422,12 +418,12 @@ def cmd_feedback(args, ws):
     ref, what = args.feedback
     what = what.lower()
     if what not in SCRIPTS:
-        raise UsageError("Feedback on what? One of: scope, brief, design, spec.")
+        raise UsageError("Feedback on what? One of: scope, design, spec.")
     notes = [n for n in args.note or [] if n.strip()]
     if not notes:
         raise UsageError('Give the notes: --note "what to change" (can repeat).')
     feature = features.resolve(ws, ref)
-    gate = gate_name(feature, what)
+    gate = what
     for note in notes:
         events.log(feature, gate if gate in events.KINDS else "note", "Change asked at the %s gate: %s" % (gate, note),
                    by=(args.by or "").strip() or None, gate=gate, change=True, note=note)
@@ -440,24 +436,17 @@ def cmd_feedback(args, ws):
     return 0
 
 
-def gate_name(feature, what):
-    """brief and scope are one gate: its name in this feature's layout."""
-    if what in ("brief", "scope"):
-        return feature.layout.scope_gate
-    return what
-
-
 def cmd_reviewed(args, ws):
     """An agent's review mark on a gate's document. It passes an `agent` gate. It is never an approval."""
     ref, what = args.reviewed
     what = what.lower()
     if what not in SCRIPTS:
-        raise UsageError("Mark what? One of: scope, brief, design, spec.")
+        raise UsageError("Mark what? One of: scope, design, spec.")
     by = (args.by or "").strip()
     if not by:
         raise UsageError("Which agent reviewed it? Add --by AGENT, like --by chopchop:reviewer.")
     feature = features.resolve(ws, ref)
-    gate = gate_name(feature, what)
+    gate = what
     doc = feature.layout.gate_doc(gate)
     if not doc.is_file():
         raise UsageError("There is no %s yet (%s)." % (gate, doc))
@@ -495,7 +484,7 @@ def build_parser():
                                 epilog="\n".join(__doc__.split("\n")[2:]))
     p.add_argument("--where", nargs="?", const="", metavar="TEXT", help="a feature, a tracker key or link, or an idea")
     p.add_argument("--list", action="store_true", help="every feature and who it waits for")
-    p.add_argument("--approve", nargs=2, metavar=("REF", "WHAT"), help="a person approves: scope (brief), design or spec")
+    p.add_argument("--approve", nargs=2, metavar=("REF", "WHAT"), help="a person approves: scope, design or spec")
     p.add_argument("--reviewed", nargs=2, metavar=("REF", "WHAT"), help="an agent's review mark on scope, design or spec")
     p.add_argument("--drop", metavar="REF", help="a person drops the feature")
     p.add_argument("--feedback", nargs=2, metavar=("REF", "WHAT"), help="a person asks for changes at a gate")

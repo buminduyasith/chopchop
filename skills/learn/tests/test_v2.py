@@ -14,7 +14,6 @@ PLUGIN = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "scripts"))
 
 import chopchop_learn  # noqa: E402
-from chopchoplib import migrate  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 
@@ -34,7 +33,6 @@ class V2LearnTest(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.ws = Path(json.loads(out.stdout)["workspace"])
-        migrate.workspace_v1_to_v2(self.ws)
 
     def tearDown(self):
         self.tmp.cleanup()

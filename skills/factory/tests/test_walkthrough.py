@@ -575,7 +575,7 @@ class WalkthroughTest(Walk):
         out = self.run_script("groom", "--idea", idea, "--title", "Refund reason", "--name", "refund-reason")
         self.assertIn("Next:     --prepare 1", out)
         fl = self.fl()
-        self.assertTrue(fl.is_v2, fl.folder)
+        self.assertEqual(fl.folder.parent.name, "features", fl.folder)
         self.assertEqual(fl.folder.parent, self.ws / "features")
         self.assertTrue(fl.requirement.is_file())
         self.assertFalse((fl.folder / "requirements").exists())
@@ -1012,7 +1012,7 @@ class WalkthroughTest(Walk):
         self.run_script("groom", "--idea", "Let support change a refund reason later.", "--title", "Change reason",
                         "--name", "change-reason")
         second = features.resolve(self.ws, "2")
-        self.assertTrue(second.layout.is_v2)
+        self.assertEqual(second.layout.folder.parent.name, "features")
         from chopchoplib import rules
         match = rules.match(self.ws, "api", ["src/refund.py"], repo_path=self.repos["api"])
         learned = [r for r in match["rules"] if r["source"].endswith("learned.yaml")]

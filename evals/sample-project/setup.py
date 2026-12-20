@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Build the refunds sample project: 4 tiny git repos and a chopchop workspace.
 
+The workspace is the one init makes: chopchop.yaml (project, repos, branches), features/,
+rules/ (with the starter rules/all.yaml), notes/ and lessons/inbox/. The stories of PAY-120 are
+ingested as feature 001 (features/001-PAY-120-refunds-for-card-payments/requirement.md).
+
 Usage
   setup.py --to DIR          build it in DIR (must be empty or missing)
   setup.py --to DIR --json   also print the commits of each repo
@@ -27,6 +31,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE.parents[1]
 STORIES = PLUGIN / "skills" / "stories" / "scripts" / "chopchop_stories.py"
+sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
+
+from chopchoplib import layout, rules  # noqa: E402
 
 REPOS = {
     "payments-api": {
@@ -230,9 +237,13 @@ def build(target):
     ws = target / "_chopchop"
     ws.mkdir()
     (ws / "chopchop.yaml").write_text(
-        "team: payments\nbase_branch: main\n\nrepos:\n" +
-        "".join("  %s: %s\n" % (n, n) for n in REPOS) +
-        "\nbranches:\n  feature: \"feature/{key}-{slug}\"\n  task: \"feature/{key}/{task}-{slug}\"\n", encoding="utf-8")
+        "project:\n  name: payments\n  base_branch: main\n\nrepos:\n" +
+        "".join("  %s:\n    path: ../%s\n" % (n, n) for n in REPOS) +
+        "\nbranches:\n  feature: \"feature/{key}-{slug}\"\n", encoding="utf-8")
+    w = layout.workspace(ws)
+    for d in (w.features_dir, w.rules_dir, w.notes_dir, w.lessons_inbox):
+        d.mkdir(parents=True, exist_ok=True)
+    w.rules_all.write_text(rules.STARTER_RULES, encoding="utf-8")
     stories = target / "stories.json"
     stories.write_text(json.dumps(STORIES_JSON, indent=2), encoding="utf-8")
     out = subprocess.run([sys.executable, str(STORIES), "--ingest", str(stories), "--workspace", str(ws)],

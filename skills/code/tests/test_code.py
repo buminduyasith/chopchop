@@ -51,15 +51,16 @@ class Base(unittest.TestCase):
         git(self.repo, "push", "-q", "origin", "dev")
 
         self.ws.mkdir()
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\nrepos:\n  app:\n    path: %s\n" % self.repo)
+        (self.ws / "chopchop.yaml").write_text("project:\n  base_branch: dev\nrepos:\n  app:\n    path: %s\n" % self.repo)
         design = self.root / "design.md"
         design.write_text("# Design\n")
         self.tasks_cli("--new", str(design), "--name", "refunds")
-        self.tdir = self.ws / "001-refunds" / "tasks"
+        self.tdir = self.ws / "features" / "001-refunds" / "tasks"
         (self.tdir / "T01-contracts.md").write_text(task_text("T01", "contracts", wave=0, touches=["src/contract/**"]))
         (self.tdir / "T02-refund-api.md").write_text(task_text("T02", "refund-api", deps=["T01"], touches=["src/api/**"]))
         (self.tdir / "T03-ledger.md").write_text(task_text("T03", "ledger", deps=["T01"], touches=["src/ledger/**"]))
         self.tasks_cli("--branch", "1", "--create")
+        self.tree = self.ws / ".worktrees" / "001-refunds" / "app"   # every task of the feature is built here
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -80,15 +81,8 @@ class Base(unittest.TestCase):
         return features.read_front_matter(next(self.tdir.glob("%s-*.md" % tid)))
 
     def log(self):
-        """The activity log of this test (setUp adds one line of its own: the feature branch)."""
-        return [e for e in events.read(self.tdir.parent) if e["kind"] != "tasks"]
-
-    def commit_file(self, name, text, msg="T01 work"):
-        p = self.repo / name
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text)
-        git(self.repo, "add", name)
-        git(self.repo, "commit", "-q", "-m", msg)
+        """The activity log of this test (setUp adds lines of its own: the feature branch and its worktree)."""
+        return [e for e in events.read(self.tdir.parent) if e["kind"] not in ("tasks", "worktree")]
 
     def write_profile(self, **cmds):
         p = profile.path_for(self.ws, "app")
@@ -112,30 +106,29 @@ class StartTest(Base):
         out = self.cli("T02")
         self.assertIn("Blocked:  Waiting on T01", out)
         out = self.cli("T01", "-p")
-        self.assertIn("Start:    will create feature/001/T01-contracts and set status in-progress", out)
+        self.assertIn("Start:    will work on feature/001-refunds in the feature's worktree and set status in-progress", out)
+        self.assertIn("Branch:   feature/001-refunds (no task branch: built in the feature's worktree)", out)
         self.assertIn("Warning:  No profile for app yet", out)
         self.assertEqual(self.meta("T01")["status"], "todo")
         self.assertEqual(git(self.repo, "branch", "--show-current"), "dev")
 
-    def test_start_claims_and_branches(self):
+    def test_start_claims_in_the_worktree(self):
         out = self.cli("T01", "--start")
-        self.assertIn("Branch:   created feature/001/T01-contracts", out)
+        self.assertIn("Worktree: resumed on feature/001-refunds (in app, %s)" % self.tree.resolve(), out)
         self.assertIn("Status:   todo -> in-progress, owner dev-a", out)
-        self.assertEqual(git(self.repo, "branch", "--show-current"), "feature/001/T01-contracts")
-        self.assertEqual(git(self.repo, "rev-parse", "HEAD"), git(self.repo, "rev-parse", "origin/feature/001-refunds"))
+        self.assertEqual(git(self.repo, "branch", "--show-current"), "dev")  # the user's checkout stays
+        self.assertEqual(git(self.repo, "branch", "--list", "feature/001/*"), "")  # no task branch
         meta = self.meta("T01")
         self.assertEqual((meta["status"], meta["owner"]), ("in-progress", "dev-a"))
         self.assertIn("In progress **1**", (self.tdir / "status.md").read_text())
-        self.assertIn("already on", self.cli("T01", "--start"))
         first = self.log()[0]
         self.assertEqual((first["kind"], first["text"], first["task"], first["repo"], first["by"]),
-                         ("build", "T01 started by dev-a on feature/001/T01-contracts.", "T01", "app", "dev-a"))
+                         ("build", "T01 started by dev-a on feature/001-refunds, in the worktree.", "T01", "app", "dev-a"))
 
     def test_start_blockers(self):
         self.assertIn("Waiting on T01", self.cli("T02", "--start", code=2))
-        self.assertIn("created", self.cli("T02", "--start", "--force"))
-        git(self.repo, "checkout", "-q", "dev")
-        (self.repo / "README.md").write_text("changed\n")
+        self.assertIn("resumed on", self.cli("T02", "--start", "--force"))
+        (self.tree / "README.md").write_text("changed\n")
         self.assertIn("uncommitted changes", self.cli("T03", "--start", "--force", code=2))
 
     def test_owned_by_someone_else(self):
@@ -143,30 +136,6 @@ class StartTest(Base):
         p.write_text(p.read_text().replace("owner: null", 'owner: "dev-b"'))
         self.assertIn("owned by dev-b", self.cli("T01", "--start", code=2))
         self.assertIn("owner dev-a", self.cli("T01", "--start", "--take"))
-
-    def test_resume_merges_new_feature_commits_and_stops_on_conflict(self):
-        self.cli("T01", "--start")
-        self.commit_file("src/contract/a.txt", "mine\n")
-        other = self.root / "other"
-        git(self.root, "clone", "-q", "-b", "feature/001-refunds", str(self.remote), str(other))
-        git(other, "config", "user.name", "x")
-        git(other, "config", "user.email", "x@x")
-        (other / "NEW.md").write_text("from T02\n")
-        git(other, "add", ".")
-        git(other, "commit", "-q", "-m", "other task")
-        git(other, "push", "-q", "origin", "feature/001-refunds")
-        self.assertIn("Merged:   the latest feature/001-refunds", self.cli("T01", "--start"))
-        self.assertTrue((self.repo / "NEW.md").exists())
-
-        (other / "src" / "contract").mkdir(parents=True)
-        (other / "src" / "contract" / "a.txt").write_text("theirs\n")
-        git(other, "add", ".")
-        git(other, "commit", "-q", "-m", "clash")
-        git(other, "push", "-q", "origin", "feature/001-refunds")
-        out = self.cli("T01", "--start", code=2)
-        self.assertIn("conflicts in: src/contract/a.txt", out)
-        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
-        self.assertFalse((self.repo / ".git" / "MERGE_HEAD").exists())
 
 
 # --------------------------------------------------------------------------- verify, log, done
@@ -236,7 +205,7 @@ class WorkTest(Base):
 class StyleTest(Base):
     def set_style(self, value):
         (self.ws / "chopchop.yaml").write_text(
-            "team: t\nbase_branch: dev\nrepos:\n  app:\n    path: %s\n    style: %s\n" % (self.repo, value))
+            "project:\n  base_branch: dev\nrepos:\n  app:\n    path: %s\n    knowledge: %s\n" % (self.repo, value))
 
     def test_no_style_follows_the_code(self):
         self.assertIn("Style:    not set in chopchop.yaml. Follow the code", self.cli("T01", "-p"))
@@ -244,28 +213,24 @@ class StyleTest(Base):
     def test_style_file_is_shown_and_must_exist(self):
         self.set_style("docs/code-style.md")
         out = self.cli("T01", "-p")
-        self.assertIn("Blocked:  Style file docs/code-style.md from chopchop.yaml (repos.app.style) is not in the repo", out)
+        self.assertIn("Blocked:  Style file docs/code-style.md from chopchop.yaml (repos.app.knowledge) is not in the repo", out)
         self.assertIn("Style file", self.cli("T01", "--start", code=2))
-        (self.repo / "docs").mkdir()
-        (self.repo / "docs" / "code-style.md").write_text("# Style\n")
+        (self.tree / "docs").mkdir()
+        (self.tree / "docs" / "code-style.md").write_text("# Style\n")
         out = self.cli("T01", "-p")
         self.assertIn("Style:    docs/code-style.md (from chopchop.yaml, always follow it)", out)
         self.assertNotIn("Blocked:", out)
 
-    def test_team_guidelines(self):
-        self.assertIn("Rules:    none. The init skill adds guidelines.md", self.cli("T01", "-p"))
-        from chopchoplib import guidelines
-        guidelines.ensure(self.ws)
-        self.assertIn("has only placeholders, so there are no team rules yet: ignore it", self.cli("T01", "-p"))
+    def test_no_guidelines_line(self):
         (self.ws / "guidelines.md").write_text("# Rules\n\n- Money is always in cents.\n")
         out = self.cli("T01", "-p")
-        self.assertIn("Rules:    %s (team rules for every repo: follow them" % (self.ws.resolve() / "guidelines.md"), out)
-        self.assertNotIn("Blocked:", out)
+        self.assertNotIn("guidelines", out)
+        self.assertNotIn("Rules:", out)
 
     def test_style_list_with_absolute_path(self):
         shared = self.root / "team-style.md"
         shared.write_text("# Team\n")
-        (self.repo / "STYLE.md").write_text("# Repo\n")
+        (self.tree / "STYLE.md").write_text("# Repo\n")
         self.set_style("[STYLE.md, %s]" % shared)
         import json as _json
         ctx = _json.loads(self.cli("T01", "-p", "--json"))

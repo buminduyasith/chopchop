@@ -1,4 +1,5 @@
-"""--skip on real local git repos with a bare remote: save a stopped build on its build branch, never push.
+"""--skip on real local git repos with a bare remote: save a stopped build on its feature branch, in its
+worktree, and never push. The user's own checkout is never touched.
 
 auto.json is written by hand (the state a stopped build leaves). The auto --close call is the real script.
 """
@@ -21,7 +22,7 @@ sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
 import chopchop_list  # noqa: E402
 from chopchoplib import events, features, lists  # noqa: E402
 
-BRANCH = "feature/IDEA-2/build"
+BRANCH = "feature/IDEA-2-refund-export"
 WIP = "wip: feature 2 failed, saved by chopchop"
 TITLES = ["Refund reason", "Refund export", "Order notes"]
 
@@ -64,13 +65,14 @@ class Base(unittest.TestCase):
         git(self.app, "push", "-q", "origin", "dev")
         self.ws = (self.app if self.INSIDE else self.root) / "_chopchop"
         self.ws.mkdir()
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\nrepos:\n  app:\n    path: %s\n" % self.app)
+        (self.ws / "chopchop.yaml").write_text("project:\n  base_branch: dev\nrepos:\n  app:\n    path: %s\n" % self.app)
+        self.tree = self.ws / ".worktrees" / "002-IDEA-2-refund-export" / "app"   # where the run built feature 2
         self.make_list()
         if self.INSIDE:
             git(self.app, "add", ".")
             git(self.app, "commit", "-q", "-m", "workspace")
             git(self.app, "push", "-q", "origin", "dev")
-        git(self.app, "branch", BRANCH)
+        git(self.app, "worktree", "add", "-q", "-b", BRANCH, str(self.tree), "dev")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -81,9 +83,9 @@ class Base(unittest.TestCase):
         steps = ["done", "building", "queued"]
         items = []
         for n, step in enumerate(steps, 1):
-            folder = self.ws / ("%03d-IDEA-%d-%s" % (n, n, features.slugify(TITLES[n - 1])))
-            (folder / "requirements").mkdir(parents=True)
-            (folder / "requirements" / "requirement.md").write_text(
+            folder = features.new_folder(self.ws, n, "IDEA-%d" % n, TITLES[n - 1])
+            folder.mkdir(parents=True)
+            (folder / "requirement.md").write_text(
                 features.render_front_matter({"title": TITLES[n - 1], "epic": "IDEA-%d" % n}))
             items.append({"n": n, "title": TITLES[n - 1], "slug": features.slugify(TITLES[n - 1]),
                           "needs": [2] if n == 3 else [], "feature": n, "step": step, "tries": 0, "round": 0,
@@ -92,16 +94,16 @@ class Base(unittest.TestCase):
         fl.state.update(status="running", approved_by="Asha", approved_on="2026-11-28", saved=1, items=items,
                         first_feature=1)
         fl.save()
-        self.auto_json = self.ws / "002-IDEA-2-refund-export" / "work" / "auto.json"
-        self.write_run(self.app, BRANCH, "dev")
+        self.auto_json = self.ws / "features" / "002-IDEA-2-refund-export" / "work" / "auto.json"
+        self.write_run(self.tree, BRANCH)
 
-    def write_run(self, path, branch, was_on):
+    def write_run(self, path, branch):
         self.auto_json.parent.mkdir(parents=True, exist_ok=True)
         self.auto_json.write_text(json.dumps({
             "version": 1, "feature": "002-IDEA-2-refund-export", "started": "2026-11-28T10:00:00", "by": "t",
             "finished": None, "feature_branch": "feature/IDEA-2", "base_branch": "dev", "options": {},
             "repos": {"app": {"path": str(path), "build_branch": branch, "online": True, "paused": None,
-                              "pushed": None, "pr": None, "was_on": was_on}},
+                              "pushed": None, "pr": None, "worktree": True, "repo_path": str(self.app)}},
             "queue": ["T01", "T02", "T03"], "current": "T02",
             "tasks": {"T01": {"title": "One", "repo": "app", "wave": 0, "state": "committed"},
                       "T02": {"title": "Two", "repo": "app", "wave": 1, "state": "stopped", "why": "the tests fail"},
@@ -109,11 +111,10 @@ class Base(unittest.TestCase):
             "left_out": []}))
 
     def changes(self):
-        """The builder's work on the build branch: 2 changed files and 1 new one."""
-        git(self.app, "checkout", "-q", BRANCH)
-        (self.app / "src" / "a.py").write_text("two\n")
-        (self.app / "src" / "b.py").write_text("two\n")
-        (self.app / "src" / "c.py").write_text("new\n")
+        """The builder's work in the worktree, on the feature branch: 2 changed files and 1 new one."""
+        (self.tree / "src" / "a.py").write_text("two\n")
+        (self.tree / "src" / "b.py").write_text("two\n")
+        (self.tree / "src" / "c.py").write_text("new\n")
 
     def state(self):
         return json.loads((self.ws / "lists" / "001-refund-extras" / "list.json").read_text(encoding="utf-8"))
@@ -135,7 +136,7 @@ class Base(unittest.TestCase):
 
 
 class SkipTest(Base):
-    def test_skip_commits_on_the_build_branch_and_never_pushes(self):
+    def test_skip_commits_on_the_feature_branch_and_never_pushes(self):
         self.changes()
         before, remote = self.count(BRANCH), git(self.remote, "for-each-ref")
         out = self.skip()
@@ -143,10 +144,11 @@ class SkipTest(Base):
         self.assertEqual(git(self.app, "log", "-1", "--format=%s", BRANCH), WIP)
         self.assertEqual(sorted(git(self.app, "show", "--name-only", "--format=", BRANCH).splitlines()),
                          ["src/a.py", "src/b.py", "src/c.py"])
-        self.assertEqual(git(self.app, "branch", "--show-current"), "dev")
+        self.assertEqual(git(self.app, "branch", "--show-current"), "dev")   # the user's checkout
+        self.assertEqual(git(self.tree, "branch", "--show-current"), BRANCH)
         self.assertEqual(git(self.remote, "for-each-ref"), remote)
-        self.assertEqual(git(self.app, "status", "--porcelain", "--untracked-files=all"), "")
-        self.assertIn("app: 3 files on %s, back on dev. Not pushed." % BRANCH, out)
+        self.assertEqual(git(self.tree, "status", "--porcelain", "--untracked-files=all"), "")
+        self.assertIn("app: 3 files on %s. Not pushed." % BRANCH, out)
         self.assertEqual(self.run_state()["closed"], "failed")
         self.assertEqual(self.item(2)["step"], "failed")
         self.assertEqual(self.item(3)["step"], "blocked")
@@ -166,16 +168,14 @@ class SkipTest(Base):
         self.assertEqual(self.count(BRANCH), after)
         self.assertEqual(self.item(2)["step"], "failed")
 
-    def test_skip_stops_and_asks_when_the_repo_is_on_another_branch(self):
+    def test_skip_stops_and_asks_when_the_worktree_is_on_another_branch(self):
         self.changes()
-        git(self.app, "stash", "-u", "-q")
-        git(self.app, "checkout", "-q", "dev")
-        git(self.app, "stash", "pop", "-q")
+        git(self.tree, "checkout", "-q", "-b", "feature/other")   # the changes come along
         out = self.skip(code=1)
         self.assertIn("app is not on %s. Nothing was changed." % BRANCH, out)
-        self.assertEqual((self.app / "src" / "c.py").read_text(), "new\n")
-        self.assertEqual((self.app / "src" / "a.py").read_text(), "two\n")
-        self.assertEqual(git(self.app, "branch", "--show-current"), "dev")
+        self.assertEqual((self.tree / "src" / "c.py").read_text(), "new\n")
+        self.assertEqual((self.tree / "src" / "a.py").read_text(), "two\n")
+        self.assertEqual(git(self.tree, "branch", "--show-current"), "feature/other")
         self.assertEqual(self.count(BRANCH), self.count("dev"))
         self.assertEqual(self.item(2)["step"], "saving")
         self.assertEqual(self.state()["status"], "stopped")
@@ -194,8 +194,8 @@ class SkipTest(Base):
 
     def test_skip_rerun_after_commit_but_before_close_finishes_the_close(self):
         self.changes()
-        git(self.app, "add", "-A")
-        git(self.app, "commit", "-q", "-m", WIP)
+        git(self.tree, "add", "-A")
+        git(self.tree, "commit", "-q", "-m", WIP)
         fl = lists.find(self.ws, 1)
         fl.state["items"][1]["step"] = "saving"
         fl.save()
@@ -207,19 +207,20 @@ class SkipTest(Base):
         self.assertEqual(self.item(2)["step"], "failed")
         self.assertEqual(self.item(3)["step"], "blocked")
 
-    def test_skip_with_no_build_branch_saves_nothing_and_still_fails_the_item(self):
+    def test_skip_with_no_worktree_saves_nothing_and_still_fails_the_item(self):
+        git(self.app, "worktree", "remove", "--force", str(self.tree))
         git(self.app, "branch", "-q", "-D", BRANCH)
-        (self.app / "src" / "a.py").write_text("two\n")
+        (self.app / "src" / "a.py").write_text("two\n")            # the user's own work is never committed
         before = self.count("dev")
         out = self.skip()
-        self.assertIn("app: no build branch, nothing saved", out)
+        self.assertIn("app: no branch to save on, nothing saved", out)
         self.assertEqual(self.count("dev"), before)
         self.assertEqual((self.app / "src" / "a.py").read_text(), "two\n")
         self.assertEqual(git(self.app, "status", "--porcelain"), "M src/a.py")
         self.assertEqual(self.item(2)["step"], "failed")
         self.assertEqual(self.run_state()["closed"], "failed")
 
-    def test_skip_with_a_failing_commit_hook_leaves_the_repo_on_the_build_branch(self):
+    def test_skip_with_a_failing_commit_hook_leaves_the_work_staged(self):
         self.changes()
         hook = self.app / ".git" / "hooks" / "pre-commit"
         hook.write_text("#!/bin/sh\necho no good >&2\nexit 1\n")
@@ -227,9 +228,9 @@ class SkipTest(Base):
         before = self.count(BRANCH)
         out = self.skip(code=1)
         self.assertIn("the commit failed in app", out)
-        self.assertEqual(git(self.app, "branch", "--show-current"), BRANCH)
+        self.assertEqual(git(self.tree, "branch", "--show-current"), BRANCH)
         self.assertEqual(self.count(BRANCH), before)
-        self.assertEqual(sorted(git(self.app, "diff", "--cached", "--name-only").splitlines()),
+        self.assertEqual(sorted(git(self.tree, "diff", "--cached", "--name-only").splitlines()),
                          ["src/a.py", "src/b.py", "src/c.py"])
         self.assertEqual(self.item(2)["step"], "saving")
         self.assertEqual(self.state()["status"], "stopped")

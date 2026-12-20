@@ -56,9 +56,8 @@ def _plural(n, word, many=None):
 
 
 def human_path(feature):
-    """Where proof.md goes: layout.proof in v2. In v1 that is check.md (the design check), so work/proof.md."""
-    fl = _fl(feature)
-    return fl.proof if fl.is_v2 else fl.work / "proof.md"
+    """Where proof.md goes: layout.proof."""
+    return _fl(feature).proof
 
 
 def run_dir(feature):

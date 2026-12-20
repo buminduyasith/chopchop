@@ -1,7 +1,7 @@
 # System map update
 
 An explorer writes one update per repo it read, then `chopchop_learn.py --write` checks it and
-merges it into `_chopchop/system/system-map.json`. The script adds the commit, owners
+merges it into `_chopchop/notes/system-map.json`. The script adds the commit, owners
 (CODEOWNERS), hotspots (git log) and ADR list by itself.
 
 ```json

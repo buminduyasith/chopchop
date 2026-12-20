@@ -45,7 +45,7 @@ if not (TASKS_SCRIPTS / "chopchoplib" / "events.py").is_file():
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(TASKS_SCRIPTS))
 
-from chopchoplib import events, features, gitops, guidelines, layout, review  # noqa: E402
+from chopchoplib import events, features, gitops, layout, review  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError  # noqa: E402
@@ -107,7 +107,7 @@ def load_cfg(ws):
 
 
 def config_of(ws):
-    """The normalized Config (chopchop.yaml, new or old shape), or None when there is none or it is broken."""
+    """The normalized Config (chopchop.yaml), or None when there is none or it is broken."""
     try:
         from chopchoplib import config as configlib
         return configlib.load(ws, strict=False)
@@ -116,26 +116,19 @@ def config_of(ws):
 
 
 def ignore_keep(cfg, ws):
-    """(logins to leave out, logins to keep): land.ignore and land.keep (old shape: comments.ignore and keep)."""
+    """(logins to leave out, logins to keep): land.ignore and land.keep."""
     c = config_of(ws)
-    if c is not None:
-        land = c.land()
-        return land.get("ignore") or (), land.get("keep") or ()
-    rules = cfg.get("comments") if isinstance(cfg.get("comments"), dict) else {}
-    return rules.get("ignore") or (), rules.get("keep") or ()
+    if c is None:
+        return (), ()
+    land = c.land()
+    return land.get("ignore") or (), land.get("keep") or ()
 
 
 def cfg_repos(cfg, ws):
     c = config_of(ws)
     if c is not None and c.repos_listed():
         return {name: Path(r.path) for name, r in c.repos().items()}
-    out = {}
-    repos = cfg.get("repos")
-    if isinstance(repos, dict):
-        for name, value in repos.items():
-            p = Path(str((value.get("path") if isinstance(value, dict) else value) or ".")).expanduser()
-            out[str(name)] = p if p.is_absolute() else (Path(ws).parent / p).resolve()
-    return out
+    return {}
 
 
 def origin_is(path, slug):
@@ -716,13 +709,11 @@ def profile_of(ws, repo):
 
 
 def style_files(cfg, ws, repo, path):
-    """The repo's style or knowledge files as listed in chopchop.yaml, as full paths that exist."""
+    """The repo's knowledge files as listed in chopchop.yaml, as full paths that exist."""
     c = config_of(ws)
     raw = None
     if c is not None and c.repos_listed() and repo in c.repos():
         raw = c.repo(repo).listed_knowledge
-    elif isinstance(cfg.get("repos"), dict) and isinstance(cfg["repos"].get(repo), dict):
-        raw = cfg["repos"][repo].get("style")
     out = []
     for item in (raw if isinstance(raw, list) else [raw] if raw else []):
         p = Path(str(item)).expanduser()
@@ -741,7 +732,6 @@ def brief_info(store, cfg, batch, batches, path):
     return {"repo_path": str(path) if path else "not known: ask the person where %s is checked out" % batch["repo"],
             "report": str(folder / "report.json"), "check": [meta[k] for k in ("build", "lint", "test") if meta.get(k)],
             "style": style_files(cfg, store.ws, batch["repo"], path) if path else [],
-            "guidelines": guidelines.active(store.ws, cfg),
             "guides": [str(Path(path) / g) for g in GUIDES if path and (Path(path) / g).is_file()],
             "profile": str(prof) if prof else None, "tasks": tasks,
             "others": [b for b in batches if b is not batch and b.get("state") == "planned"

@@ -1,4 +1,4 @@
-"""The spec: spec/spec.json holds the facts, spec/spec.md holds the words.
+"""The spec: work/spec.json holds the facts, spec.md holds the words.
 
 chopchop writes spec.json and the prose sections of spec.md. This module checks spec.json, writes
 the generated sections of spec.md from it, cuts tasks from it, and works out the done status.
@@ -46,7 +46,6 @@ import re
 
 from . import changes, cite, designdoc, diagrams, plain
 
-SPEC_DIR = "spec"
 SPEC_MD = "spec.md"
 SPEC_JSON = "spec.json"
 PROOF_FILE = "proof.json"

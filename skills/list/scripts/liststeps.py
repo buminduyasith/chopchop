@@ -271,7 +271,7 @@ def start_reviewer(ws, fl, it, feature):
 
 
 def marked_docs(feature):
-    """design.md and spec.md, the two documents the agent review marks (v1: in design/ and spec/)."""
+    """design.md and spec.md, the two documents the agent review marks."""
     return [feature.layout.design, feature.layout.spec]
 
 
@@ -303,7 +303,7 @@ def dirty_repos(ws, feature):
 
 
 def spec_repos(feature):
-    """Distinct repo values of the packages in spec.json (v1 spec/spec.json, v2 work/spec.json)."""
+    """Distinct repo values of the packages in work/spec.json."""
     spec = read_json(feature.layout.spec_json) or {}
     return {str(p.get("repo")) for p in spec.get("packages") or [] if isinstance(p, dict) and p.get("repo")}
 
@@ -323,7 +323,7 @@ def stopped_reason(feature, tid):
 
 
 def stack_from(ws, fl, it):
-    """({repo: build branch}, lines). The earlier needed item's build branch in each repo it changed, pushed or not.
+    """({repo: branch}, lines). The branch the earlier needed item was built on in each repo it changed, pushed or not.
     Two needed items in one repo: the latest in list order wins. A missing branch: StackError, the item is blocked."""
     out, lines = {}, []
     used = spec_repos(features.resolve(ws, str(it["feature"])))   # tasks --from refuses a repo the feature does not use
@@ -354,7 +354,7 @@ def tasks_values(ws, feature, stack):
         script, feature.number, "".join(" --from %s=%s" % kv for kv in stack.items()),
         " --branch-name %s" % current if current else "", ws)
     return {"from_spec_cmd": "%s --from-spec %d --workspace %s" % (script, feature.number, ws), "branch_cmd": branch,
-            "stack_note": ("Cut from the build branch of the earlier feature in: %s." % ", ".join(
+            "stack_note": ("Cut from the branch of the earlier feature in: %s." % ", ".join(
                 "%s (%s)" % kv for kv in stack.items())) if stack else "No earlier feature changed these repos: cut from the base branch.",
             "branch_note": ("The feature branch %s is already named in plan.md, so the command keeps it." % current)
             if current else "The command picks the name from chopchop.yaml."}

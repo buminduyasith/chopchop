@@ -36,16 +36,16 @@ def words_hash(path):
 
 
 def is_design(path):
-    """design.md of a feature: design/design.md (v1) or design.md on top (v2)."""
+    """design.md of a feature (on top of the feature folder)."""
     path = Path(path)
     fl = layout.feature_of(path)
-    return (fl is not None and path == fl.design) or path.parent.name == "design"
+    return fl is not None and path == fl.design
 
 
 def is_spec(path):
     path = Path(path)
     fl = layout.feature_of(path)
-    return (fl is not None and path == fl.spec) or path.parent.name == specdata.SPEC_DIR
+    return fl is not None and path == fl.spec
 
 
 def fresh(meta, path):

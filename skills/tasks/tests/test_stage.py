@@ -19,15 +19,14 @@ SPEC_BODY = ("# Refunds spec\n\n## 4. Rules\n\n<!-- chopchop:rules -->\nR1 one\n
 class StageBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.path = Path(self.tmp.name) / "001-refunds"
-        for d in ("requirements", "design", "spec"):
-            (self.path / d).mkdir(parents=True)
-        self.brief = self.path / "requirements" / "brief.md"
-        self.design = self.path / "design" / "design.md"
-        self.spec = self.path / "spec" / "spec.md"
-        self.facts = self.path / "spec" / "spec.json"
-        self.brief.write_text(features.render_front_matter({"status": "approved", "approved_by": "Asha"}) + "# Brief\n")
-        (self.path / "requirements" / "requirement.md").write_text("# Refunds\n")
+        self.path = Path(self.tmp.name) / "_chopchop" / "features" / "001-refunds"
+        (self.path / "work").mkdir(parents=True)
+        self.scope = self.path / "scope.md"
+        self.design = self.path / "design.md"
+        self.spec = self.path / "spec.md"
+        self.facts = self.path / "work" / "spec.json"
+        self.scope.write_text(features.render_front_matter({"status": "approved", "approved_by": "Asha"}) + "# Scope\n")
+        (self.path / "requirement.md").write_text("# Refunds\n")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -57,7 +56,7 @@ class StageTest(StageBase):
     def test_reviewed_design_and_spec_move_past_the_gates(self):
         self.marked()
         st = self.read()
-        self.assertEqual(st["stage"], "tasks")
+        self.assertEqual(st["stage"], "build")
         self.assertEqual(st["waiting_on"], "chopchop")
         self.assertEqual(st["status"]["design"], "agent-reviewed")
         self.assertEqual(st["status"]["spec"], "ready")
@@ -116,17 +115,17 @@ class StageTest(StageBase):
 
     def test_an_edit_after_the_mark_removes_the_pass(self):
         self.marked()
-        self.assertEqual(self.read()["stage"], "tasks")
+        self.assertEqual(self.read()["stage"], "build")
         # a change only inside a generated block keeps the pass
         self.spec.write_text(self.spec.read_text().replace("R1 one", "R1 one, rebuilt"), encoding="utf-8")
-        self.assertEqual(self.read()["stage"], "tasks")
+        self.assertEqual(self.read()["stage"], "build")
         # a change in spec.json removes the spec pass
         self.facts.write_text(json.dumps({"status": "ready", "rules": [{"id": "R1"}, {"id": "R2"}]}), encoding="utf-8")
         st = self.read()
         self.assertEqual((st["stage"], st["waiting_on"]), ("spec", "you"))
         self.assertFalse(st["status"]["spec_reviewed"])
         reviewed.mark(self.spec, AGENT)
-        self.assertEqual(self.read()["stage"], "tasks")
+        self.assertEqual(self.read()["stage"], "build")
         # one word in design.md section 3 removes the design pass
         self.design.write_text(self.design.read_text().replace("Customers ask", "Customers beg"), encoding="utf-8")
         st = self.read()
@@ -149,12 +148,12 @@ class StageTest(StageBase):
         self.write_design(status="approved", approved_by="Asha")
         self.write_spec()
         reviewed.mark(self.spec, AGENT)
-        self.assertEqual(self.read()["stage"], "tasks")
+        self.assertEqual(self.read()["stage"], "build")
         reviewed.mark(self.design, AGENT)
         meta = features.read_front_matter(self.design)
         self.assertEqual(meta["status"], "approved")
         self.assertEqual(meta["approved_by"], "Asha")
-        self.assertEqual(self.read()["stage"], "tasks")
+        self.assertEqual(self.read()["stage"], "build")
 
     def test_mark_keeps_a_request_for_changes(self):
         self.write_design(status="changes-needed")

@@ -7,12 +7,12 @@ Usage
   chopchop_check.py REF --proof [--match results.json | --built] [--no-run]  prove a finished feature
 
 REF is a feature (number, epic key or part of the name). With a feature, requirements default
-to requirements/requirement.md and design to design/, and the report goes to
-_chopchop/<feature>/check.md. --req and --design add or replace inputs with any files or
-folders. Without a feature, pass --out, or the report is printed.
+to requirement.md and the design to design.md, options.md and spec.md, and the report goes to
+_chopchop/features/<feature>/work/check.md. --req and --design add or replace inputs with any
+files or folders. Without a feature, pass --out, or the report is printed.
 
 findings.json:
-  {"requirements": [{"id": "R1", "text": "...", "source": "brief.md:12"}],   # only for files the script cannot split
+  {"requirements": [{"id": "R1", "text": "...", "source": "scope.md:12"}],   # only for files the script cannot split
    "coverage": [{"req": "PAY-121.AC1", "status": "covered|partly|missing", "design": "design.md §4.2"}],
    "findings": [{"kind": "conflict|missing|extra|question", "severity": "high|medium|low",
                  "req": "PAY-121.AC2", "req_quote": "...", "design": "design.md §4.2 (line 41)",
@@ -55,9 +55,8 @@ class UsageError(Exception):
 
 
 def report_path(feature):
-    """The design check report: check.md in v1 (layout.proof). In v2 proof.md is the proof, so work/check.md."""
-    fl = feature.layout
-    return fl.work / REPORT if fl.is_v2 else fl.proof
+    """The design check report: work/check.md (proof.md is the proof)."""
+    return feature.layout.work / REPORT
 
 
 # --------------------------------------------------------------------------- inputs
@@ -106,12 +105,8 @@ def resolve_inputs(ws, ref, req, design):
         if not req and fl.requirement.exists():
             req_files = [fl.requirement]
         if not design:
-            if fl.is_v2:  # design.md and options.md, then spec.md. Machine files are not a design
-                design_files = [p for p in (fl.design, fl.options, fl.spec) if p.is_file()]
-            else:
-                design_files = expand([fl.design_dir]) if fl.design_dir.is_dir() else []
-                if fl.spec.is_file():
-                    design_files += expand([fl.spec])
+            # design.md and options.md, then spec.md. Machine files are not a design
+            design_files = [p for p in (fl.design, fl.options, fl.spec) if p.is_file()]
     if not req_files:
         raise UsageError("No requirements to check. Give a feature that has a requirement.md, "
                          "or --req <files or folder>.")

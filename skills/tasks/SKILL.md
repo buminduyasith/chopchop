@@ -1,16 +1,11 @@
 ---
 name: tasks
-description: Cut a spec into small, independent tasks that each fit one PR in one repo, then track where each one stands. For a chopchop feature it cuts them straight from spec/spec.json (one task per work package, one prove task per end-to-end journey); it also takes design or spec files you hand it. Use when the user gives design or spec files and asks for tasks, a plan or a work breakdown, asks for the task status (--status), or sets a task's status (--set). Writes _chopchop/<NNN-feature>/design/ and tasks/ in Markdown, each file with a Summary on top, and creates the feature branch after the user approves it.
+description: Cut a spec into small, independent tasks that each fit one PR in one repo, then track where each one stands. For a chopchop feature it cuts them straight from work/spec.json (one task per work package, one prove task per end-to-end journey); it also takes design or spec files you hand it. Use when the user gives design or spec files and asks for tasks, a plan or a work breakdown, asks for the task status (--status), or sets a task's status (--set). Writes _chopchop/features/<NNN-feature>/tasks/ in Markdown, each file with a Summary on top, and creates the feature branch after the user approves it.
 argument-hint: "<design files or folder> [--name <short-name> | --feature <ref>] | --status [<ref>] | --set <task> <status>"
 user-invocable: false
 ---
 
 # Tasks
-
-**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
-`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
-`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
-notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 Turn a design into tasks that people (or agents) can build in parallel. Each task is one
 PR in one repo, big enough to matter, small enough to review in one sitting, and tested
@@ -19,9 +14,10 @@ with unit tests only.
 ```
 _chopchop/
 ├── chopchop.yaml
-└── 001-PAY-120-refunds/
-    ├── requirements/requirement.md   from stories (optional)
-    ├── design/                       copies of the files the user gave
+└── features/001-PAY-120-refunds/
+    ├── requirement.md                from stories (optional)
+    ├── design.md                     the design (a design.md you hand in lands here)
+    ├── work/design/                  the other files you hand in
     └── tasks/
         ├── plan.md                   waves, graph, branches (script writes)
         ├── status.md                 where every task stands (script writes)
@@ -44,7 +40,7 @@ so there is no page to build or open.
 | User typed | Do this |
 | --- | --- |
 | files or a folder | Steps 1 to 6 below. |
-| a feature (`1`, `PAY-120`) that has `spec/spec.json`, from the spec skill | "From the spec" below. You do not cut tasks by hand. |
+| a feature (`1`, `PAY-120`) that has `work/spec.json`, from the spec skill | "From the spec" below. You do not cut tasks by hand. |
 | a feature with a design from the design skill but no spec | Do not cut tasks from the design. Say the spec comes first, and offer the spec skill (`<ref>`). |
 | `--status [ref]` | `python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_tasks.py --status <ref>`, then reply with one line per column. |
 | `--set T02 in-review` | `python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_tasks.py --set T02 in-review --feature <ref>`. Statuses: `todo`, `in-progress`, `in-review`, `done`. |
@@ -94,12 +90,12 @@ the user which files changed and ask what to do.
 
 ## 3. Read before you cut
 
-- Every file in `design/`, and `requirements/requirement.md` if it is there.
+- `design.md`, every file in `work/design/`, and `requirement.md` if it is there.
 - The code in each repo (read only): folder layout, where similar features live, how tests
   are written and run. You need real file paths for `touches`, and real test names.
-- The repo's code style file, if `chopchop.yaml` sets `repos.<name>.style`. Name files and
-  tests the way it says.
-- `check.md` in the feature folder, if the check skill was run. If its result is "not
+- The repo's code style file, if `chopchop.yaml` lists one under `repos.<name>.knowledge`. Name
+  files and tests the way it says.
+- `work/check.md` in the feature folder, if the check skill was run. If its result is "not
   ready", tell the user the open conflicts first and ask whether to cut tasks anyway. If
   there is no check yet, suggest running the check skill first.
 - If the design is unclear or two parts disagree, stop and ask. Do not guess.
@@ -175,19 +171,18 @@ user approved the spec), that yes is already given: do not ask, run it at once.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_tasks.py --branch <ref> --create
 ```
 
-That creates the branch in each repo and writes where to work into every task file. New
-features (the worktree model): the branch is cut from the base and built in a git worktree per
-repo under `_chopchop/.worktrees/`; it is pushed only when the PRs open, and the user's own
-checkout is never touched. Older features: the branch is pushed now, and each task cuts its own
-branch from it. If the user wants another name, pass `--branch-name <name>`. Then run
+That creates the branch in each repo and writes where to work into every task file. The branch
+is cut from the base and built in a git worktree per repo under `_chopchop/.worktrees/`. It is
+pushed only when the PRs open, and the user's own checkout is never touched. There are no task
+branches: every task is committed on the feature branch. If the user wants another name, pass `--branch-name <name>`. Then run
 `--status <ref>` and say where to see the board: the dashboard, Tasks tab.
 
 ## Safety rules
 
-- Only push the new feature branch chopchop just created. Never push to the base branch, main,
-  or any branch that already exists. Never merge, never force-push, never check out.
-- New features: one PR per repo, from the feature branch into the base branch, opened after the
-  proof. Older features: task PRs go into the feature branch. Only a person merges anything.
+- Never push to the base branch, main, or any branch chopchop did not make. Never merge, never
+  force-push, never check out in the user's own checkout.
+- One PR per repo, from the feature branch into the base branch, opened after the proof. Only a
+  person merges anything.
 - Never edit `plan.md` (except its `## Notes`), `status.md` or any `## Branch` section by
   hand. The script rewrites them. It also keeps the Summary of `changelog.md` up to date.
 - Markdown only. Never write HTML.

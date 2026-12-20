@@ -160,11 +160,11 @@ class Base(unittest.TestCase):
         self.ws.mkdir()
         self.repos = {"app": self.make_repo("app", {"src/refund.py": REFUND_PY}),
                       "web": self.make_repo("web", {"src/ui/form.js": "const amount = input.value\nsend(amount)\n"})}
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\nrepos:\n" + "".join(
+        (self.ws / "chopchop.yaml").write_text("project:\n  base_branch: dev\nrepos:\n" + "".join(
             "  %s:\n    path: %s\n" % (n, p) for n, p in self.repos.items()))
         self.fpath = self.make_feature("001-IDEA-1-refunds", "IDEA-1", APP_URL)
-        (self.ws / "repos").mkdir()
-        (self.ws / "repos" / "app.md").write_text(features.render_front_matter(
+        (self.ws / "notes").mkdir()
+        (self.ws / "notes" / "app.md").write_text(features.render_front_matter(
             {"repo": "app", "confirmed": True, "lint": "ruff check .", "test": "python3 -m unittest"}) + "# app\n")
         self.dir = self.fpath / "work" / "comments"
 
@@ -216,7 +216,7 @@ class Base(unittest.TestCase):
         return repo
 
     def make_feature(self, folder, key, app_pr, build=HEAD):
-        f = self.ws / folder
+        f = self.ws / "features" / folder
         (f / "tasks").mkdir(parents=True)
         (f / "tasks" / "plan.md").write_text(features.render_front_matter(
             {"feature": folder, "epic": key, "feature_branch": BASE, "base_branch": "dev"}) + "# Plan\n")
@@ -230,8 +230,7 @@ class Base(unittest.TestCase):
                       "web": {"path": str(self.repos["web"]), "build_branch": build, "pr": None}},
             "tasks": {"T01": {"repo": "app", "state": "committed"}, "T02": {"repo": "web", "state": "committed"},
                       "T03": {"repo": "app", "state": "stopped"}}}))
-        (f / "spec").mkdir()
-        (f / "spec" / "spec.json").write_text(json.dumps({"rules": [
+        (f / "work" / "spec.json").write_text(json.dumps({"rules": [
             {"id": "R-1", "text": "A customer sees the order page.", "met": "The page loads."},
             {"id": "R-2", "text": "A refund amount must be more than zero.", "met": "A refund of 0 is refused."}]}))
         return f
@@ -324,18 +323,18 @@ class Base(unittest.TestCase):
         return self.triage_with(self.default_triage())
 
 
-class V2ReportTest(unittest.TestCase):
-    def test_a_v2_feature_keeps_the_comments_report_under_work(self):
+class ReportPlaceTest(unittest.TestCase):
+    def test_a_feature_keeps_the_comments_report_under_work(self):
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp) / "_chopchop"
             folder = ws / "features" / "001-IDEA-1-refunds"
             folder.mkdir(parents=True)
             (folder / "requirement.md").write_text("# Refunds\n")
-            self.assertEqual(storelib.Store(ws, folder).report, folder / "work" / "comments.md")
-            old = ws / "002-IDEA-2-old"
-            (old / "requirements").mkdir(parents=True)
-            (old / "requirements" / "requirement.md").write_text("# Old\n")
-            self.assertEqual(storelib.Store(ws, old).report, old / "comments.md")
+            from chopchoplib import features as featurelib
+            self.assertEqual(storelib.Store(ws, folder, featurelib.Feature(folder)).report,
+                             folder / "work" / "comments.md")
+            loose = ws / "prs" / "g-acme-app-12"   # a PR that belongs to no feature keeps it on top
+            self.assertEqual(storelib.Store(ws, loose).report, loose / "comments.md")
 
 
 class FindTest(Base):
@@ -353,9 +352,9 @@ class FindTest(Base):
     def test_branch_wins_then_it_lists(self):
         other = "https://github.com/acme/app/pull/40"
         self.make_feature("002-IDEA-2-payouts", "IDEA-2", other, build="feature/IDEA-2/build")
-        (self.ws / "002-IDEA-2-payouts" / "tasks" / "T02-refund-form.md").write_text(
+        (self.ws / "features" / "002-IDEA-2-payouts" / "tasks" / "T02-refund-form.md").write_text(
             task_text("T02", "refund-form", "web", ["src/ui/**"]))
-        (self.ws / "002-IDEA-2-payouts" / "tasks" / "plan.md").write_text(features.render_front_matter(
+        (self.ws / "features" / "002-IDEA-2-payouts" / "tasks" / "plan.md").write_text(features.render_front_matter(
             {"feature": "002-IDEA-2-payouts", "epic": "IDEA-2", "feature_branch": "feature/IDEA-2-payouts"}) + "# Plan\n")
         out = self.run_cc("--prs", code=2)
         self.assertIn("More than one feature or PR is here. Say which one", out)
@@ -444,7 +443,7 @@ class FetchTest(Base):
 
     def test_config_can_keep_or_ignore_an_author(self):
         with open(str(self.ws / "chopchop.yaml"), "a") as fh:
-            fh.write("comments:\n  ignore: [chatty]\n  keep: [codecov]\n")
+            fh.write("land:\n  ignore: [chatty]\n  keep: [codecov]\n")
         self.app(comments=[general(701, "codecov", "Coverage 91%", bot=True), general(705, "chatty", "Any news?")])
         self.run_cc("--fetch")
         self.assertIn("app#12:c701", self.threads())
@@ -715,7 +714,7 @@ class TriageTest(Base):
             self.assertEqual(view[key], mine[key], key)
         self.assertEqual((view["new"], view["undecided"], view["groups"]), (0, 5, 4))
 
-        text = (self.fpath / "comments.md").read_text()
+        text = (self.fpath / "work" / "comments.md").read_text()
         self.assertTrue(plain.has_summary(text))
         self.assertLess(text.index("## Summary"), text.index("## Pull requests"))
         self.assertLess(text.index("## Pull requests"), text.index("### G1 · Zero and negative amounts pass"))
@@ -742,7 +741,7 @@ class TriageTest(Base):
         self.assertEqual(self.items()["app#12:r2001"]["decision"], "fix")
         self.app(self.app_threads(extra_reply=("asha", "Also 0.001 passes.")))
         self.run_cc("--fetch")
-        text = (self.fpath / "comments.md").read_text()
+        text = (self.fpath / "work" / "comments.md").read_text()
         self.assertIn("- app#12:r2001 · asha · src/refund.py:5", text.split("## Not explained yet")[1])
         self.assertIn("the comment changed after this was written", text)
         again = {"items": {"app#12:r2001": self.item(plain="0.001 passes too.")}, "groups": []}  # joins the existing G1
@@ -754,7 +753,7 @@ class TriageTest(Base):
         self.assertEqual(self.items()["web#7:r3110"]["decision"], "fix")  # it did not change
         g1 = self.load("triage.json")["groups"][0]
         self.assertEqual((g1["id"], g1["threads"]), ("G1", ["app#12:r2001", "web#7:r3110"]))
-        self.assertIn("it was 'fix' before the comment changed", (self.fpath / "comments.md").read_text())
+        self.assertIn("it was 'fix' before the comment changed", (self.fpath / "work" / "comments.md").read_text())
 
     def test_moving_a_comment_empties_and_drops_a_group(self):
         self.fetched_and_triaged()
@@ -835,7 +834,7 @@ class FixTest(Base):
                      "- Repo: app at `%s`, on branch `%s`. It is checked out. Stay on it." % (self.repos["app"], HEAD),
                      "- Files you may touch: `src/refund.py`, and the tests of those files.",
                      "- Check: run `ruff check .`, then `python3 -m unittest` in the repo. All must pass.",
-                     "- Profile (commands and rules): `%s`" % (self.ws / "repos" / "app.md"),
+                     "- Profile (commands and rules): `%s`" % (self.ws / "notes" / "app.md"),
                      "- Task file to read for the contract and the names: `%s`" % (self.fpath / "tasks" / "T01-refund-api.md"),
                      "### G1 · Zero and negative amounts pass", "### G2 · Negative amounts",
                      "app#12:r2001, by asha at `src/refund.py:5`:",

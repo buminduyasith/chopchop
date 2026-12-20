@@ -14,7 +14,7 @@ PLUGIN = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "scripts"))
 
 import chopchop_diagram  # noqa: E402  (puts the tasks scripts on the path)
-from chopchoplib import features, migrate  # noqa: E402
+from chopchoplib import features  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 
@@ -46,7 +46,6 @@ class DiagramV2Test(unittest.TestCase):
                              capture_output=True, text=True)
         assert out.returncode == 0, out.stderr
         self.ws = json.loads(out.stdout)["workspace"]
-        migrate.workspace_v1_to_v2(self.ws)
         self.feature = features.resolve(self.ws, "")
         self.fl = self.feature.layout
 
@@ -54,7 +53,7 @@ class DiagramV2Test(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_check_and_draw_on_a_v2_feature(self):
-        self.assertTrue(self.fl.is_v2)
+        self.assertEqual(self.fl.folder.parent.name, "features")
         code, out = run("--check", "--workspace", self.ws)
         self.assertEqual(code, 2, out)  # nothing drawn yet
         self.fl.design_dir.mkdir(parents=True, exist_ok=True)

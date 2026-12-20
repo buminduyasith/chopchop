@@ -18,7 +18,8 @@ work/comments/
   fix/plan.json     the fix batches                              (script)
   fix/B1/brief.md   what the builder reads                       (script)
   fix/B1/report.json  what the builder did                       (builder)
-comments.md         the report for people, in the feature folder (script)
+work/comments.md    the report for people, in a feature folder        (script)
+comments.md         the same report, on top of a PR folder in prs/   (script)
 ```
 
 All times are local time, like `2026-11-14T10:00:00`. A host time such as `2026-11-14T09:00:00Z`
@@ -45,7 +46,7 @@ shapes as `prs.json` and `threads.json`.
 ```json
 {"me": "bumindu",
  "prs": [{"url": "https://gitlab.com/shop/shop-api/-/merge_requests/12", "repo": "shop-api", "title": "Refund requests",
-          "state": "open", "draft": false, "head": "feature/IDEA-1/build", "base": "feature/IDEA-1-refunds",
+          "state": "open", "draft": false, "head": "feature/IDEA-1-refunds", "base": "main",
           "author": "bumindu", "review": "changes-requested"}],
  "threads": [{"id": "shop-api#12:r2001", "pr": "shop-api#12", "kind": "inline",
               "file": "src/services/refundService.js", "line": 42, "hunk": "@@ -40,6 +40,9 @@ ...",
@@ -101,7 +102,7 @@ Both `--fetch` and `--ingest` do this, so the list holds review comments only:
 ```json
 {"prs": [{"id": "shop-api#12", "repo": "shop-api", "host": "github", "slug": "owner/shop-api", "number": 12,
           "url": "https://github.com/owner/shop-api/pull/12", "title": "Refund requests", "state": "open",
-          "draft": false, "head": "feature/IDEA-1/build", "base": "feature/IDEA-1-refunds", "author": "bumindu",
+          "draft": false, "head": "feature/IDEA-1-refunds", "base": "main", "author": "bumindu",
           "review": "changes-requested", "fetched": "2026-11-14T10:00:00", "threads": 7}],
  "watch": {"on": true, "since": "2026-11-14T10:00:00", "last": "2026-11-14T10:05:00"}}
 ```
@@ -203,7 +204,7 @@ A decision and a `fixed` or `replied` state stay when the thread's hash did not 
 
 ```json
 {"made": "2026-11-14T10:20:00",
- "batches": [{"id": "B1", "pr": "shop-api#12", "repo": "shop-api", "branch": "feature/IDEA-1/build",
+ "batches": [{"id": "B1", "pr": "shop-api#12", "repo": "shop-api", "branch": "feature/IDEA-1-refunds",
               "groups": ["G1", "G2"], "threads": ["shop-api#12:r2001", "shop-api#12:r2002"],
               "files": ["src/services/refundService.js"], "state": "planned", "commit": null,
               "brief": ".../fix/B1/brief.md", "report": ".../fix/B1/report.json", "path": "/code/shop-api"}]}

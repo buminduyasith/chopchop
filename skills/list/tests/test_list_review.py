@@ -45,8 +45,8 @@ class ReviewBase(steps.Base):
         return (self.feature(n).path / "work" / "list-review" / ("round-%d.md" % round_no))
 
     def meta(self, n, doc):
-        folder = {"design.md": "design", "spec.md": "spec"}[doc]
-        return features.read_front_matter(self.feature(n).path / folder / doc)
+        f = self.feature(n).layout
+        return features.read_front_matter({"design.md": f.design, "spec.md": f.spec}[doc])
 
 
 class Review(ReviewBase):
@@ -117,7 +117,7 @@ class Review(ReviewBase):
         found = [e for e in events.read(self.feature(2)) if e["kind"] == "review"]
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0]["by"], BY)
-        for doc in (self.feature(2).path / "design" / "design.md", self.feature(2).path / "spec" / "spec.md"):
+        for doc in (self.feature(2).layout.design, self.feature(2).layout.spec):
             self.assertTrue(stage.reviewed(features.read_front_matter(doc), doc))
 
     def test_reviewed_parses_the_reply(self):
@@ -155,7 +155,7 @@ class Review(ReviewBase):
         self.make_list("reviewing")
         self.edit(1, round=1, review_tries=1)
         self.docs(2, mark=False)
-        design = self.feature(2).path / "design" / "design.md"
+        design = self.feature(2).layout.design
         reviewed.mark(design, BY)                            # a crash between the two writes
         before = design.read_text(encoding="utf-8")
         self.assertNotIn("reviewed_by", self.meta(2, "spec.md"))

@@ -1,4 +1,4 @@
-"""config.load(): one normalized config from the old and the new shape of chopchop.yaml."""
+"""config.load(): the normalized chopchop.yaml. The old config shape is an error."""
 
 import shutil
 import sys
@@ -91,7 +91,6 @@ class NewShapeTest(Base):
 
     def test_project(self):
         c = self.c
-        self.assertEqual(c.shape, "new")
         self.assertEqual(c.project_name(), "payments")
         self.assertEqual(c.base_branch(), "dev")
         self.assertEqual(c.tracker(), "jira")
@@ -130,15 +129,15 @@ class NewShapeTest(Base):
     def test_gates(self):
         c = self.c
         self.assertEqual(c.gates(), {"scope": "you", "design": "lead", "spec": "you"})
-        self.assertEqual(c.gate("brief"), "you")
         self.assertEqual(c.gate("design", size="small"), "you")
         self.assertEqual(c.gate("design", size="large"), "lead")
         self.assertEqual(c.gates("dark"), {"scope": "none", "design": "agent", "spec": "agent"})
         self.assertEqual(c.questions(), "ask")
         self.assertEqual(c.questions("dark"), "decide")
         self.assertEqual(len(c.stop_when("dark")), 3)
-        with self.assertRaises(ConfigError):
-            c.gate("build")
+        for gate in ("build", "brief"):
+            with self.assertRaises(ConfigError):
+                c.gate(gate)
         with self.assertRaises(ConfigError):
             c.gate("spec", line="night")
 
@@ -176,7 +175,7 @@ class NewShapeTest(Base):
 
     def test_as_dict(self):
         d = self.c.as_dict()
-        self.assertEqual(d["shape"], "new")
+        self.assertNotIn("shape", d)
         self.assertEqual(d["land"]["pr_into"], "dev")
         self.assertEqual(d["errors"], [])
 
@@ -216,57 +215,28 @@ class DefaultsTest(Base):
         self.assertEqual(config.load(self.ws).land()["pr_into"], "release")
 
 
-class OldShapeTest(Base):
-    def setUp(self):
-        super().setUp()
-        (self.root / "api" / "docs").mkdir(parents=True)
-        (self.root / "api" / "docs" / "code-style.md").write_text("# style\n")
+class OldConfigTest(Base):
+    def test_the_old_config_is_an_error_that_says_to_run_init(self):
+        msg = self.fails(OLD)
+        for key in ("team", "base_branch", "guidelines", "auto", "comments"):
+            self.assertIn("%s is a key of the old config. chopchop no longer reads the old config. Run "
+                          "the init skill (say: set up chopchop) to write a new chopchop.yaml" % key, msg)
+        self.assertIn("project is missing", msg)
+        self.assertIn("repos.api.style is from the old config", msg)
+        for key in ("max", "model", "effort", "roles"):
+            self.assertIn("agents.%s is from the old config. chopchop no longer reads the old config" % key, msg)
+        self.assertIn("something_old is not a known key", msg)
+
+    def test_old_branch_patterns_are_an_error(self):
+        msg = self.fails("project: {base_branch: main}\nrepos: {api: ../api}\n"
+                         "branches:\n  feature: \"feat/{key}\"\n  task: \"feat/{key}/{task}\"\n  build: b\n")
+        self.assertIn("line 5: branches.task is from the old git model", msg)
+        self.assertIn("line 6: branches.build is from the old git model", msg)
+        self.write("project: {base_branch: main}\nrepos: {api: ../api}\nbranches: {feature: \"feat/{key}\"}\n")
+        self.assertEqual(config.load(self.ws).branches(), {"feature": "feat/{key}"})
+
+    def test_load_config_returns_the_raw_map(self):
         self.write(OLD)
-        self.c = config.load(self.ws)
-
-    def test_reads_old_keys(self):
-        c = self.c
-        self.assertEqual(c.shape, "old")
-        self.assertEqual(c.project_name(), "shop")
-        self.assertEqual(c.base_branch(), "develop")
-        repos = c.repos()
-        self.assertEqual(repos["api"].path, self.root / "api")  # relative to the folder that holds _chopchop/
-        self.assertEqual(repos["web"].path, self.root / "web")
-        self.assertEqual(repos["api"].knowledge, [str(self.root / "api" / "docs" / "code-style.md")])
-        self.assertEqual(c.guidelines_file(), str(self.ws / "team-rules.md"))
-
-    def test_old_agents_and_auto(self):
-        c = self.c
-        self.assertEqual(c.limit("helpers_at_once"), 2)
-        self.assertEqual(c.limit("fix_rounds"), 3)
-        self.assertEqual(c.agent("architect"), {"model": "opus", "effort": "medium"})
-        self.assertEqual(c.agent("explorer"), {"model": "haiku", "effort": "medium"})
-        self.assertEqual(c.agent("reviewer"), {"model": "sonnet", "effort": "medium"})
-        self.assertEqual(c.land()["open_as"], "ready")
-        self.assertEqual(c.land()["ignore"], ["dependabot"])
-        self.assertEqual(c.auto_options(), {"pr": "ready", "pause": "wave"})
-        self.assertEqual(c.branches(), {"feature": "feat/{key}"})
-        self.assertEqual(c.dashboard(), {"auto": True, "open": False, "port": 8123})
-
-    def test_old_defaults(self):
-        self.write("base_branch: main\n")
-        c = config.load(self.ws)
-        self.assertFalse(c.repos_listed())
-        self.assertEqual(list(c.repos().values())[0].path, self.root)
-        self.assertEqual(c.agent("developer"), {"model": None, "effort": None})  # inherit
-        self.assertEqual(c.gates(), {"scope": "you", "design": "lead", "spec": "you"})
-        self.assertEqual(c.guidelines_file(), str(self.ws / "guidelines.md"))
-        self.assertEqual(c.land()["pr_into"], "main")
-
-    def test_old_shape_bad_values_are_warnings_not_errors(self):
-        self.write("base_branch: main\nagents:\n  max: 99\n  model: gpt\n")
-        c = config.load(self.ws)
-        self.assertEqual(c.limit("helpers_at_once"), 3)
-        self.assertEqual(c.agent("developer")["model"], None)
-        self.assertEqual(len(c.warnings), 2)
-        self.assertTrue(any(w.startswith("line 3: agents.max") for w in c.warnings), c.warnings)
-
-    def test_old_load_config_still_returns_the_raw_map(self):
         raw = config.load_config(self.ws)
         self.assertEqual(raw["base_branch"], "develop")
         self.assertEqual(raw["_path"], str(self.ws / "chopchop.yaml"))
@@ -285,7 +255,8 @@ class ValidationTest(Base):
 
     def test_old_key_in_new_shape(self):
         msg = self.fails("project: {base_branch: main}\nrepos: {api: ../api}\nteam: shop\n")
-        self.assertIn("line 3: team is a key of the old config. In the new shape use project.name.", msg)
+        self.assertIn("line 3: team is a key of the old config. chopchop no longer reads the old config. Run "
+                      "the init skill (say: set up chopchop) to write a new chopchop.yaml (it uses project.name).", msg)
 
     def test_missing_parts(self):
         msg = self.fails("project:\n  name: x\nlimits:\n  fix_rounds: 9\n")

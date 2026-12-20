@@ -67,9 +67,9 @@ class Base(unittest.TestCase):
         return out.getvalue() + err.getvalue()
 
     def answers(self, **kw):
-        data = {"workspace": str(self.root / "_chopchop"), "team": "payments", "base_branch": "dev",
-                "repos": [{"name": "payments-api", "path": str(self.api), "style": ["docs/code-style.md"]},
-                          {"name": "payments-web", "path": str(self.web), "style": []}]}
+        data = {"workspace": str(self.root / "_chopchop"), "project": "payments", "base_branch": "dev",
+                "repos": [{"name": "payments-api", "path": str(self.api), "knowledge": ["docs/code-style.md"]},
+                          {"name": "payments-web", "path": str(self.web), "knowledge": []}]}
         data.update(kw)
         path = self.root / "answers.json"
         path.write_text(json.dumps(data))
@@ -102,8 +102,7 @@ class DetectTest(Base):
         data = json.loads(self.cli("--detect", "--json"))
         self.assertEqual(data["existing_workspace"], str(self.root / "_chopchop"))
         self.assertEqual(data["existing_config"]["project"]["base_branch"], "dev")
-        self.assertEqual(data["existing_shape"], "new")
-        self.assertEqual(data["existing_layout"], 2)
+        self.assertFalse(data["existing_old"])
 
 
 class DetectWorkspaceRuleTest(Base):
@@ -112,8 +111,8 @@ class DetectWorkspaceRuleTest(Base):
     def parent_config(self, repos):
         ws = self.root / "_chopchop"
         ws.mkdir(exist_ok=True)
-        (ws / "chopchop.yaml").write_text("team: other\nbase_branch: main\nrepos:\n%s\n" % "\n".join(
-            "  %s: %s" % (k, v) for k, v in repos.items()))
+        (ws / "chopchop.yaml").write_text("project: {name: other, base_branch: main}\nrepos:\n%s\n" % "\n".join(
+            "  %s: ../%s" % (k, v) for k, v in repos.items()))
         return ws
 
     def test_parent_config_that_does_not_list_this_repo_is_ignored(self):
@@ -126,7 +125,7 @@ class DetectWorkspaceRuleTest(Base):
         self.parent_config({"payments-api": "payments-api"})
         data = json.loads(self.cli("--detect", "--json"))
         self.assertEqual(data["existing_workspace"], str(self.root / "_chopchop"))
-        self.assertEqual(data["existing_config"]["team"], "other")
+        self.assertEqual(data["existing_config"]["project"]["name"], "other")
 
     def test_broken_parent_config_is_ignored(self):
         ws = self.root / "_chopchop"
@@ -170,7 +169,6 @@ class WriteTest(Base):
         self.assertNotIn("branches", raw)
         self.assertFalse((self.api / ".gitignore").exists())  # _chopchop is not inside a repo
         cfg = configlib.load(ws)  # the written file loads with no problem
-        self.assertEqual(cfg.shape, "new")
         self.assertEqual(cfg.repo("payments-api").path, self.api)
         self.assertEqual(cfg.repo("payments-api").knowledge, [str(self.api / "docs" / "code-style.md")])
         self.assertEqual(cfg.base_branch(), "dev")
@@ -218,24 +216,25 @@ class WriteTest(Base):
         text = (self.api / ".git" / "info" / "exclude").read_text()
         self.assertEqual(text.count("_chopchop/"), 1)
 
-    def test_rerun_keeps_extras_and_backs_up(self):
+    def test_rerun_over_an_old_config_drops_it_and_backs_up(self):
         ws = self.root / "_chopchop"
         ws.mkdir()
         (ws / "chopchop.yaml").write_text(
             "team: old\nbase_branch: main\nrepos:\n  payments-api: payments-api\n"
             "branches:\n  feature: \"feat/{key}\"\n  task: \"feat/{key}/{task}\"\n"
-            "freshen:\n  run_tests: true\n  token: ${SOME_TOKEN}\n")
+            "freshen:\n  run_tests: true\n")
+        os.chdir(str(self.root))   # the old config's repo paths do not lead back here, so look from its folder
+        data = json.loads(self.cli("--detect", "--json"))
+        self.assertTrue(data["existing_old"])
         out = self.cli("--write", self.answers())
-        self.assertIn("Dropped:   freshen (not a setting any more)", out)
+        for key in ("team", "base_branch", "branches", "freshen"):
+            self.assertIn("Dropped:   %s (from the old config, not read any more)" % key, out)
         self.assertIn("team: old", (ws / "chopchop.yaml.bak").read_text())
-        text = (ws / "chopchop.yaml").read_text()
-        cfg = parse_yaml(text)
-        self.assertEqual(cfg["project"]["base_branch"], "dev")
-        self.assertEqual(cfg["project"]["name"], "payments")  # the answer wins over the old team
-        self.assertEqual(cfg["branches"], {"feature": "feat/{key}", "task": "feat/{key}/{task}"})
+        cfg = parse_yaml((ws / "chopchop.yaml").read_text())
+        self.assertEqual(cfg["project"], {"name": "payments", "base_branch": "dev"})
+        self.assertNotIn("branches", cfg)
         self.assertNotIn("freshen", cfg)
-        self.assertIn('#   token: "${SOME_TOKEN}"', text)  # kept as a comment, never lost
-        self.assertEqual(configlib.load(ws).branches(), {"feature": "feat/{key}", "task": "feat/{key}/{task}"})
+        self.assertIsNone(configlib.load(ws).branches())
 
     def test_helper_settings_written_and_kept(self):
         ws = self.root / "_chopchop"
@@ -251,7 +250,7 @@ class WriteTest(Base):
         self.assertIn("model must be one of", self.cli("--write", self.answers(agents={"model": "gpt-9"}), code=2))
 
     def test_bad_answers(self):
-        bad_style = self.answers(repos=[{"name": "payments-web", "path": str(self.web), "style": ["nope.md"]}])
+        bad_style = self.answers(repos=[{"name": "payments-web", "path": str(self.web), "knowledge": ["nope.md"]}])
         self.assertIn("Style file(s) not found: payments-web: nope.md", self.cli("--write", bad_style, code=2))
         self.assertIn("not a git repo", self.cli("--write", self.answers(
             repos=[{"name": "notes", "path": str(self.root / "notes")}]), code=2))
@@ -272,7 +271,7 @@ class StyleTest(Base):
         (self.web / ".prettierrc").write_text("{}")
         ws = self.root / "_chopchop"
         out = self.cli("--style-skeleton", "payments-web", "--repo-path", str(self.web), "--workspace", str(ws))
-        self.assertIn("style: notes/payments-web-style.md", out)
+        self.assertIn("list it under the repo's knowledge: notes/payments-web-style.md", out)
         text = (ws / "notes" / "payments-web-style.md").read_text()
         self.assertFalse((ws / "styles").exists())  # trial 1, issue 2: no folder outside the layout
         self.assertIn("**Languages:** TypeScript", text)
@@ -281,7 +280,7 @@ class StyleTest(Base):
         self.assertIn("exists", self.cli("--style-skeleton", "payments-web", "--repo-path", str(self.web),
                                          "--workspace", str(ws), code=2))
         self.cli("--write", self.answers(repos=[{"name": "payments-web", "path": str(self.web),
-                                                 "style": "notes/payments-web-style.md"}]))
+                                                 "knowledge": "notes/payments-web-style.md"}]))
         raw = load_config(ws)
         self.assertEqual(raw["repos"]["payments-web"]["knowledge"], ["../_chopchop/notes/payments-web-style.md"])
         cfg = configlib.load(ws)

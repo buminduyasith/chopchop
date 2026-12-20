@@ -1,6 +1,6 @@
 ---
 type: llm
-focus: {source: file, path: "_chopchop/001-PAY-120-refunds-for-card-payments/design/design.md"}
+focus: {source: file, path: "_chopchop/features/001-PAY-120-refunds-for-card-payments/design.md"}
 ---
 
 Judge only the writing, not the structure (other checks cover the sections and the scope). Ignore the YAML front matter, HTML comments, Mermaid blocks and tables.
