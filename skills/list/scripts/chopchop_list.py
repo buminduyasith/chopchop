@@ -10,7 +10,7 @@ Usage
   chopchop_list.py --answer N --text "..."             a person's answer to an [ask] finding
   chopchop_list.py --accept N --by "Name"              a person's yes to build item N as it is, open findings and all
   chopchop_list.py --drop N                            a person leaves a blocked or failed item out
-  chopchop_list.py --skip N                            save a stopped build on its build branch, skip it
+  chopchop_list.py --skip N                            save a stopped build on its feature branch, skip it
   chopchop_list.py --status [LIST]                     where every item stands
 
 LIST is a list number (1 or 001) or its slug. Left out: the open list, else the newest one.
@@ -36,7 +36,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "stage.py").is_file():
 sys.path.insert(0, str(TASKS / "scripts"))
 sys.path.insert(0, str(HERE))
 
-from chopchoplib import events, features, layout, lists, plain  # noqa: E402
+from chopchoplib import events, features, lists, plain  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib.config import ConfigError, find_workspace  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
@@ -270,7 +270,7 @@ def cmd_approve(args, ws):
             raise UsageError("list.md has no feature %d any more, and it was approved. Put it back." % it["n"])
         it["feature"] = make_child(ws, fl, it, parts[it["n"]], by)     # a failure raises, a rerun goes on
         fl.save()                                                       # saved after each child
-        lines.append(line("Feature", "%s (brief approved by %s, via list %03d)" % (feature_name(ws, it["feature"]), by, fl.number)))
+        lines.append(line("Feature", "%s (scope approved by %s, via list %03d)" % (feature_name(ws, it["feature"]), by, fl.number)))
     if fl.state["status"] == "approved":
         fl.state["status"] = "running"
     fl.save()
@@ -298,8 +298,8 @@ def find_child(ws, fl, it):
     return None
 
 
-def brief_path(ws, number):
-    """The child's scope document: requirements/brief.md (v1) or scope.md (v2)."""
+def scope_path(ws, number):
+    """The child's scope document: scope.md."""
     return features.resolve(ws, str(number)).layout.scope
 
 
@@ -313,34 +313,20 @@ def replace_section(body, heading, text):
     return body[:m.end()] + "\n\n" + text.strip("\n") + "\n\n" + body[end:]
 
 
-def write_brief_sections(ws, number, fl, it):
-    """Fill the brief from the item (the table in spec section 8). The generated blocks are left for groom --brief."""
-    path = brief_path(ws, number)
+def write_scope_sections(ws, number, fl, it):
+    """Fill the scope from the item (the table in spec section 8). The generated blocks are left for groom --scope."""
+    path = scope_path(ws, number)
     meta, body = parse_front_matter(path.read_text(encoding="utf-8"))
     parts, num = it["parts"], "%03d" % fl.number
     others = [x["title"] for x in fl.state["items"] if x["n"] != it["n"]]
-    message = clean_message(fl.state.get("message"))
-    if layout.feature(features.resolve(ws, str(number))).is_v2:   # the v2 scope has the list's own three parts
-        sections = {
-            "Summary": "- %s\n- Part of feature list %s: %s." % (parts["What you get"], num,
-                                                              it["list_title"].rstrip(".")),
-            "What you get": parts["What you get"], "What you see": parts["What you see"],
-            "How to use it": "\n\n".join([parts["How to use it"]] + list(it.get("more") or [])),
-            "In scope": "- R1 %s: %s" % (it["title"], parts["What you get"]),
-            "Out of scope": ("- The other features of list %s: %s." % (num, ", ".join(others))) if others else "None.",
-            "Rules": "- R1: %s" % parts["How to use it"],
-        }
-        for heading, text in sections.items():
-            body = replace_section(body, heading, text)
-        path.write_text(render_front_matter(meta) + body, encoding="utf-8")
-        return
     sections = {
-        "Summary": "- %s\n- Part of feature list %s: %s." % (parts["What you get"], num, it["list_title"].rstrip(".")),
-        "What we build": "\n\n".join([parts["What you see"], parts["How to use it"]] + list(it.get("more") or [])),
-        "Who it is for and why": "\n".join("> " + x for x in message.split("\n")),
+        "Summary": "- %s\n- Part of feature list %s: %s." % (parts["What you get"], num,
+                                                          it["list_title"].rstrip(".")),
+        "What you get": parts["What you get"], "What you see": parts["What you see"],
+        "How to use it": "\n\n".join([parts["How to use it"]] + list(it.get("more") or [])),
         "In scope": "- R1 %s: %s" % (it["title"], parts["What you get"]),
         "Out of scope": ("- The other features of list %s: %s." % (num, ", ".join(others))) if others else "None.",
-        "Rules": "- %s\n- %s" % (parts["What you see"], parts["How to use it"]),
+        "Rules": "- R1: %s" % parts["How to use it"],
     }
     for heading, text in sections.items():
         body = replace_section(body, heading, text)
@@ -348,8 +334,8 @@ def write_brief_sections(ws, number, fl, it):
 
 
 def set_via(ws, number, via):
-    """An extra front matter key. groom --brief and --approve use meta.update, so it stays."""
-    path = brief_path(ws, number)
+    """An extra front matter key. groom --scope and --approve use meta.update, so it stays."""
+    path = scope_path(ws, number)
     meta, body = parse_front_matter(path.read_text(encoding="utf-8"))
     if meta.get("via") != via:
         meta["via"] = via
@@ -364,7 +350,7 @@ def make_child(ws, fl, it, parsed, by):
         out = run_script(GROOM, "--idea", idea_text(fl, full), "--name", full["slug"], "--title", full["title"], "--json", ws=ws)
         number = json.loads(out)["number"]
     via = "list %03d" % fl.number
-    meta = features.read_front_matter(brief_path(ws, number))
+    meta = features.read_front_matter(scope_path(ws, number))
     if str(meta.get("status")) == "approved" and meta.get("approved_by") == by and not meta.get("changed_since_approval"):
         set_via(ws, number, via)
         return number
@@ -379,9 +365,9 @@ def make_child(ws, fl, it, parsed, by):
             Path(tmp).unlink()
         except OSError:
             pass
-    run_script(GROOM, str(number), "--brief", ws=ws, ok=(0, 1))           # starts brief.md from the template
-    write_brief_sections(ws, number, fl, full)
-    run_script(GROOM, str(number), "--brief", ws=ws)                      # the brief check must pass (exit 0)
+    run_script(GROOM, str(number), "--scope", ws=ws, ok=(0, 1))           # starts scope.md from the template
+    write_scope_sections(ws, number, fl, full)
+    run_script(GROOM, str(number), "--scope", ws=ws)                      # the scope check must pass (exit 0)
     set_via(ws, number, via)
     run_script(GROOM, str(number), "--approve", by, ws=ws)
     return number
@@ -469,7 +455,7 @@ def build_parser():
     p.add_argument("--answer", metavar="N", help="a person's answer to an [ask] finding of item N, with --text")
     p.add_argument("--accept", metavar="N", help="a person's yes to build item N as it is, with --by")
     p.add_argument("--drop", metavar="N", help="leave blocked or failed item N out")
-    p.add_argument("--skip", metavar="N", help="save the stopped build of item N on its build branch, skip it")
+    p.add_argument("--skip", metavar="N", help="save the stopped build of item N on its feature branch, skip it")
     p.add_argument("--by", help="with --approve or --accept: the person. With --reviewed: the reviewer's name")
     p.add_argument("--text", help="with --answer: the answer")
     p.add_argument("--workspace", help="the _chopchop folder (default: found from here)")

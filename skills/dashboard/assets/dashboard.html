@@ -828,34 +828,33 @@ const MERMAID_SRI = "sha256-WB7X10vZBI0OOpE2OSfXLvIpQtdyJUayf3zCnjU5Drg=";
 const NS = "http://www.w3.org/2000/svg";
 const WHO = { you: "you", lead: "the lead", ba: "the BA", reviewers: "the reviewers", chopchop: "chopchop" };
 const STEP_WORD = { done: "done", now: "now", waiting: "waiting", todo: "", skipped: "skipped" };
-const TABS = [["overview", "Overview"], ["brief", "Brief"], ["design", "Design"], ["spec", "Spec"], ["tasks", "Tasks"],
+const TABS = [["overview", "Overview"], ["scope", "Scope"], ["design", "Design"], ["spec", "Spec"], ["tasks", "Tasks"],
               ["proof", "Proof"], ["review", "Review"], ["activity", "Activity"]];
-const DOC_PATH = { brief: "requirements/brief.md", design: "design/design.md", spec: "spec/spec.md" };
+const DOC_PATH = { scope: "scope.md", design: "design.md", spec: "spec.md" };
 const DOC_MISSING = {
-  brief: "The brief is not written yet. Grooming writes it, after the questions are answered.",
-  design: "The design is not written yet. It comes after the brief is approved.",
+  scope: "The scope is not written yet. Triage writes it, after the questions are answered.",
+  design: "The design is not written yet. It comes after the scope is approved.",
   spec: "The spec is not written yet. It comes after the lead approves the design."
 };
 // What an empty document tab says. A feature made by a list has no lead: the list's writer writes the design and the spec.
 const LIST_MISSING = { design: "The design is not written yet. The list's writer writes it.",
                        spec: "The spec is not written yet. The list's writer writes it, after the design." };
 function docMissing(f, id) {
-  if (id === "brief" && f.layout === 2) return "The scope is not written yet. Triage writes it, after the questions are answered.";
   return f.list && LIST_MISSING[id] ? LIST_MISSING[id] : DOC_MISSING[id];
 }
 // The factory line: six stations. Proof is the last part of build.
 const STATIONS = [["intake", "Intake"], ["triage", "Triage"], ["design", "Design"], ["spec", "Spec"], ["build", "Build"], ["land", "Land"]];
-const GATE_STATION = { brief: "triage", scope: "triage", design: "design", spec: "spec" };
+const GATE_STATION = { scope: "triage", design: "design", spec: "spec" };
 const GATE_WHO_TEXT = { you: "You say yes", lead: "The lead says yes", agent: "An agent checks it", none: "No yes needed" };
-// A document of the line, by key, inside this feature's folder. v2 keeps them on top (scope.md), v1 in folders.
-const DOC_KEYS = { brief: "scope", scope: "scope", requirement: "requirement", design: "design", spec: "spec", proof: "proof", land: "land" };
+// A document of the line, by key, inside this feature's folder (scope.md, design.md and spec.md sit on top).
+const DOC_KEYS = { scope: "scope", requirement: "requirement", design: "design", spec: "spec", proof: "proof", land: "land" };
 function dp(f, id) {
   const k = DOC_KEYS[id];
   if (k && f && f.paths && f.paths[k]) return f.paths[k];
-  return DOC_PATH[id === "scope" ? "brief" : id] || null;
+  return DOC_PATH[id] || null;
 }
-function docId(f, path) {   // the tab key of a document path: "brief" for the scope of either layout
-  return ["brief", "design", "spec"].find(function (k) { return dp(f, k) === path; });
+function docId(f, path) {   // the tab key of a document path
+  return ["scope", "design", "spec"].find(function (k) { return dp(f, k) === path; });
 }
 function lineOf(f) { return f.line && f.line.stations && f.line.stations.length ? f.line.stations : (f.steps || []); }
 function stationName(id) { const s = STATIONS.find(function (x) { return x[0] === id; }); return s ? s[1] : String(id || ""); }
@@ -1011,8 +1010,7 @@ function docPath(r, f) {
 }
 function docExists(f, p) { return !!(f && Array.isArray(f.docs) && f.docs.some(function (d) { return d.path === p; })); }
 function wantDoc(r, f, p, key) {
-  // Fetch a document of the line only once the feature says it exists, so a v2 feature never asks for a v1 path
-  // and a document not written yet is "not written yet", not a failed request. A path typed in the URL is tried as it is.
+  // Fetch a document of the line only once the feature says it exists, so a document not written yet is "not written yet", not a failed request. A path typed in the URL is tried as it is.
   if (!p || !f) return false;
   if (!DOC_KEYS[key] || docExists(f, p)) return true;
   S.docs[docKey(r.n, p)] = { missing: true };
@@ -1263,10 +1261,10 @@ function render(opts) {
 }
 function redraw() { render({ force: true }); }
 function whereText(w) {
-  // "project · team", but the team only when it is not the same name as the project (init often sets it to the folder name)
+  // "folder · name", but the name from chopchop.yaml only when it is not the folder's name (init often sets it so)
   if (!w) return "";
-  const project = String(w.project || ""), team = String(w.team || "");
-  return team && team.toLowerCase() !== project.toLowerCase() ? project + " · " + team : project;
+  const project = String(w.project || ""), name = String(w.name || "");
+  return name && name.toLowerCase() !== project.toLowerCase() ? project + " · " + name : project;
 }
 function chrome() {
   const r = S.route, home = S.home;
@@ -1606,31 +1604,29 @@ function gateView(f, g) {
   if (g.state === "changed") return { mark: "wait", text: "Changed after approval. It needs a new yes from " + g.who + "." };
   if (step.state === "skipped") return { mark: "skip", text: "Skipped. This feature started without one." };
   if (g.state === "missing") return { mark: null, text: "Not written yet" };
-  if (f.list && g.id !== "brief") return { mark: "todo", text: "No person approves this one. The list's agent review checks it." };
+  if (f.list && g.id !== "scope") return { mark: "todo", text: "No person approves this one. The list's agent review checks it." };
   if (g.gate_who === "agent" || g.gate_who === "none") return { mark: "todo", text: g.gate_who === "agent" ? "An agent checks this one. No person approves it." : "No approval is needed here." };
   if (step.state === "waiting") return { mark: "wait", text: "Waiting for " + g.who + " to approve it" };
   if (step.state === "done") return { mark: "todo", text: "No approval on record" };
   return { mark: "todo", text: "Not approved yet. " + (g.who === "you" ? "You approve it." : "The lead approves it.") };
 }
 function tabLabel(f, id, label) {
-  // v1 features keep today's words. The factory line says Scope, Build and Land.
-  if (id === "brief" && f.layout === 2) return "Scope";
-  if (id === "tasks" && f.factory) return "Build";
-  if (id === "review" && (f.factory || f.land)) return "Land";
+  // The factory line says Build and Land.
+  if (id === "tasks") return "Build";
+  if (id === "review") return "Land";
   return label;
 }
 function tabRow(f, r) {
   const n = f.number;
   const gates = {};
-  (f.gates || []).forEach(function (g) { gates[g.id === "scope" ? "brief" : g.id] = g; });
+  (f.gates || []).forEach(function (g) { gates[g.id] = g; });
   const tc = (f.counts && f.counts.tasks) || {};
   const cc = (f.counts && f.counts.comments) || {};
   const nav = el("nav", { class: "tabs", "aria-label": "Parts of this feature", data: { keep: "tabs" } });
   for (const [id, label] of TABS) {
-    if (id === "proof" && !f.factory && !f.proof) continue;   // v1 features look as they do today
     const isDoc = id in DOC_PATH;
     const href = id === "overview" ? fhash(n) : (isDoc ? fhash(n) + "/doc/" + id : fhash(n) + "/" + id);
-    const on = isDoc ? (r.tab === "doc" && (r.doc === id || r.doc === dp(f, id) || (id === "brief" && r.doc === "scope"))) : r.tab === id;
+    const on = isDoc ? (r.tab === "doc" && (r.doc === id || r.doc === dp(f, id))) : r.tab === id;
     const a = el("a", { href: href, "aria-current": on ? "page" : null }, tabLabel(f, id, label));
     if (isDoc && gates[id]) {
       const g = gates[id], gv = gateView(f, g);
@@ -1715,7 +1711,6 @@ function statusSentence(f) {
       if (lessonsWait(f)) return "Done. The pull requests are merged. The lessons from this feature wait for your yes or no.";
       return f.factory && land ? "Done. The pull requests are merged." : "Done. Every task is merged.";
     case "dropped": return f.waiting || "Dropped. The branches and PRs are kept.";
-    // the factory stations (v2)
     case "intake": return "chopchop is copying the requirement in.";
     case "triage":
       if (f.waiting_on === "you") return f.gate ? "The scope is ready. It's waiting for your yes." : "Triage has questions for you.";
@@ -1727,22 +1722,11 @@ function statusSentence(f) {
       if (f.waiting_on === "you") return "A pull request needs your call.";
       if (f.waiting_on === "reviewers") return "The pull requests wait for the reviewers.";
       return "chopchop is opening and watching the pull requests.";
-    case "prs":
-      if (f.waiting_on === "you" && pendingPrs(f).length) return "Built and pushed. It's waiting for you to open the pull requests.";
-      if (f.waiting_on === "you") return plural(cc.undecided || 0, "review comment") + " need your call: fix, reply or skip.";
-      if (f.waiting_on === "reviewers") return "Built and in review. The reviewers have it now.";
-      return "In review. chopchop is working through the comments.";
     case "build":
       if (stopped.length) return "The build stopped at " + stopped.map(function (t) { return t.id; }).join(" and ") + ". It needs your decision.";
       return "chopchop is building it. " + tb.built + " of " + tb.total + " tasks built so far.";
-    case "tasks": return "The spec is approved. chopchop is cutting it into tasks.";
     case "spec": return f.waiting_on === "you" ? "The spec is ready. It's waiting for your yes." : "chopchop is writing the spec.";
     case "design": return f.waiting_on === "lead" ? "The design is ready. It's waiting for your lead's yes." : "chopchop is writing the design.";
-    case "brief": return "The brief is ready. It's waiting for your yes.";
-    case "groom":
-      if (f.waiting_on === "you") return "Grooming has questions for you.";
-      if (f.waiting_on === "ba") return "Waiting for the BA to answer the open questions.";
-      return "chopchop is reading the stories and the code.";
   }
   return f.waiting || "";
 }
@@ -1825,29 +1809,22 @@ function actionSteps(f) {
     out.title = sc.open_questions ? "Answer the open questions" : "Read the scope and say yes";
     out.lead = sc.open_questions ? plural(sc.open_questions, "question") + (sc.open_questions === 1 ? " waits" : " wait") + " for you. Each has answers to pick and an \"ask the BA\" choice."
                                  : "This is what we will build, in plain words. Nothing is designed until you agree.";
-    out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/" + (f.layout === 2 ? "scope" : "brief"), sc.open_questions ? "Open the verdicts and questions" : "Open the scope"]]);
+    out.steps.push(["Read the scope", "The verdict of every story is on top.", null, [fhash(n) + "/doc/scope", sc.open_questions ? "Open the verdicts and questions" : "Open the scope"]]);
     out.steps.push([sc.open_questions ? "Answer them" : "Say yes, or what to change", "chopchop carries on from there.", sc.open_questions ? run2 + n : run2 + "approve"]);
     return out;
   }
-  if ((f.stage === "prs" || f.stage === "land") && who === "you" && pendingPrs(f).length) {
+  if (f.stage === "land" && who === "you" && pendingPrs(f).length) {
     return null;     // the Pull requests section right under the progress shows each PR with a link to open or create it
-  } else if (f.stage === "prs" && who === "you") {
-    out.title = "Decide on the review comments";
-    out.lead = plural(cc.undecided || 0, "comment") + " need your call. Each one is explained in plain words, with a fix and a reply ready.";
-    out.steps.push(["Read the comments", "They are grouped by cause, most urgent first.", null, [fhash(n) + "/review", "Open the review"]]);
-    out.steps.push(["Say fix, reply or skip", "chopchop fixes what you pick and drafts the replies. It posts only after your yes.", run2 + n]);
   } else if (f.stage === "build" && who === "you") {
     const t = stopped[0];
     out.title = (stopped.length > 1 ? "Decide how " + stopped.map(function (x) { return x.id; }).join(" and ") + " go on" : "Decide how " + (t ? t.id : "the build") + " goes on");
     out.lead = t && t.auto && t.auto.why ? t.auto.why : "A task cannot be built as written. A person decides.";
     out.steps.push(["Read why it stopped", "The task shows what was tried and the options.", null, t ? [fhash(n) + "/tasks/" + encodeURIComponent(t.id), "Open " + t.id] : null]);
     out.steps.push(["Tell chopchop your choice", "It retries the task and carries on with the rest.", run2 + n]);
-  } else if ((f.stage === "brief" || f.stage === "spec") && who === "you") {
-    const doc = f.stage === "brief" ? "brief" : "spec";
-    out.title = "Read the " + doc + " and say yes";
-    out.lead = f.stage === "brief" ? "This is what we will build, in plain words. Nothing is designed until you agree."
-                                   : "This is the full plan the agents build from. Nothing is built until you agree.";
-    out.steps.push(["Read the " + doc, f.stage === "spec" ? "Files shows every file it adds, changes or deletes." : "It takes about five minutes.", null, [fhash(n) + "/doc/" + doc, "Open the " + doc]]);
+  } else if (f.stage === "spec" && who === "you") {
+    out.title = "Read the spec and say yes";
+    out.lead = "This is the full plan the agents build from. Nothing is built until you agree.";
+    out.steps.push(["Read the spec", "Files shows every file it adds, changes or deletes.", null, [fhash(n) + "/doc/spec", "Open the spec"]]);
     out.steps.push(["Say yes, or what to change", "Say approve to go on, or tell chopchop what is wrong.", run2 + "approve"]);
   } else if (f.stage === "design" && who === "lead") {
     out.title = "Get your lead's yes on the design";
@@ -1870,16 +1847,12 @@ function actionSteps(f) {
     out.lead = "The retro turned what happened on this feature into small lessons. Each one waits for you. Nothing is written without a yes.";
     out.steps.push(["Read each lesson", "Each says where it lands and where it came from.", null, ["#/lessons", "Open Lessons"]]);
     out.steps.push(["Or decide in Claude Code", "Say yes or no to each one there.", run2 + n]);
-  } else if ((f.stage === "groom" || f.stage === "triage") && who === "ba") {
+  } else if (f.stage === "triage" && who === "ba") {
     out.title = "Get answers from the BA";
     out.lead = "Some questions only the business can answer. They are written and ready to send.";
-    out.steps.push(["Send the questions", "Copy them from the " + (f.layout === 2 ? "triage" : "grooming") + " notes into chat or mail.", null,
-                    [fhash(n) + "/doc/" + (f.layout === 2 ? "triage_notes" : "grooming"), "Open the questions"]]);
+    out.steps.push(["Send the questions", "Copy them from the triage notes into chat or mail.", null,
+                    [fhash(n) + "/doc/triage_notes", "Open the questions"]]);
     out.steps.push(["Bring the answers back", "Paste them in Claude Code and chopchop goes on.", run2 + n]);
-  } else if (f.stage === "groom" && who === "you") {
-    out.title = "Answer a few questions";
-    out.lead = "chopchop read the stories and the code. A few things only you can say.";
-    out.steps.push(["Start the questions", "Up to four at a time, each with answers to pick, and an \"ask the BA\" choice.", run2 + n]);
   } else {
     return null;
   }
@@ -1917,7 +1890,7 @@ function viewFeature(root, r) {
       root.append(progressCard(f) || "");
       const act = actionCard(f);
       if (act) root.append(act);
-      if (f.stage === "prs" || f.stage === "land" || f.stage === "done") { const ps = prSection(f); if (ps) root.append(ps); }   // in review: the PRs come first
+      if (f.stage === "land" || f.stage === "done") { const ps = prSection(f); if (ps) root.append(ps); }   // in review: the PRs come first
     } else {
       const a = actionSteps(f);
       if (a) root.append(el("a", { class: "turnstrip", href: fhash(f.number) }, el("span", { class: "pill warn" }, ico("hand"), "Your turn"),
@@ -2063,7 +2036,7 @@ function overview(root, f) {
 
   const sum = el("section", { class: "card" }, cardHead("doc", "In short"));
   if (f.summary && f.summary.length) sum.append(el("ul", { class: "lead" }, f.summary.map(function (x) { return el("li", null, x); })));
-  else sum.append(el("p", { class: "muted" }, "A short summary shows here once the " + (f.layout === 2 ? "scope" : "brief") + ", the design or the spec has one."));
+  else sum.append(el("p", { class: "muted" }, "A short summary shows here once the scope, the design or the spec has one."));
   cards.append(sum);
 
   const tasks = f.tasks || [];
@@ -2098,7 +2071,7 @@ function overview(root, f) {
   }
   cards.append(ap);
 
-  if (f.stage !== "prs" && f.stage !== "land" && f.stage !== "done") {   // before review the section waits at the end of the overview
+  if (f.stage !== "land" && f.stage !== "done") {   // before review the section waits at the end of the overview
     const prs = prSection(f, { always: true });
     if (prs) cards.append(prs);
   }
@@ -2189,7 +2162,7 @@ function docTab(root, f, r) {
   }
   const d = S.docs[docKey(f.number, path)];
   const missing = docMissing(f, docId(f, path));
-  if (docId(f, path) === "brief" && (f.scope || f.factory)) root.append(scopeView(f));
+  if (docId(f, path) === "scope") root.append(scopeView(f));
   const pathChip = el("span", { class: "path" }, path);
   const extra = /\.md$/i.test(path) && !S.source[docKey(f.number, path)] && !(d && d.missing) ? el("span", { class: "docx" }, pathChip, noteBar(f.number, path)) : pathChip;
   root.append(docPane(docKey(f.number, path), d, { missing: missing, extra: extra }));

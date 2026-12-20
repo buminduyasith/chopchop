@@ -80,6 +80,7 @@ platform/
     notes/                        chopchop's own notes, not the team's documents
       system-map.md               the map it made of the code (and system-map.json)
       <repo>.md                   how each repo codes and tests
+      <repo>-style.md             the repo's style, written by init from the code
       learned.md                  facts it learned from answers
     lessons/
       inbox/                      lesson candidates, one small JSON file each
@@ -99,10 +100,10 @@ platform/
 
 Rules:
 
-- New features use this layout ("v2"). Feature folders made by older versions ("v1": folders
-  directly in `_chopchop/`, with `requirements/`, `design/`, `spec/`, `brief.md`) keep working.
+- chopchop reads only this layout. An older workspace (feature folders directly
+  in `_chopchop/`, with `requirements/`, `design/` and `spec/` folders) is set up again with the
+  init skill.
   All code asks one layout module for paths. No script builds these paths by hand.
-- Init can move a v1 workspace to v2. It keeps a backup.
 - The team's documents are never copied into `_chopchop/`. The config points to them.
 - Machine files (spec.json, diagram data, packs, findings, events) live under `work/`.
 
@@ -113,10 +114,11 @@ Read it. It is the reference for key names.
 
 - Only `project` and `repos` are needed. Everything else has a default.
 - Paths are relative to the config file. Inside a repo entry they are relative to that repo.
-- The old shape (`team`, `base_branch`, `repos` with `style`, `guidelines`, `agents` with
-  `max/model/effort`, `auto`, `branches`) keeps working. Code reads one normalized config.
+- chopchop reads only this config. Code reads one normalized config. A key of
+  an older config (`team`, `base_branch` at the top, `repos.<name>.style`, `guidelines`, `auto`,
+  `comments`, `agents.max`) is an error that says to set chopchop up again with the init skill.
 - A wrong key or value is reported with its line and how to fix it. Nothing runs on a broken file.
-- Init writes the new shape.
+- Init writes this config.
 
 Defaults:
 
@@ -318,12 +320,12 @@ Never: merge a PR, close a PR, force-push, push to the base branch, ask for or p
 ## 11. The portal (dashboard)
 
 - One page per feature with the line on top: the six stations, the one it is on, who it waits for.
-- The documents of the feature: requirement, scope, design, spec, proof, land. Both layouts.
+- The documents of the feature: requirement, scope, design, spec, proof, land.
 - The tasks, the PRs, each check and each review comment with its verdict and reply.
 - The proof: tests, rules checked, spec match.
 - A lessons page: proposals with yes and no, the log, the numbers over time.
 - One waiting list across features: everything that needs a person.
-- It starts by itself and keeps working for old (v1) feature folders.
+- It starts by itself.
 
 ## 12. Rules for all work on this branch
 

@@ -1,11 +1,10 @@
-"""Triage on a new (v2) feature: verdicts, questions, the ready rule, scope.md and its gate,
+"""Triage on a feature: verdicts, questions, the ready rule, scope.md and its gate,
 a changed story, decide mode and lesson candidates."""
 
 import contextlib
 import io
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -126,14 +125,9 @@ class Base(unittest.TestCase):
                              capture_output=True, text=True)
         assert out.returncode == 0, out.stderr
         self.ws = Path(json.loads(out.stdout)["workspace"])
-        old = next(p for p in self.ws.iterdir() if p.is_dir() and p.name.startswith("001-"))
-        new = self.ws / "features" / old.name
-        new.mkdir(parents=True)
-        shutil.copy(str(old / "requirements" / "requirement.md"), str(new / "requirement.md"))
-        shutil.rmtree(str(old))
         self.feature = features.resolve(self.ws, "")
         self.fl = self.feature.layout
-        assert self.fl.is_v2, self.fl
+        assert self.fl.folder.parent.name == "features", self.fl
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -174,7 +168,7 @@ class Base(unittest.TestCase):
 
 
 class Verdicts(Base):
-    def test_prepare_on_a_v2_feature(self):
+    def test_prepare(self):
         d = json.loads(run("--prepare", "--json", ws=self.ws))
         self.assertEqual((d["layout"], d["mode"], d["status"], d["ready"]), (2, "locked", "researching", False))
         self.assertEqual(d["requirement"]["stories"], ["PAY-121", "PAY-122"])
@@ -552,7 +546,7 @@ class Lessons(Base):
 
 
 class Intake(Base):
-    def test_an_idea_on_a_v2_feature_is_open_and_logged(self):
+    def test_an_idea_is_open_and_logged(self):
         import triage_cli
         triage_cli.start_idea(self.feature, "Let support add a note to any order.", "Order notes")
         st = self.state()
@@ -578,13 +572,6 @@ class Intake(Base):
         self.assertEqual(lessons.numbers(self.ws, idea)["gate_changes"]["scope"], 1)
         # a tracker feature: the change belongs in the tracker
         self.assertIn("from a tracker", run("--changed", "1", "--text", "x y", ws=self.ws, code=2))
-
-    def test_v2_only_commands_are_refused_on_a_v1_feature(self):
-        v1 = self.ws / "002-PAY-200-old"
-        (v1 / "requirements").mkdir(parents=True)
-        shutil.copy(str(self.fl.requirement), str(v1 / "requirements" / "requirement.md"))
-        text = run("--feedback", "x", "002", ws=self.ws, code=2)
-        self.assertIn("new (v2) features", text)
 
 
 if __name__ == "__main__":

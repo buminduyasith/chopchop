@@ -36,6 +36,22 @@ ID_RE = re.compile(r"^R[1-9]\d*$")
 BASE_ID_RE = re.compile(r"^B([1-9]\d*)$")
 REPEAT_AT = 3  # the same rule broken in this many tasks of one feature is a lesson candidate
 
+# The rules/all.yaml init writes for a new workspace.
+STARTER_RULES = """# rules/all.yaml: your team's rules for every repo.
+# chopchop's own base review (B1 to B18) always runs too. These add to it.
+# A rule for one repo goes in rules/<repo>.yaml. See docs/factory/PLAN.md section 7.
+
+rules: []
+#  - for: "**/*"                 # a glob. ** crosses folders. {a,b} is allowed
+#    rule: No secrets, keys or passwords in code.
+#    level: must                 # must (the default) blocks the commit. should is a note in the PR
+
+skip: []                         # files never reviewed, like "**/generated/**"
+
+base:
+  "off": []                      # switch off one base check by its id, like B18. In quotes: a bare off is false in YAML
+"""
+
 BASE = [
     ("B1", "Does it work", "It does what the task says."),
     ("B2", "Does it work", "Empty, zero, huge and missing values are handled."),
@@ -669,13 +685,11 @@ def repeat_findings(reports, at=REPEAT_AT):
 
 def write_repeat_candidates(ws, feature_dir, lessons="ask", at=REPEAT_AT):
     """Write a `repeat_finding` lesson candidate (CONTRACTS 5.5) for each base or rule id broken in
-    `at` or more tasks of this feature. Once per feature and id. Nothing when lessons is off, or
-    in a v1 workspace (lessons/ would turn it into v2). Returns the files written."""
+    `at` or more tasks of this feature. Once per feature and id. Nothing when lessons is off.
+    Returns the files written."""
     if lessons == "off" or ws is None:
         return []
     w = layout.workspace(ws)
-    if w.version != layout.V2:
-        return []
     fl = layout.feature(feature_dir)
     reports = []
     if fl.reviews_dir.is_dir():

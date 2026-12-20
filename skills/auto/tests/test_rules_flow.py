@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from test_auto import Base  # noqa: E402
-from chopchoplib import events, features, layout, rules  # noqa: E402
+from chopchoplib import events, layout, rules  # noqa: E402
 
 
 class RulesFlowTest(Base):
@@ -31,22 +31,10 @@ class RulesFlowTest(Base):
             "skip:\n  - \"**/generated/**\"\nbase:\n  off: [B18]\n")
         (rdir / "app.yaml").write_text("rules:\n  - for: \"src/contract/**\"\n    rule: Contracts are immutable.\n")
         (rdir / "learned.yaml").write_text("rules:\n  - repo: web\n    for: \"**/*\"\n    rule: Only for web.\n    from: PR 1\n")
-        # make the feature v2: under features/, the design on top
-        old = self.feature.path
-        new = self.ws / "features" / old.name
-        new.parent.mkdir()
-        old.rename(new)
-        (new / "design" / "design.md").rename(new / "design.md")
-        for f in (new / "design").iterdir():
-            (new / "work").mkdir(exist_ok=True)
-            f.rename(new / "work" / f.name)
-        (new / "design").rmdir()
-        self.feature = features.resolve(self.ws, "1")
-        self.work = self.feature.path / "work"
         self.fl = layout.feature(self.feature.path)
 
     def test_brief_pack_sort_and_report(self):
-        self.assertTrue(self.fl.is_v2)
+        self.assertEqual(self.fl.folder.parent.name, "features")
         self.auto("--start", "--only", "T01,T02")
         self.auto("--next")
         brief = (self.work / "auto" / "T01" / "brief.md").read_text()

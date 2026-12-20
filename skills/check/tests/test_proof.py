@@ -366,25 +366,6 @@ class DesignCheckV2(Base):
         self.assertFalse((self.feature / "proof.md").exists())
 
 
-class V1(unittest.TestCase):
-    def test_v1_proof_keeps_check_md(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            ws = Path(tmp) / "_chopchop"
-            f = ws / "001-PAY-1-old"
-            (f / "requirements").mkdir(parents=True)
-            (f / "requirements" / "requirement.md").write_text("---\nepic: \"PAY-1\"\n---\n# Old\n")
-            (f / "check.md").write_text("# Check\n")
-            (ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\nrepos: []\n")
-            self.assertEqual(proof.human_path(f), f / "work" / "proof.md")
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = chopchop_check.main(["1", "--proof", "--no-run", "--workspace", str(ws)])
-            self.assertEqual(code, 0, err.getvalue())
-            self.assertEqual((f / "check.md").read_text(), "# Check\n")
-            self.assertTrue((f / "work" / "proof.md").is_file())
-            self.assertEqual(json.loads((f / "work" / "proof-data.json").read_text())["state"], "done")
-
-
 class Library(unittest.TestCase):
     def test_parse_tests(self):
         self.assertEqual(proof.parse_tests("Ran 12 tests in 0.1s\n\nOK"), {"total": 12, "passed": 12, "failed": 0})

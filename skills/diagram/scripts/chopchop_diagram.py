@@ -2,7 +2,7 @@
 """Diagram: check and draw the two design diagrams of a feature.
 
 Usage
-  chopchop_diagram.py --check [REF] [--json]       check architecture.json and flow.json (work/design/, or v1 design/)
+  chopchop_diagram.py --check [REF] [--json]       check architecture.json and flow.json (in work/design/)
   chopchop_diagram.py --draw [REF] [--open]        check, then write work/diagrams.md (--open: start the dashboard)
   chopchop_diagram.py --mermaid [REF]              print the Mermaid copies that go in design.md
   chopchop_diagram.py --check --arch FILE [--flow FILE]   any files, no feature needed

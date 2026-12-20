@@ -177,8 +177,8 @@ class Ctx:
 
     @property
     def report(self):
-        """land.md in v2. A v1 feature keeps comments.md for the comments skill, so land writes work/land.md."""
-        return self.fl.land if self.fl.is_v2 else self.fl.work / "land.md"
+        """land.md on top of the feature folder."""
+        return self.fl.land
 
     def title(self):
         meta = self.feature.meta or {}
@@ -288,7 +288,7 @@ def status_lines(ctx):
 
 
 def branch_names(ctx):
-    """Branch names the feature's PRs may come from: the build branches and the feature branch."""
+    """Branch names the feature's PRs may come from: the branch each repo was built on and the feature branch."""
     names = []
     if ctx.args.branch:
         names.append(ctx.args.branch)

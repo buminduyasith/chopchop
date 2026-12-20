@@ -66,12 +66,12 @@ class LearnTest(Base):
         f.write_text(json.dumps(self.update(self.first)))
         out = self.learn("--write", str(f))
         self.assertIn("1 repos, 3 parts, 1 links", out)
-        m = json.loads((Path(self.ws) / "system" / "system-map.json").read_text())
+        m = json.loads((Path(self.ws) / "notes" / "system-map.json").read_text())
         repo = m["repos"]["payments-api"]
         self.assertEqual(repo["owners"], ["@pay-team"])
         self.assertEqual(repo["adrs"], ["docs/adr/0001-events-through-outbox.md"])
         self.assertTrue(repo["commit"])
-        md = (Path(self.ws) / "system" / "system-map.md").read_text()
+        md = (Path(self.ws) / "notes" / "system-map.md").read_text()
         self.assertIn("```mermaid", md)
         self.assertIn("| payments-api | service | @pay-team |", md)
         self.assertEqual(plain.summary_points(md)[:3], [
@@ -81,9 +81,9 @@ class LearnTest(Base):
         self.assertEqual({r["repo"]: r["mode"] for r in status["repos"]}["payments-api"], "fresh")
         # a person fixes one node; the next helper update keeps it
         m["nodes"][0]["name"], m["nodes"][0]["source"] = "Payments API (fixed by hand)", "person"
-        (Path(self.ws) / "system" / "system-map.json").write_text(json.dumps(m))
+        (Path(self.ws) / "notes" / "system-map.json").write_text(json.dumps(m))
         self.learn("--write", str(f))
-        m2 = json.loads((Path(self.ws) / "system" / "system-map.json").read_text())
+        m2 = json.loads((Path(self.ws) / "notes" / "system-map.json").read_text())
         self.assertIn("Payments API (fixed by hand)", [n["name"] for n in m2["nodes"]])
         self.assertEqual(len(m2["nodes"]), 3)
         # bad update
@@ -163,7 +163,7 @@ class MergedCodeTest(Base):
         u = LearnTest.update(None, tip)
         f.write_text(json.dumps(u))
         self.learn("--write", str(f))
-        m = json.loads((Path(self.ws) / "system" / "system-map.json").read_text())
+        m = json.loads((Path(self.ws) / "notes" / "system-map.json").read_text())
         self.assertEqual(m["repos"]["payments-api"]["commit"], tip)
         self.assertFalse(Path(fact["path"]).exists())             # the map worktree is gone
         self.assertEqual((git(repo, "branch", "--show-current"), git(repo, "rev-parse", "HEAD"),

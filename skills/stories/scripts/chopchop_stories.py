@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Stories: copy an epic and its stories into the feature's requirement.md.
 
-A new feature goes in _chopchop/features/<NNN-feature>/requirement.md (an older workspace keeps
-_chopchop/<NNN-feature>/requirements/requirement.md). An existing feature keeps its place.
+A new feature goes in _chopchop/features/<NNN-feature>/requirement.md. An existing feature keeps its place.
 
 The agent gets the stories with whatever the team already has (a connected tool, a CLI, an
 export, or text the user pastes), writes them as JSON in the shape of SCHEMA.md, and this

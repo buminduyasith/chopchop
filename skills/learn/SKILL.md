@@ -8,7 +8,7 @@ user-invocable: false
 # Learn
 
 Map the whole system once, then keep it fresh. The map is
-`_chopchop/system/system-map.json`, and `system-map.md` beside it is the version people read.
+`_chopchop/notes/system-map.json`, and `system-map.md` beside it is the version people read.
 It is Markdown and starts with a Summary: how many repos, parts and links, and when it was updated.
 the design skill reads it before every design, so it knows what exists, who owns it and
 what talks to what.
@@ -37,18 +37,16 @@ It also gives each repo's `owners` (from CODEOWNERS), `candidates` (OpenAPI, pro
 AsyncAPI, migrations, ADRs, guides), `languages` and the `update_file` to write. If every
 repo is fresh, say "The system map is up to date." and stop.
 
-## 2. Helper settings (first time only)
+## 2. Helper settings
 
-Only when the `--prepare --json` output says `helpers_ask: true` (an old config with no
-`agents:` block; a new config has defaults and never asks), ask the 3 helper questions once, before any
-helper starts, as the design skill does in its step 2 (with `--auto`, save the recommended ones
-without asking), and save them with its script:
-`python3 ${CLAUDE_SKILL_DIR}/../design/scripts/chopchop_design.py --helpers --max N --model M --effort E`.
+Helpers run with the settings in `chopchop.yaml` (`agents.default`, `agents.analyst`,
+`limits.helpers_at_once`): `calls.explorer` in the `--prepare --json` output. Ask nothing about
+them.
 
 ## 3. Read the repos
 
-Use one `chopchop:explorer` helper per repo to read, at most `agents.max` at the same time.
-With `agents.max: 0`, or with only one repo to read, read it yourself. Tell the user the plan
+Use one `chopchop:explorer` helper per repo to read, at most `limits.helpers_at_once` at the same
+time. With `helpers_at_once: 0`, or with only one repo to read, read it yourself. Tell the user the plan
 in one line first, such as "Reading 4 repos with 3 explorers at a time."
 
 Pass `model` and `effort` on each call from the settings (`calls.explorer` in

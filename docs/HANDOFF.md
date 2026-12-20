@@ -55,17 +55,16 @@ evals/                   agent eval suites (see section 6) and sample-project/se
 
 | Module | What it does | Main calls |
 | --- | --- | --- |
-| `layout` | Every workspace and feature path, for the new layout (v2: `_chopchop/features/`, `rules/`, `notes/`, `lessons/`) and the old one (v1: folders straight in `_chopchop/`). | `layout.workspace(ws)`, `layout.feature(folder)`, `layout.detect(folder)` |
-| `config` | Reads `chopchop.yaml` in the new shape and the old one, and gives one normalized `Config` with the defaults of PLAN section 4. A wrong key stops with its line. | `config.load(ws, strict=True)`, `cfg.gate()`, `cfg.land()`, `cfg.lessons()`, `cfg.agent(role, repo)`, `cfg.limit(name)` |
+| `layout` | Every workspace and feature path: `_chopchop/features/`, `rules/`, `notes/`, `lessons/`, `.worktrees/`. | `layout.workspace(ws)`, `layout.feature(folder)` |
+| `config` | Reads `chopchop.yaml` and gives one normalized `Config` with the defaults of PLAN section 4. A wrong key stops with its line. A key of the old config shape is an error that says to run the init skill. | `config.load(ws, strict=True)`, `cfg.gate()`, `cfg.land()`, `cfg.lessons()`, `cfg.agent(role, repo)`, `cfg.limit(name)` |
 | `rules` | The base review B1 to B18, the team's rule files, the glob matcher, stable ids, extra reviewers, PR notes. | `rules.load(ws, repo)`, `rules.match(ws, repo, files)`, `rules.brief_lines(match)`, `rules.pr_notes(reports)` |
-| `worktrees` | One git worktree per feature and repo under `_chopchop/.worktrees/`. The user's checkout is never touched. | `worktrees.make()`, `find()`, `sync()`, `remove()`, `cleanup()`, `model()` |
+| `worktrees` | One git worktree per feature and repo under `_chopchop/.worktrees/`. Every task is built on the feature branch there. The user's checkout is never touched. | `worktrees.make()`, `find()`, `sync()`, `remove()`, `cleanup()` |
 | `proof` | Spec items, the spec match check, test and rules numbers, `proof.md` and the PR's "Proof" part. | `proof.load(f)`, `proof.save(f, data)`, `proof.pr_section(f)`, `proof.rules_numbers(reports)` |
 | `lessons` | The lesson inbox, the retro pack and its check, take and drop with the log, stale learned rules, the numbers per feature and the trend. | `lessons.write_candidate()`, `apply_retro()`, `take()`, `drop()`, `propose_stale()`, `write_numbers()`, `trend()` |
-| `migrate` | Moves a v1 feature or workspace to v2, with a backup. | `migrate.workspace_v1_to_v2(ws)` |
 | `gitops` | Push, commit style, PR template, `gh` calls for opening PRs. | `gitops.push()`, `commit_style()`, `open_pr()` |
 
 The public API of each is in `docs/factory/NOTES.md`, under its part: Foundation (layout, config,
-stage, migrate), Git model (worktrees, gitops), Rules and review (rules, review), Proof (proof),
+stage), Git model (worktrees, gitops), Rules and review (rules, review), Proof (proof),
 Learning (lessons).
 
 ## 4. The new skills
@@ -76,10 +75,11 @@ Learning (lessons).
 | `land` | Stays with a feature's PRs: checks, review comments (with the triager agent in land mode), replies, base moves, other people's commits, the merge. Keeps `work/land.json` and `land.md`. | `skills/land/scripts/chopchop_land.py` (`landlib/`) |
 | `lessons` | The retro after a merge, yes and no on proposals, stale rules, numbers and trend. | `skills/lessons/scripts/chopchop_lessons.py` |
 
-Changed: `groom` runs triage for v2 features (`triage.py`, `triage_cli.py`, verdicts, `scope.md`);
+Changed: `groom` runs triage (`triage.py`, `triage_cli.py`, verdicts, `scope.md`);
 `check --proof` runs the proof with the spec-checker agent; `review` and `auto` use the rules;
-`auto` builds in worktrees and opens one PR per repo into the base branch; `init` writes the new
-config shape and can move a v1 workspace (`--move-to-v2`); `dashboard` shows the factory line.
+`auto` builds in worktrees and opens one PR per repo into the base branch; `init` writes the
+config; `dashboard` shows the factory line. The old layout, the old config, the build
+branch model and groom's brief mode are gone.
 
 ## 5. The stage machine and its hooks
 
@@ -89,9 +89,8 @@ config shape and can move a v1 workspace (`--move-to-v2`); `dashboard` shows the
 `gates` (`{gate: owner}`), `size`, `steps` and the station views.
 
 ```text
-v2:  intake -> triage -> design -> spec -> build -> proof -> land -> done
-              scope     design    spec
-v1:  groom -> brief -> design -> spec -> tasks -> build -> prs -> done
+intake -> triage -> design -> spec -> build -> proof -> land -> done
+          scope     design    spec
 ```
 
 - A gate's owner comes from `cfg.gate(doc, "factory", size)`: `you` or `lead` wait for
@@ -119,7 +118,7 @@ for s in skills/*/; do printf "%-22s " $s; (cd $s && python3 -m unittest discove
 Each line must say `OK`. The slow ones (groom, land, auto, factory, dashboard) take up to a
 minute each because they make git repos.
 
-- `skills/dashboard/tests/factory_real.py` builds a realistic v2 workspace with the real scripts
+- `skills/dashboard/tests/factory_real.py` builds a realistic workspace with the real scripts
   (two repos, seven features, one at each place a person can meet). `test_factory_real.py` checks
   what the dashboard serves for each. Reuse it when you need a workspace that looks real.
 - `skills/dashboard/tests/test_examples.py` loads `docs/factory/examples/` with the real code.
@@ -155,14 +154,14 @@ Smaller gaps:
   `claude --plugin-dir <repo>` in a trial folder, then `/chopchop:factory <idea>`.
 - **Land posts replies by itself** with the default `land.replies: all`. Try it on a repo you own
   first.
-- **The sample project is v1** on purpose (old tests use it). v2 tests run
-  `migrate.workspace_v1_to_v2()` on it, or use `factory_real.py`.
+- **The sample project** (`evals/sample-project/setup.py`) builds the workspace init makes: the
+  config, `features/001-PAY-120-...`, `rules/`, `notes/` and `lessons/`. Many tests use it.
 
 ## 9. Decisions already made (do not reopen without the owner)
 
 | Decision | Why |
 | --- | --- |
-| A v1 workspace stays v1 until init moves it. | Old features and old tests keep working. |
+| chopchop reads only the current layout and config. An older workspace is set up again with the init skill. | One code path, no translation layer. |
 | One branch per repo per feature, built in a worktree, one PR per repo into the base branch. | The user's checkout is never touched, and two features can be in flight. |
 | A script matches rules to files. The model never picks rules. | The same change gets the same rules every time. |
 | Gates are `you`, `lead`, `agent` or `none`. An agent's mark is never an approval. | People decide. |
@@ -189,7 +188,7 @@ python3 skills/lessons/scripts/chopchop_lessons.py --trend --workspace <ws>
 python3 skills/dashboard/scripts/chopchop_dashboard.py --start --no-open --workspace <ws>
 python3 skills/dashboard/scripts/chopchop_dashboard.py --stop --workspace <ws>
 
-# a sample workspace (v1) with 4 small repos and one feature
+# a sample workspace with 4 small repos and one feature
 python3 evals/sample-project/setup.py --to /tmp/refunds
 ```
 

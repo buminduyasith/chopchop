@@ -39,29 +39,40 @@ class CiteTest(unittest.TestCase):
 
 
 class HelpersTest(unittest.TestCase):
+    def config(self, tmp, extra=""):
+        from chopchoplib import config as configlib
+        ws = Path(tmp) / "_chopchop"
+        ws.mkdir(exist_ok=True)
+        (ws / "chopchop.yaml").write_text("project: {base_branch: main}\nrepos: {a: ../a}\n" + extra)
+        return configlib.load(ws)
+
     def test_settings_and_calls(self):
-        s = helpers.settings({})
+        s = helpers.settings(None)
         self.assertEqual((s["set"], s["max"], s["model"]), (False, 3, "inherit"))
-        s = helpers.settings({"agents": {"max": 0, "model": "haiku", "effort": "max",
-                                         "roles": {"reviewer": {"model": "opus"}, "boss": {}}}})
+        with tempfile.TemporaryDirectory() as tmp:
+            s = helpers.settings(self.config(tmp, "agents:\n  default: {model: haiku, effort: max}\n"
+                                                  "  reviewer: {model: opus}\nlimits: {helpers_at_once: 0}\n"))
+        self.assertTrue(s["set"])
         self.assertEqual(helpers.for_role(s, "explorer"), {"model": "haiku", "effort": "max"})
         self.assertEqual(helpers.for_role(s, "reviewer"), {"model": "opus", "effort": "max"})
-        self.assertIn("agents.roles.boss is not a role", s["problems"][0])
         self.assertIn("No helpers", helpers.plan("large", ["a", "b"], s)["line"])
-        bad = helpers.settings({"agents": {"max": 99, "model": "claude-opus-5-5"}})
-        self.assertEqual(len(bad["problems"]), 2)
+        with self.assertRaises(ValueError) as cm:
+            helpers.check_values(99, "claude-opus-5-5", "high")
+        self.assertEqual(str(cm.exception).count(";"), 1)  # two problems
 
-    def test_write_block_replaces_only_agents(self):
+    def test_write_block_sets_the_default_agent_and_the_limit(self):
         with tempfile.TemporaryDirectory() as tmp:
-            cfg = Path(tmp) / "chopchop.yaml"
-            cfg.write_text("team: t\n\n# Helpers (subagents). old comment\nagents:\n  max: 1\n\n# Kept from the old chopchop.yaml.\nextra: 1\n")
+            self.config(tmp, "# Helpers.\nagents:\n  reviewer: {model: opus}\nlimits:\n  fix_rounds: 3\n")
+            cfg = Path(tmp) / "_chopchop" / "chopchop.yaml"
             helpers.write_block(cfg, 4, "opus", "high")
             text = cfg.read_text()
             self.assertEqual(text.count("agents:"), 1)
-            self.assertIn("max: 4", text)
-            self.assertIn("# Kept from the old chopchop.yaml.\nextra: 1", text)
-            self.assertNotIn("old comment", text)
-            self.assertTrue(text.startswith("team: t\n"))
+            self.assertIn("  default: {model: opus, effort: high}", text)
+            self.assertIn("  reviewer: {model: opus}", text)
+            self.assertIn("helpers_at_once: 4", text)
+            self.assertIn("fix_rounds: 3", text)
+            self.assertTrue(text.startswith("project: {base_branch: main}\n"))
+            self.assertFalse(cfg.with_name("chopchop.yaml.bak").exists())
             with self.assertRaises(ValueError):
                 helpers.write_block(cfg, 4, "gpt", "high")
 

@@ -24,7 +24,7 @@ class Lists(unittest.TestCase):
         self.ws = Path(self.tmp.name)
 
     def test_numbers_follow_existing_lists_and_never_a_feature_folder(self):
-        (self.ws / "007-IDEA-7-some-feature").mkdir()
+        (self.ws / "features" / "007-IDEA-7-some-feature").mkdir(parents=True)
         first = lists.create(self.ws, "Add a refund reason")
         first.state.update(status="done", items=[item(1, step="done")])
         first.save()

@@ -47,9 +47,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_dashboard.py --status
   merge and lessons, across features, each with what to say or do), then one card per feature: its station, its tasks, who it waits for, its Summary, and
   a Factory mark on features of the factory line.
 - **A feature:** the line on top (intake, triage, design, spec, build, land, and who says yes at
-  each gate; proof is the last part of build), then Scope (Brief in old features), Design, Spec,
-  Build (Tasks) with each task's review report, Proof, Land (Review) and Activity. Old (v1) and new
-  (v2) feature folders both work.
+  each gate; proof is the last part of build), then Scope, Design, Spec, Build (Tasks) with each
+  task's review report, Proof, Land (Review) and Activity.
 - **Scope:** the verdict of every story and the open questions, above the scope document.
 - **Land:** each PR with its checks, and each review comment with its facts, verdict and reply.
   Comments that wait for you come first.

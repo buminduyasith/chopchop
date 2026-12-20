@@ -1,6 +1,5 @@
-"""Triage for new (v2) features: check every story against the code, ask what the code cannot
-answer, and write scope.md for a person to approve. v1 features keep the old groom flow in
-chopchop_groom.py, which calls into here only for v2 folders.
+"""Triage: check every story of a feature against the code, ask what the code cannot answer,
+and write scope.md for a person to approve. chopchop_groom.py parses the command line.
 
 Each story gets one verdict:
 

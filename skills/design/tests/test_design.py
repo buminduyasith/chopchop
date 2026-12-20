@@ -209,28 +209,29 @@ class PrepareTest(Base):
     def test_prepare_on_a_new_feature(self):
         d = json.loads(self.design("--prepare", "--json"))
         self.assertEqual(d["requirements"]["stories"], ["PAY-121", "PAY-122"])
-        self.assertTrue(d["helpers"]["ask"])  # an old chopchop.yaml has no agents block: ask once
+        self.assertFalse(d["helpers"]["ask"])  # chopchop.yaml always has helper settings: its defaults
         self.assertEqual(d["helpers"]["max"], 3)
         self.assertFalse(d["system_map"]["exists"])
         self.assertFalse(d["design"]["exists"])
         text = self.design("--prepare")
-        self.assertIn("not set yet: ask the 3 helper questions once", text)
+        self.assertIn("Helpers:  max 3, model sonnet, effort high", text)
         self.assertIn("no system map yet", text)
 
     def test_helpers_are_saved_once_and_keep_the_rest(self):
         cfg = Path(self.ws) / "chopchop.yaml"
         before = cfg.read_text()
-        self.design("--helpers", "--max", "2", "--model", "sonnet", "--effort", "high")
+        self.design("--helpers", "--max", "2", "--model", "opus", "--effort", "medium")
         after = cfg.read_text()
         self.assertTrue(after.startswith(before.rstrip("\n")))
-        self.assertIn("agents:\n  max: 2", after)
-        self.assertEqual((Path(self.ws) / "chopchop.yaml.bak").read_text(), before)
+        self.assertIn("agents:\n  default: {model: opus, effort: medium}", after)
+        self.assertIn("limits:\n  helpers_at_once: 2", after)
+        self.assertFalse((Path(self.ws) / "chopchop.yaml.bak").exists())
         d = json.loads(self.design("--prepare", "--json"))
         self.assertFalse(d["helpers"]["ask"])
-        self.assertEqual(d["helpers"]["calls"]["explorer"], {"model": "sonnet", "effort": "high"})
+        self.assertEqual(d["helpers"]["calls"]["explorer"], {"model": "opus", "effort": "medium"})
         self.design("--helpers", "--max", "4")
         self.assertEqual(cfg.read_text().count("agents:"), 1)
-        self.assertIn("max: 4", cfg.read_text())
+        self.assertIn("helpers_at_once: 4", cfg.read_text())
         self.assertIn("model must be one of", self.design("--helpers", "--model", "gpt-9", code=2))
 
     def test_plan_line(self):
@@ -239,35 +240,32 @@ class PrepareTest(Base):
         self.assertIn("Using 6 helpers: 3 explorers (payments-api, web-app, notify-service), 1 architect, 2 reviewers.", line)
         self.assertIn("At most 2 at once, so the explorers run in 2 turns.", line)
         self.assertIn("Using 1 helper: 1 reviewer.", self.design("--plan", "small", "--repos", "web-app"))
-        self.assertIn("They run on the same model as this chat, the default effort.", line)
+        self.assertIn("They run on sonnet, effort high.", line)   # the defaults of chopchop.yaml
         self.assertNotIn("not saved yet", line)
-        self.design("--helpers", "--model", "sonnet", "--effort", "high")
-        self.assertIn("They run on sonnet, effort high.", self.design("--plan", "small", "--repos", "web-app"))
-
-    def test_plan_warns_when_settings_were_never_saved(self):
-        line = self.design("--plan", "medium", "--repos", "web-app")
-        self.assertIn("Helper settings are not saved yet: ask the 3 helper questions before starting any helper.", line)
+        self.design("--helpers", "--model", "haiku", "--effort", "low")
+        self.assertIn("They run on haiku, effort low.", self.design("--plan", "small", "--repos", "web-app"))
 
     def test_plan_refuses_a_repo_that_is_not_in_the_config(self):
         out = self.design("--plan", "medium", "--repos", "web-app", "nosuch", code=2)
         self.assertIn("Error: Not in chopchop.yaml: nosuch. Repos: ledger-service, notify-service, payments-api, web-app.", out)
         self.assertIn("Not in chopchop.yaml: nosuch, other.", self.design("--plan", "small", "--repos", "nosuch,other", code=2))
 
-    def test_prepare_names_the_brief_and_the_grooming(self):
+    def test_prepare_names_the_scope_and_the_triage_notes(self):
         text = self.design("--prepare")
-        self.assertNotIn("Brief:", text)
-        self.assertNotIn("Grooming:", text)
-        req = self.feature.path / "requirements"
-        (req / "brief.md").write_text(features.render_front_matter(
+        self.assertNotIn("Scope:", text)
+        self.assertNotIn("Triage:", text)
+        fl = self.feature.layout
+        fl.scope.write_text(features.render_front_matter(
             {"title": "Refunds", "status": "approved", "approved_by": "Dana", "approved_on": "2026-11-14",
-             "changed_since_approval": False}) + "# Brief\n\n## Summary\n\n- Refunds for card payments.\n")
-        (req / "grooming.md").write_text("# Grooming\n\n## Summary\n\n- 3 questions, all answered.\n")
+             "changed_since_approval": False}) + "# Scope\n\n## Summary\n\n- Refunds for card payments.\n")
+        fl.triage_notes.parent.mkdir(parents=True, exist_ok=True)
+        fl.triage_notes.write_text("# Triage\n\n## Summary\n\n- 3 questions, all answered.\n")
         text = self.design("--prepare")
-        self.assertIn("Brief:    %s (approved by Dana). Read it first: it wins on what to build." % (req / "brief.md"), text)
-        self.assertIn("Grooming: %s. Its answers are decisions already made: do not ask them again." % (req / "grooming.md"), text)
+        self.assertIn("Scope:    %s (approved by Dana). Read it first: it wins on what to build." % fl.scope, text)
+        self.assertIn("Triage:   %s. Its answers are decisions already made: do not ask them again." % fl.triage_notes, text)
         d = json.loads(self.design("--prepare", "--json"))
-        self.assertEqual((d["brief"]["exists"], d["brief"]["approved_by"], d["grooming"]["exists"]), (True, "Dana", True))
-        self.assertEqual(d["files"]["brief"], str(req / "brief.md"))
+        self.assertEqual((d["scope"]["exists"], d["scope"]["approved_by"], d["triage_notes"]["exists"]), (True, "Dana", True))
+        self.assertEqual(d["files"]["scope"], str(fl.scope))
 
 
 class BuildTest(Base):
@@ -311,7 +309,7 @@ class BuildTest(Base):
         self.assertIn("  Key choices: ApiError; A new refunds table.", out)
         self.assertIn("  For @ledger-team: Should the ledger hear refund.done", out)
         self.assertIn("  Who must approve: @pay-team; @web-team; @ledger-team", out)
-        self.assertIn("  Read: design/design.md in 001-PAY-120-refunds-for-card-payments", out)
+        self.assertIn("  Read: design.md in 001-PAY-120-refunds-for-card-payments", out)
         report = json.loads(self.paths.build.read_text())
         self.assertTrue(report["ready"])
         self.assertIn("The ask: approve refunds", report["message"])

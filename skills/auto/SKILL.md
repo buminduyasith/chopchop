@@ -1,6 +1,6 @@
 ---
 name: auto
-description: Build a feature's tasks automatically, one task at a time. For each task a fresh builder agent writes the tests and code and runs the code check (build and lint), a fresh reviewer reviews the pending changes, fixes that fit the spec are made, ideas that change the direction are parked, then the test stage runs the full check (a failure goes back to the builder and the review before the tests run again), and the task is committed: in new features on the feature branch in a git worktree per repo, in older ones on one build branch per repo. New features stop for the proof, then --finish pushes and opens one draft PR per repo into the base branch; older ones open their PRs into the feature branch. Resumable from a new chat. Use when the user runs auto, wants to build all the tasks, build the feature automatically, run the tasks in a loop, or carry on an auto run.
+description: Build a feature's tasks automatically, one task at a time. For each task a fresh builder agent writes the tests and code and runs the code check (build and lint), a fresh reviewer reviews the pending changes, fixes that fit the spec are made, ideas that change the direction are parked, then the test stage runs the full check (a failure goes back to the builder and the review before the tests run again), and the task is committed on the feature branch, in a git worktree per repo. The run stops for the proof, then --finish pushes and opens one draft PR per repo into the base branch. Resumable from a new chat. Use when the user runs auto, wants to build all the tasks, build the feature automatically, run the tasks in a loop, or carry on an auto run.
 argument-hint: "[feature] [--max N] [--only T01,T02] [--repo name] [--step | --wave] | --status | --resume | --retry T02"
 user-invocable: false
 ---
@@ -22,7 +22,7 @@ user's project folder. It needs the `code` and `tasks` skill folders next to it.
 | `--max 3` | Only the next 3 tasks. Pass it to `--plan` and `--start`. |
 | `--only T01,T02`, `--repo web-app` | Only those tasks, or that repo. Pass to `--plan` and `--start`. |
 | `--step` | Pause after each commit and wait for the user's go. Pass to `--start`. |
-| `--wave` | Pause after the last task of each wave and wait for the user's go. Pass to `--start`. `auto.pause: wave` in `chopchop.yaml` does the same for every run. |
+| `--wave` | Pause after the last task of each wave and wait for the user's go. Pass to `--start`. |
 | `--status` | `--status`, and show it. |
 | `--resume` | `--status`, then carry on from its `Next:` line, in the loop of step 3. |
 | `--stop T03 "why"` | `--stop T03 --why "..."`, only when the user says so. |
@@ -38,7 +38,7 @@ Exit 1 means blocked.
 
 - **No test command** for a repo: fix it yourself, do not stop. For each such repo run
   `python3 ${CLAUDE_SKILL_DIR}/../code/scripts/chopchop_code.py --profile <repo>`. It drafts
-  `_chopchop/repos/<repo>.md` from the repo's build files and CI. Read the commands it found,
+  `_chopchop/notes/<repo>.md` from the repo's build files and CI. Read the commands it found,
   check them against the repo's guides (CLAUDE.md, README, package.json, pyproject.toml, CI), and
   fix the front matter if one is wrong. A lint command that changes files (a `--fix`, or a tool
   whose config turns fixing on) must get its "check only" form. Then `--plan` again. Say the
@@ -46,12 +46,12 @@ Exit 1 means blocked.
   exists is used as it is. Stop only when you cannot find a test command at all.
 
 For the other blocks, tell the user each fix in one line and stop:
-- Uncommitted files: ask them to commit or stash. Never do it for them.
+- Uncommitted files in a feature's worktree: a person looks first. Never stash or discard them.
 - No feature branch: the tasks skill (`--branch`), then `--create`.
 
-Otherwise show the plan in a few lines: the order, the branch and folder per repo, and where
+Otherwise show the plan in a few lines: the order, the branch and worktree per repo, and where
 the PRs go. Ask once: "Start?". That one yes covers the whole run: building, committing on the
-build branches, pushing them and opening the PRs. If the user already said to go without
+feature branch, pushing it and opening the PRs. If the user already said to go without
 questions, or the factory started you after the spec was approved, do not ask.
 
 ## 2. Start
@@ -60,14 +60,10 @@ questions, or the factory started you after the spec was approved, do not ask.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --start <ref> [same options] [--step]
 ```
 
-Two git models. The plan's `Repo:` lines say which one the feature uses:
-
-- **Worktree** (new features): every task is committed on the feature branch, in the feature's
-  worktree of each repo (`_chopchop/.worktrees/<feature>/<repo>`). The user's own checkout is
-  never touched, so their uncommitted files do not block the run. `--start` makes or resumes the
-  worktrees and brings in what others pushed to the feature branch.
-- **Build branch** (older features, and runs that started that way): one build branch per repo,
-  cut from the latest feature branch, in the user's checkout.
+Every task is committed on the feature branch, in the feature's worktree of each repo
+(`_chopchop/.worktrees/<feature>/<repo>`). The user's own checkout is never touched, so their
+uncommitted files do not block the run. `--start` makes or resumes the worktrees and brings in
+what others pushed to the feature branch.
 
 Pass `--step` or `--wave` here when the user asked for it. The plan's `Pause:` line says which one is on.
 
@@ -163,18 +159,17 @@ review pack, so the reviewer does not raise it again.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --finish
 ```
 
-**Worktree model:** when the loop is done, `--next` says the proof comes first: go back to
+When the loop is done, `--next` says the proof comes first: go back to
 `/chopchop:factory` (it runs the proof). The land station then runs `--finish --feature <ref>`.
 It pushes the feature branch of each repo and opens one PR per repo into
 the base branch (`land.pr_into`) with `gh`, as a draft when `land.open_as` is `draft`. The PR
 text follows the repo's PR template when there is one, links the other PRs of the feature and
-says the merge order. When `gh` cannot open one, the script says so: open it as below, then
-`--pr`. Then hand over to landing. A person merges, always.
+says the merge order. Then hand over to landing. A person merges, always.
 
-**Build branch model:** it pushes each build branch and writes a PR file per repo (title on the
-first line). For each pushed repo, open the PR from the build branch into the feature branch, as
-a draft when the script says draft, with that title and text. Use the way the code skill does: the profile's
-`pr:` line, a connected tool that opens PRs, or a CLI that is installed and logged in. Then:
+When `gh` cannot open a PR, the script says so and keeps its title and text in a PR file per repo
+(title on the first line). Open it from the feature branch into the branch the script names, as a
+draft when the script says draft, with that title and text. Use the profile's `pr:` line, a
+connected tool that opens PRs, or a CLI that is installed and logged in. Then:
 
 ```
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_auto.py --pr <repo> <url>
@@ -202,17 +197,19 @@ Short:
 In `chopchop.yaml`, all optional:
 
 ```yaml
-auto:
-  rounds: 2          # review rounds per task, 1 to 3. A failed test stage adds one, to review the fix
-  pr: draft          # draft, ready, or push (you open the PRs)
-  pause: wave        # pause after each wave. Leave it out to run without stops
-  reviewer_model:    # a model alias for the reviewer, or empty for the chat's own
+limits:
+  fix_rounds: 2      # review rounds per task, 1 to 3. A failed test stage adds one, to review the fix
+land:
+  open_as: draft     # draft or ready
+agents:
+  reviewer: {model: opus}   # the code reviewer's model; agents.default when not set
 ```
+
+A pause after each wave is `--wave` on `--start`.
 
 ## Safety rules
 
-- Push only the run's own branch: the build branch, or in the worktree model the feature
-  branch. Never the base branch or main. Never force-push. Never merge or close a PR.
+- Push only the run's own branch: the feature branch. Never the base branch or main. Never force-push. Never merge or close a PR.
 - Never resolve merge conflicts. Never stash, reset or discard changes.
 - Never ask for, store or set up logins or tokens.
 - Change statuses only through the scripts. Done is always set by a person.

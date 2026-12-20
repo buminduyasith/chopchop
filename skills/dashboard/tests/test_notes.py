@@ -22,7 +22,7 @@ from dashlib import data, notes  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 FOLDER = "002-IDEA-2-dashboard-comments"
-DOC = "requirements/requirement.md"
+DOC = "work/triage.md"
 
 
 def free_port():
@@ -43,11 +43,11 @@ def sample(tmp):
 def small_workspace(tmp):
     """One feature with two documents: enough for notes.get and notes.save."""
     ws = Path(tmp) / "_chopchop"
-    feature = ws / FOLDER
-    (feature / "requirements").mkdir(parents=True)
-    (feature / "design").mkdir()
-    (feature / "requirements" / "requirement.md").write_text("# Requirement\n", encoding="utf-8")
-    (feature / "design" / "design.md").write_text("# Design\n", encoding="utf-8")
+    feature = ws / "features" / FOLDER
+    (feature / "work").mkdir(parents=True)
+    (feature / "requirement.md").write_text("# Requirement\n", encoding="utf-8")
+    (feature / "work" / "triage.md").write_text("# Triage\n", encoding="utf-8")
+    (feature / "design.md").write_text("# Design\n", encoding="utf-8")
     return ws, feature
 
 
@@ -110,15 +110,15 @@ class Store(unittest.TestCase):
 
     def test_empty_list_removes_the_document(self):
         notes.save(self.ws, 2, DOC, {"notes": [text_note()]})
-        notes.save(self.ws, 2, "design/design.md", {"notes": [box_note()]})
+        notes.save(self.ws, 2, "design.md", {"notes": [box_note()]})
         out = notes.save(self.ws, 2, DOC, {"notes": []})
         self.assertEqual((out["notes"], out["block"]), ([], ""))
         docs = self.stored()["docs"]
         self.assertNotIn(DOC, docs)
-        self.assertEqual(len(docs["design/design.md"]), 1)
+        self.assertEqual(len(docs["design.md"]), 1)
 
     def test_broken_file_moves_to_bad(self):
-        self.file.parent.mkdir(parents=True)
+        self.file.parent.mkdir(parents=True, exist_ok=True)
         self.file.write_text("{not json", encoding="utf-8")
         notes.save(self.ws, 2, DOC, {"notes": [text_note()]})
         bad = self.file.with_name(".dashboard-notes.json.bad")
@@ -138,7 +138,7 @@ class Store(unittest.TestCase):
         problems = []
 
         def one(k):
-            doc = DOC if k % 2 else "design/design.md"
+            doc = DOC if k % 2 else "design.md"
             try:
                 notes.save(self.ws, 2, doc, {"notes": [text_note(k)]})
             except Exception as e:  # noqa: BLE001
@@ -151,11 +151,11 @@ class Store(unittest.TestCase):
             t.join(10)
         self.assertEqual(problems, [])
         docs = self.stored()["docs"]
-        self.assertEqual(sorted(docs), ["design/design.md", DOC])
+        self.assertEqual(sorted(docs), ["design.md", DOC])
 
     def test_block_text(self):
         feature = data.find_feature(self.ws, 2)
-        want = ("Notes on _chopchop/002-IDEA-2-dashboard-comments/design/design.md\n"
+        want = ("Notes on _chopchop/features/002-IDEA-2-dashboard-comments/design.md\n"
                 "Each note says where it is, the text I picked, and my note.\n"
                 "\n"
                 "1. At: 4. Scope > In scope\n"
@@ -165,12 +165,12 @@ class Store(unittest.TestCase):
                 "2. At: diagram \"High-level design\", box \"Notes route\" (notesroute)\n"
                 "   Note: Split this box in two?")
         listed = [text_note(), box_note()]
-        self.assertEqual(notes.block(feature, "design/design.md", listed), want)
-        self.assertEqual(notes.block(feature, "design/design.md", listed), want)
-        self.assertEqual(notes.block(feature, "design/design.md", []), "")
+        self.assertEqual(notes.block(feature, "design.md", listed), want)
+        self.assertEqual(notes.block(feature, "design.md", listed), want)
+        self.assertEqual(notes.block(feature, "design.md", []), "")
 
     def test_get_on_a_broken_file_writes_nothing(self):
-        self.file.parent.mkdir(parents=True)
+        self.file.parent.mkdir(parents=True, exist_ok=True)
         self.file.write_text("{not json", encoding="utf-8")
         out = notes.get(self.ws, 2, DOC)
         self.assertEqual(out["notes"], [])
@@ -184,7 +184,7 @@ class Store(unittest.TestCase):
             text_note(2, text="2. starts like a list item", quote='say "hi" \U0001F600\nagain', match=3),
         ]
         out = notes.save(self.ws, 2, DOC, {"notes": listed})
-        want = ("Notes on _chopchop/002-IDEA-2-dashboard-comments/requirements/requirement.md\n"
+        want = ("Notes on _chopchop/features/002-IDEA-2-dashboard-comments/work/triage.md\n"
                 "Each note says where it is, the text I picked, and my note.\n"
                 "\n"
                 "1. At: the top of the document\n"
@@ -207,10 +207,11 @@ class Route(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.ws = sample(cls.tmp.name)
-        cls.feature = sorted(p for p in cls.ws.iterdir() if p.is_dir() and p.name[:3].isdigit())[0]
-        (cls.feature / "design").mkdir(exist_ok=True)
-        (cls.feature / "design" / "design.md").write_text("# Design\n", encoding="utf-8")
-        (cls.feature / "design" / "architecture.json").write_text("{}\n", encoding="utf-8")
+        cls.feature = sorted((cls.ws / "features").iterdir())[0]
+        (cls.feature / "work" / "design").mkdir(parents=True, exist_ok=True)
+        (cls.feature / "work" / "triage.md").write_text("# Triage\n", encoding="utf-8")
+        (cls.feature / "design.md").write_text("# Design\n", encoding="utf-8")
+        (cls.feature / "work" / "design" / "architecture.json").write_text("{}\n", encoding="utf-8")
         cls.file = cls.feature / "work" / ".dashboard-notes.json"
         cls.server = chopchop_dashboard.open_server(cls.ws, free_port())
         cls.server.heartbeat = 1.0
@@ -265,14 +266,14 @@ class Route(unittest.TestCase):
         status, body = self.get(self.route + DOC)
         self.assertEqual(status, 200, body)
         self.assertEqual((body["path"], body["notes"]), (DOC, listed))
-        self.assertTrue(body["block"].startswith("Notes on _chopchop/%s/%s\n" % (self.feature.name, DOC)))
+        self.assertTrue(body["block"].startswith("Notes on _chopchop/features/%s/%s\n" % (self.feature.name, DOC)))
         self.assertEqual(json.loads(self.file.read_text(encoding="utf-8"))["docs"][DOC], listed)
 
     def test_same_list_twice_writes_the_same_file(self):
         listed = {"notes": [box_note(5)]}
-        first = self.post(self.route + "design/design.md", listed)
+        first = self.post(self.route + "design.md", listed)
         before = self.file.read_bytes()
-        second = self.post(self.route + "design/design.md", listed)
+        second = self.post(self.route + "design.md", listed)
         self.assertEqual((first[0], second[0]), (200, 200))
         self.assertEqual(first, second)
         self.assertEqual(self.file.read_bytes(), before)
@@ -293,7 +294,7 @@ class Route(unittest.TestCase):
             (403, DOC, good, {"Origin": "https://evil.test"}),
             (403, DOC, good, {"Origin": "http://127.0.0.1:%d" % (self.port + 1)}),
             (413, DOC, b"{}", {"Content-Length": "300000"}),
-            (404, "design/nope.md", good, {}),
+            (404, "work/nope.md", good, {}),
             (403, "../chopchop.yaml", good, {}),
         ]
         for want, doc, body, headers in cases:
@@ -349,7 +350,7 @@ class Route(unittest.TestCase):
 
     def test_one_list_for_one_document_whatever_the_path(self):
         listed = [text_note(7, text="same list")]
-        self.assertEqual(self.post(self.route + "requirements//requirement.md", {"notes": listed})[0], 200)
+        self.assertEqual(self.post(self.route + "work//triage.md", {"notes": listed})[0], 200)
         status, body = self.get(self.route + DOC)
         self.assertEqual((status, body["path"], body["notes"]), (200, DOC, listed))
 
@@ -367,7 +368,7 @@ class Route(unittest.TestCase):
 
     def test_json_documents_take_no_notes(self):
         before = self.snapshot()
-        status, answer = self.post(self.route + "design/architecture.json", {"notes": [text_note()]})
+        status, answer = self.post(self.route + "work/design/architecture.json", {"notes": [text_note()]})
         self.assertEqual(status, 403, answer)
         self.assertEqual(self.snapshot(), before)
 

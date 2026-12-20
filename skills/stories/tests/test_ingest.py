@@ -39,7 +39,7 @@ class IngestTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.ws = Path(self.tmp.name) / "_chopchop"
         self.ws.mkdir()
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\n")
+        (self.ws / "chopchop.yaml").write_text("project: {name: t, base_branch: dev}\nrepos: {api: ../api}\n")
         self.epic = {"id": "PAY-120", "title": "Refunds for customers", "type": "Epic",
                      "description": "Let customers get money back.", "provider": "tracker-mcp"}
         self.stories = [
@@ -64,15 +64,15 @@ class IngestTest(unittest.TestCase):
         return self.cli("--ingest", str(path), *extra, expect=expect)
 
     def req(self, folder="001-PAY-120-refunds-for-customers"):
-        return (self.ws / folder / "requirements" / "requirement.md").read_text(encoding="utf-8")
+        return (self.ws / "features" / folder / "requirement.md").read_text(encoding="utf-8")
 
     # ------------------------------------------------------------------ create
 
     def test_first_ingest_creates_numbered_folder_with_one_file(self):
         out, _ = self.ingest()
         self.assertIn("001-PAY-120-refunds-for-customers  (new feature)", out)
-        folder = self.ws / "001-PAY-120-refunds-for-customers"
-        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["requirements"])
+        folder = self.ws / "features" / "001-PAY-120-refunds-for-customers"
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["requirement.md"])
         meta, body = parse_front_matter(self.req())
         self.assertEqual((meta["feature"], meta["epic"], meta["stories"]), ("001", "PAY-120", 3))
         self.assertEqual(meta["created"], meta["synced"])
@@ -91,7 +91,8 @@ class IngestTest(unittest.TestCase):
         self.ingest(key="issues")
         out, _ = self.ingest()
         self.assertIn("001-PAY-120-refunds-for-customers  (no changes)", out)
-        self.assertEqual(sorted(p.name for p in self.ws.iterdir() if p.is_dir()), ["001-PAY-120-refunds-for-customers"])
+        self.assertEqual(sorted(p.name for p in (self.ws / "features").iterdir() if p.is_dir()),
+                         ["001-PAY-120-refunds-for-customers"])
 
     def test_numbers_go_up_custom_name_and_odd_ids(self):
         self.ingest()
@@ -103,7 +104,7 @@ class IngestTest(unittest.TestCase):
         self.assertIn("003-42-dark-mode", out)
 
     def test_number_skips_numbers_used_by_features_without_requirements(self):
-        (self.ws / "007-old-feature" / "design").mkdir(parents=True)
+        (self.ws / "features" / "007-old-feature" / "tasks").mkdir(parents=True)
         out, _ = self.ingest()
         self.assertIn("008-PAY-120-refunds-for-customers", out)
 
@@ -156,9 +157,9 @@ class IngestTest(unittest.TestCase):
     def test_dry_run_and_hand_edits(self):
         out, _ = self.ingest("--dry-run")
         self.assertIn("Dry run", out)
-        self.assertFalse((self.ws / "001-PAY-120-refunds-for-customers").exists())
+        self.assertFalse((self.ws / "features" / "001-PAY-120-refunds-for-customers").exists())
         self.ingest()
-        path = self.ws / "001-PAY-120-refunds-for-customers" / "requirements" / "requirement.md"
+        path = self.ws / "features" / "001-PAY-120-refunds-for-customers" / "requirement.md"
         path.write_text(self.req().replace("Send an email.", "Send an email. MY NOTE"), encoding="utf-8")
         out, _ = self.ingest()
         self.assertIn("(file rewritten (no tracker changes))", out)

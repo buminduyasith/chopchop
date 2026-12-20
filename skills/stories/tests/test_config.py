@@ -7,7 +7,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from chopchoplib.config import expand_env, mini_yaml  # noqa: E402
 
-TEMPLATE = Path(__file__).resolve().parents[2] / "tasks" / "templates" / "chopchop.yaml"
+TEMPLATE = (Path(__file__).resolve().parents[3] / "docs" / "factory" / "examples" / "platform" / "_chopchop.example"
+            / "chopchop.yaml")
 
 
 class MiniYamlTest(unittest.TestCase):

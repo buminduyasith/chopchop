@@ -33,7 +33,6 @@ from . import plain
 from .features import parse_front_matter, render_front_matter, slugify
 
 TASKS_DIR = "tasks"
-DESIGN_DIR = "design"
 PLAN_FILE = "plan.md"
 STATUS_FILE = "status.md"
 CHANGELOG_FILE = "changelog.md"
@@ -50,8 +49,7 @@ TASK_FILE_RE = re.compile(r"^(T\d{2,})-([a-z0-9][a-z0-9-]*)\.md$")
 REQUIRED = ["id", "title", "repo", "wave", "size", "status", "depends_on", "touches"]
 SECTIONS = ["Goal", "Done when", "Branch"]
 
-DEFAULT_BRANCHES = {"feature": "feature/{key}-{slug}", "task": "feature/{key}/{task}-{slug}",
-                    "build": "feature/{key}/build"}
+DEFAULT_BRANCHES = {"feature": "feature/{key}-{slug}"}
 
 
 class Task:
@@ -269,35 +267,18 @@ def feature_branch_name(feature, patterns=None):
     return pattern.format(key=branch_key(feature), slug=branch_slug(feature))
 
 
-def task_branch_name(feature, task, patterns=None):
-    pattern = (patterns or {}).get("task") or DEFAULT_BRANCHES["task"]
-    return pattern.format(key=branch_key(feature), slug=task.slug, task=task.id)
-
-
-def build_branch_name(feature, patterns=None):
-    """The one branch the auto skill builds all of a repo's tasks on, one commit per task."""
-    pattern = (patterns or {}).get("build") or DEFAULT_BRANCHES["build"]
-    return pattern.format(key=branch_key(feature), slug=branch_slug(feature))
-
-
-def branch_section(task, feature_branch, task_branch, repo_path, worktree=None, pr_into=None):
-    """The ## Branch part of a task file. worktree: the feature's worktree of the task's repo (the new
-    git model): then there is no task branch, the task is committed on the feature branch there."""
+def branch_section(task, feature_branch, worktree=None, pr_into=None):
+    """The ## Branch part of a task file. There is no task branch: the task is committed on the feature
+    branch, in the feature's worktree of the task's repo."""
     if not feature_branch:
         return ("_The feature branch is not created yet. Run the tasks skill (`--branch`) first. "
                 "This part is filled in for you._")
-    if worktree:
-        return ("Repo: `%s`. No task branch: the task is built and committed on the feature branch `%s`, in "
-                "the feature's worktree `%s`. Your own checkout is never touched.\n\n"
-                "One PR per repo goes from `%s` into `%s` when every task is built. Only a person merges it.\n\n"
-                "_Written by chopchop. Do not edit this part._" % (
-                    task.get("repo", "?"), feature_branch, worktree, feature_branch, pr_into or "the base branch"))
-    cd = "cd %s\n" % repo_path if repo_path and repo_path != "." else ""
-    return ("Repo: `%s`. Cut your branch from the feature branch, never from the base branch.\n\n"
-            "```bash\n%sgit fetch origin\ngit checkout -b %s origin/%s\n```\n\n"
-            "Open the PR into `%s`. Only a person merges it.\n\n"
+    return ("Repo: `%s`. No task branch: the task is built and committed on the feature branch `%s`, in "
+            "the feature's worktree `%s`. Your own checkout is never touched.\n\n"
+            "One PR per repo goes from `%s` into `%s` when every task is built. Only a person merges it.\n\n"
             "_Written by chopchop. Do not edit this part._" % (
-                task.get("repo", "?"), cd, task_branch, feature_branch, feature_branch))
+                task.get("repo", "?"), feature_branch, worktree or "not made yet", feature_branch,
+                pr_into or "the base branch"))
 
 
 # --------------------------------------------------------------------------- changelog

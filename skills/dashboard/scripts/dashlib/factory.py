@@ -26,13 +26,10 @@ STATIONS = [("intake", "Intake"), ("triage", "Triage"), ("design", "Design"), ("
             ("build", "Build"), ("land", "Land")]
 STATION_IDS = [s for s, _ in STATIONS]
 
-# stage.read() values, of both layouts, to the station they belong to.
+# stage.read() values to the station they belong to (CONTRACTS 6.2).
 STAGE_STATION = {
-    # v2 (CONTRACTS 6.2)
     "intake": "intake", "triage": "triage", "design": "design", "spec": "spec", "build": "build",
     "proof": "build", "land": "land", "done": "done",
-    # v1 (today's stage.read)
-    "groom": "triage", "brief": "triage", "tasks": "build", "prs": "land",
 }
 # The part of the build station a stage is on. Proof is the last part of build.
 BUILD_PART = {"tasks": "tasks", "build": "code", "proof": "proof"}
@@ -40,7 +37,7 @@ BUILD_PARTS = [("tasks", "Tasks"), ("code", "Code"), ("proof", "Proof")]
 
 GATE_OF = {"triage": "scope", "design": "design", "spec": "spec"}
 GATE_WHO = {"you": "you", "lead": "the lead", "agent": "an agent", "none": "nobody"}
-V1_GATES = {"scope": "you", "design": "lead", "spec": "you"}
+DEFAULT_GATES = {"scope": "you", "design": "lead", "spec": "you"}
 
 VERDICTS = ("fits", "gap", "extra", "clash", "unclear")
 COMMENT_VERDICTS = ("fix", "part", "decline", "answer", "to_you", "none")
@@ -85,13 +82,13 @@ def safe_url(value):
 
 
 def cfg_gate(cfg, doc, size):
-    """Who says yes at a gate of a v2 feature: you, lead, agent or none. The defaults when there is no config."""
+    """Who says yes at a gate: you, lead, agent or none. The defaults when there is no config."""
     if cfg is not None:
         try:
             return cfg.gate(doc, "factory", size)
         except Exception:  # noqa: BLE001  a config in an odd shape: use the default
             pass
-    return V1_GATES[doc]
+    return DEFAULT_GATES[doc]
 
 
 def load_cfg(ws):
@@ -113,37 +110,25 @@ def lessons_mode(cfg):
 # --------------------------------------------------------------------------- the line
 
 
-def is_factory(fl, row=None):
-    """A feature of the factory line: the new (v2) layout, or a stage.read() that says so."""
-    return bool(fl.is_v2 or (row or {}).get("line") == "factory")
-
-
 def line(row, fl, cfg=None, size=None, proof=None):
     """The six stations from what stage.read() said. Each: {id, label, state, gate, who}.
 
     state: done, now (chopchop works), waiting (a person must act), todo, skipped. The build station
-    has parts: tasks, code and proof. Who says yes at each gate comes from the config (v2) or is
-    you, the lead, you (v1)."""
+    has parts: tasks, code and proof. Who says yes at each gate comes from the config."""
     stage = row.get("stage")
     station = STAGE_STATION.get(stage)
-    if stage == "groom" and not fl.requirement.is_file():
-        station = "intake"
     who = row.get("waiting_on")
-    steps = {s.get("id"): s.get("state") for s in row.get("steps") or [] if isinstance(s, dict)}
-    legacy = steps.get("groom") == "skipped" and steps.get("brief") == "skipped"
     if row.get("list") and stage == "done" and (row["list"] or {}).get("step") != "done":
         station, who = "land", row.get("waiting_on")    # pushed, not finished: land is on
     if stage == "dropped" and not row.get("error"):
         return dropped_line(fl, cfg, size)
     if row.get("error") or station is None:
-        return {"stations": [], "at": None, "factory": is_factory(fl, row), "waiting_on": None, "waiting_who": None}
+        return {"stations": [], "at": None, "factory": True, "waiting_on": None, "waiting_who": None}
     done = station == "done"
     at = None if done else STATION_IDS.index(station)
     out = []
     for i, (sid, label) in enumerate(STATIONS):
-        if legacy and sid in ("intake", "triage"):
-            state = "skipped"
-        elif done or i < at:
+        if done or i < at:
             state = "done"
         elif i == at:
             state = "waiting" if who and who != "chopchop" else "now"
@@ -152,14 +137,14 @@ def line(row, fl, cfg=None, size=None, proof=None):
         item = {"id": sid, "label": label, "state": state, "gate": None, "who": None}
         gate = GATE_OF.get(sid)
         if gate:
-            g = cfg_gate(cfg, gate, size) if fl.is_v2 else V1_GATES[gate]
+            g = cfg_gate(cfg, gate, size)
             item["gate"], item["who"] = g, GATE_WHO.get(g, g)
         out.append(item)
     build = out[STATION_IDS.index("build")]
     build["parts"] = build_parts(stage, build["state"], proof)
     # A done feature can still wait on a person: the lessons of its retro wait for a yes or a no.
     after = "lessons" if done and who and (row.get("next") or {}).get("skill") == "lessons" else None
-    return {"stations": out, "at": None if done else station, "factory": is_factory(fl, row),
+    return {"stations": out, "at": None if done else station, "factory": True,
             "waiting_on": who if not done or after else None,
             "waiting_who": row.get("waiting_who") if not done or after else None,
             "part": BUILD_PART.get(stage) if station == "build" else None, "after": after}
@@ -178,10 +163,10 @@ def dropped_line(fl, cfg=None, size=None):
         item = {"id": sid, "label": label, "state": "done" if reached else "skipped", "gate": None, "who": None}
         gate = GATE_OF.get(sid)
         if gate:
-            g = cfg_gate(cfg, gate, size) if fl.is_v2 else V1_GATES[gate]
+            g = cfg_gate(cfg, gate, size)
             item["gate"], item["who"] = g, GATE_WHO.get(g, g)
         out.append(item)
-    return {"stations": out, "at": None, "factory": is_factory(fl), "waiting_on": None, "waiting_who": None,
+    return {"stations": out, "at": None, "factory": True, "waiting_on": None, "waiting_who": None,
             "part": None, "after": None, "dropped": True}
 
 
@@ -209,12 +194,8 @@ def build_parts(stage, state, proof):
 # --------------------------------------------------------------------------- documents
 
 
-DOC_LABELS = {
-    1: {"requirement": "Requirement, as given", "scope": "Brief", "triage_notes": "Grooming notes", "design": "Design",
-        "options": "Design options", "spec": "Spec", "proof": "Check report", "land": "Review comments report"},
-    2: {"requirement": "Requirement, as given", "scope": "Scope", "triage_notes": "Triage notes", "design": "Design",
-        "options": "Design options", "spec": "Spec", "proof": "Proof", "land": "Land report"},
-}
+DOC_LABELS = {"requirement": "Requirement, as given", "scope": "Scope", "triage_notes": "Triage notes", "design": "Design",
+              "options": "Design options", "spec": "Spec", "proof": "Proof", "land": "Land report"}
 DOC_STATION = {"requirement": "intake", "scope": "triage", "triage_notes": "triage", "design": "design",
                "options": "design", "spec": "spec", "proof": "build", "land": "land"}
 
@@ -233,7 +214,7 @@ def doc_paths(fl):
 
 
 def doc_label(fl, key):
-    return DOC_LABELS[2 if fl.is_v2 else 1].get(key)
+    return DOC_LABELS.get(key)
 
 
 # --------------------------------------------------------------------------- triage: the scope
@@ -241,7 +222,7 @@ def doc_label(fl, key):
 
 def scope_view(fl):
     """The triage result (CONTRACTS 5.1): each story's verdict and the questions, open ones first. None when
-    there is no result yet, or only the old grooming shape (v1), which has no verdicts."""
+    there is no result yet."""
     data = read_json(fl.triage_json)
     if not data or not isinstance(data.get("stories"), list):
         return None
@@ -600,9 +581,8 @@ def waiting(ws, rows, cfg=None, lands=None):
             elif not gate and at == "triage":
                 say = cmd
             out.append(dict(base, kind="gate", who=who, at=at, text=r.get("waiting") or "",
-                            link="doc/" + ({"triage": "scope" if r.get("layout") == 2 else "brief",
-                                            "design": "design", "spec": "spec"}[at]),
-                            do=gate_do(at, who, r.get("stage"), r.get("layout") == 2, gate), say=say))
+                            link="doc/" + {"triage": "scope", "design": "design", "spec": "spec"}[at],
+                            do=gate_do(at, who, r.get("stage"), gate), say=say))
         elif at == "land" and who == "you" and not to_you and (land or {}).get("state") == "ready":
             prs = [p for p in (land or {}).get("prs") or [] if p.get("state") in ("open", "draft")]
             order = ", then ".join(p.get("id") or "?" for p in prs)
@@ -644,15 +624,15 @@ def stop_reasons(row, stopped):
     return short(" ".join(out), 240)
 
 
-def gate_do(at, who, stage=None, v2=True, gate=None):
+def gate_do(at, who, stage=None, gate=None):
     """What a person does at a gate, in one sentence. `gate` is the open gate of stage.read() (None while
     triage still has questions)."""
-    doc = {"triage": "scope" if v2 else "brief", "design": "design", "spec": "spec"}[at]
+    doc = {"triage": "scope", "design": "design", "spec": "spec"}[at]
     if who == "lead":
         return "Send the %s to your lead. Then tell chopchop who approved it, or paste the notes." % doc
     if who == "ba":
         return "Send the open questions to the BA. Paste the answers in Claude Code."
-    if stage in ("groom", "triage") and at == "triage" and not gate:
+    if stage == "triage" and at == "triage" and not gate:
         return "Answer the open questions. Each has answers to pick and an \"ask the BA\" choice."
     return "Read the %s. Say approve, or say what to change." % doc
 

@@ -1,4 +1,4 @@
-"""A workspace with one v1 feature and one v2 (factory) feature, in the exact data shapes of
+"""A workspace with three features on the factory line, in the exact data shapes of
 docs/factory/CONTRACTS.md section 5. The other streams may not be merged yet, so the tests make
 their files here.
 """
@@ -6,7 +6,7 @@ their files here.
 import json
 from pathlib import Path
 
-V1 = "001-OLD-7-old-export"
+OLD = "001-OLD-7-old-export"
 V2 = "002-PAY-120-refund-reason"
 V2_BARE = "003-IDEA-4-empty-start"
 LESSON = "20261203-120500-002-1"
@@ -122,12 +122,12 @@ def build(root, lessons_mode="ask", full=True):
     ws = Path(root) / "_chopchop"
     write(ws / "chopchop.yaml", "project:\n  name: payments\n  base_branch: dev\nrepos:\n  payments-api:\n"
                                 "    path: ../payments-api\nlearning:\n  lessons: %s\n" % lessons_mode)
-    # v1: right in _chopchop/, waits for the brief
-    old = ws / V1
-    write(old / "requirements" / "requirement.md", "---\nepic: OLD-7\ntitle: Old export\n---\n\n# Old export\n")
-    write(old / "requirements" / "grooming.md", "---\nopen_dev: 0\nopen_ba: 0\n---\n\n# Grooming\n")
-    write(old / "requirements" / "brief.md", doc("Old export brief", "draft"))
-    # v2: in features/, built, proved and landing
+    # triaged with no triage.json, its scope waits for your yes
+    old = ws / "features" / OLD
+    write(old / "requirement.md", "---\nepic: OLD-7\ntitle: Old export\n---\n\n# Old export\n")
+    write(old / "work" / "triage.md", "---\nopen_dev: 0\nopen_ba: 0\n---\n\n# Triage\n")
+    write(old / "scope.md", doc("Old export scope", "draft"))
+    # built, proved and landing
     new = ws / "features" / V2
     write(new / "requirement.md", "---\nepic: PAY-120\ntitle: Refund reason\n---\n\n# Refund reason\n")
     write(new / "scope.md", doc("Refund reason scope", "approved", "approved_by: Ann\napproved_on: 2026-12-03\n"))
@@ -145,6 +145,6 @@ def build(root, lessons_mode="ask", full=True):
         write(ws / "lessons" / "inbox" / ("%s.json" % LESSON), lesson())
         write(ws / "lessons" / "inbox" / "20261203-120600-002-2.json", lesson("20261203-120600-002-2", "candidate"))
         write(ws / "lessons" / "log.md", "# Lessons log\n\n- 2026-12-02 taken: a rule. Why: it was right.\n")
-    # v2 with nothing but the requirement: every station is still to come
+    # nothing but the requirement: every station is still to come
     write(ws / "features" / V2_BARE / "requirement.md", "---\nepic: IDEA-4\ntitle: Empty start\n---\n\n# Empty start\n")
     return ws

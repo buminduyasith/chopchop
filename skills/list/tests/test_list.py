@@ -99,8 +99,8 @@ class Base(unittest.TestCase):
     def feature(self, n):
         return features.resolve(self.ws, str(n))
 
-    def brief(self, n):
-        return features.read_front_matter(self.feature(n).path / "requirements" / "brief.md")
+    def scope(self, n):
+        return features.read_front_matter(self.feature(n).layout.scope)
 
 
 class New(Base):
@@ -254,15 +254,15 @@ class Approve(Base):
         self.assertIsNone(self.state()["approved_by"])
         self.assertEqual([f.number for f in features.all_features(self.ws)], [1])
 
-    def test_approve_makes_children_in_order_with_approved_briefs(self):
+    def test_approve_makes_children_in_order_with_approved_scopes(self):
         text = self.approved()
         self.assertIn("Approved: by Asha. The list is locked.", text)
-        self.assertIn("Feature:  002-IDEA-2-refund-reason (brief approved by Asha, via list 001)", text)
-        self.assertIn("Feature:  003-IDEA-3-refund-export (brief approved by Asha, via list 001)", text)
+        self.assertIn("Feature:  002-IDEA-2-refund-reason (scope approved by Asha, via list 001)", text)
+        self.assertIn("Feature:  003-IDEA-3-refund-export (scope approved by Asha, via list 001)", text)
         st = self.state()
         self.assertEqual((st["status"], st["approved_by"], [x["feature"] for x in st["items"]]), ("running", "Asha", [2, 3]))
         for n in (2, 3):
-            meta = self.brief(n)
+            meta = self.scope(n)
             self.assertEqual((meta["status"], meta["approved_by"], meta["via"]), ("approved", "Asha", "list 001"))
         self.assertEqual(stage.read(self.feature(2))["stage"], "design")
         text = run("--save", ws=self.ws, code=2)
@@ -276,10 +276,9 @@ class Approve(Base):
         text = run("--approve", "1", "--by", "Asha", ws=self.ws)
         self.assertIn("Approved: by Asha. The list is locked.", text)
         self.assertEqual([x["feature"] for x in self.state()["items"]], [2, 3])
-        brief = (self.feature(2).path / "requirements" / "brief.md").read_text(encoding="utf-8")
-        self.assertIn("> Add a refund reason, and a refund export for support, to do decide the to be decided limit", brief)
-        self.assertNotIn("\u2014", brief)
-        self.assertEqual(self.brief(2)["status"], "approved")
+        scope = self.feature(2).layout.scope.read_text(encoding="utf-8")
+        self.assertNotIn("\u2014", scope)
+        self.assertEqual(self.scope(2)["status"], "approved")
 
     def test_second_approve_on_a_locked_list_does_nothing(self):
         self.approved()
@@ -326,14 +325,14 @@ class Approve(Base):
             run("--approve", "1", "--by", "Asha", ws=self.ws, code=2)
         self.write(LIST_MD.replace("an Export button on the refunds page", "an endpoint nobody approved"))
         run("--approve", "1", "--by", "Asha", ws=self.ws)
-        brief = (self.feature(3).path / "requirements" / "brief.md").read_text(encoding="utf-8")
-        self.assertIn("an Export button on the refunds page", brief)
-        self.assertNotIn("nobody approved", brief)
-        self.assertEqual(self.brief(3)["approved_by"], "Asha")
+        scope = self.feature(3).layout.scope.read_text(encoding="utf-8")
+        self.assertIn("an Export button on the refunds page", scope)
+        self.assertNotIn("nobody approved", scope)
+        self.assertEqual(self.scope(3)["approved_by"], "Asha")
 
     def test_via_survives_groom_approve(self):
         self.approved()
-        meta = self.brief(2)
+        meta = self.scope(2)
         self.assertEqual((meta["via"], meta["status"], meta["approved_by"]), ("list 001", "approved", "Asha"))
         req = self.feature(2).file.read_text(encoding="utf-8")
         self.assertIn("R1", req)

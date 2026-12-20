@@ -58,12 +58,10 @@ class CloseTest(Base):
         self.assertIn("Closed:   already, as failed", out)
         self.assertEqual(self.state()["why"], "first")
 
-    def test_no_pause_ignores_the_config_pause(self):
-        cfg = self.ws / "chopchop.yaml"
-        cfg.write_text(cfg.read_text() + "auto:\n  pause: wave\n")
-        self.assertIn("Pause:", self.auto("--plan"))
-        self.assertNotIn("Pause:", self.auto("--plan", "--no-pause"))
-        self.auto("--start", "--no-pause")
+    def test_no_pause_wins_over_wave(self):
+        self.assertIn("Pause:", self.auto("--plan", "--wave"))
+        self.assertNotIn("Pause:", self.auto("--plan", "--wave", "--no-pause"))
+        self.auto("--start", "--wave", "--no-pause")
         o = self.state()["options"]
         self.assertFalse(o["wave"])
         self.assertFalse(o["step"])
@@ -82,7 +80,7 @@ class PrTextTest(Base):
         return chopchop_auto.pr_text(run_, "app", ["T01", "T02"])[1]
 
     def test_pr_text_says_reviewed_by_an_agent(self):
-        design, spec = self.feature.path / "design" / "design.md", self.feature.path / "spec" / "spec.md"
+        design, spec = self.feature.layout.design, self.feature.layout.spec
         put_meta(design, "agent-1")
         put_meta(spec, "agent-1")
         body = self.text()
@@ -94,7 +92,7 @@ class PrTextTest(Base):
         self.assertNotIn("## Design and spec", self.text())
 
     def test_pr_text_needs_a_fresh_mark_on_both_files(self):
-        design, spec = self.feature.path / "design" / "design.md", self.feature.path / "spec" / "spec.md"
+        design, spec = self.feature.layout.design, self.feature.layout.spec
         put_meta(design, "agent-1")
         put_meta(spec)  # only the design has reviewed_by
         self.assertNotIn(AGENT, self.text())
@@ -141,17 +139,17 @@ class PrTextTest(Base):
         earlier = features.resolve(self.ws, "2")
         (earlier.path / "work").mkdir(exist_ok=True)
         (earlier.path / "work" / "auto.json").write_text(json.dumps(
-            {"repos": {"app": {"build_branch": "feature/001/build", "pr": "https://github.com/o/r/pull/7"}}}))
+            {"repos": {"app": {"build_branch": "feature/002-earlier", "pr": "https://github.com/o/r/pull/7"}}}))
         plan = self.feature.path / "tasks" / "plan.md"
         meta = features.read_front_matter(plan)
-        meta["stacked_on"] = {"app": "feature/001/build"}
+        meta["stacked_on"] = {"app": "feature/002-earlier"}
         plan.write_text(features.render_front_matter(meta) + "# Plan\n")
         body = self.text()
-        self.assertIn("- Merge after https://github.com/o/r/pull/7: this branch starts from feature/001/build, the earlier "
-                      "feature's build branch. The earlier PR must merge first. This PR's diff is only this feature.", body)
-        meta["stacked_on"] = {"app": "feature/009/build"}
+        self.assertIn("- Merge after https://github.com/o/r/pull/7: this branch starts from feature/002-earlier, the "
+                      "earlier feature's branch. The earlier PR must merge first. This PR's diff is only this feature.", body)
+        meta["stacked_on"] = {"app": "feature/009-other"}
         plan.write_text(features.render_front_matter(meta) + "# Plan\n")
-        self.assertIn("Merge after the PR of feature/009/build:", self.text())
+        self.assertIn("Merge after the PR of feature/009-other:", self.text())
 
 
 if __name__ == "__main__":

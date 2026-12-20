@@ -14,9 +14,9 @@ Usage
 
 REF is a feature (number, epic key or part of the name). With one feature it can be left out.
 
-Files, in the feature folder (v2 place, then the older v1 place; layout.py knows both):
-  spec.md (spec/spec.md)          for people: 21 sections in 4 parts (chopchop writes the words, the script fills 13 blocks)
-  work/spec.json (spec/spec.json) the facts: rules, files, code, contracts, tests, journeys, packages
+Files, in the feature folder (layout.py knows every path):
+  spec.md           for people: 21 sections in 4 parts (chopchop writes the words, the script fills 13 blocks)
+  work/spec.json    the facts: rules, files, code, contracts, tests, journeys, packages
   work/proof.json   manual checks and journeys a person signed
   work/verify/      test results the code skill saves for each task
 
@@ -41,7 +41,7 @@ if not (TASKS / "scripts" / "chopchoplib" / "specdata.py").is_file():
     sys.exit("Error: spec needs the tasks skill next to it (%s not found)." % TASKS)
 sys.path.insert(0, str(TASKS / "scripts"))
 
-from chopchoplib import board, cite, designdoc, events, features, guidelines, helpers, layout, plain, specdata, stage  # noqa: E402
+from chopchoplib import board, cite, designdoc, events, features, helpers, layout, plain, specdata, stage  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
 from chopchoplib import rules as ruleslib  # noqa: E402
 from chopchoplib import tasks as tasklib  # noqa: E402
@@ -66,7 +66,7 @@ class Inputs(Exception):
 
 
 class Paths:
-    """The spec's files, from the feature's layout (v1 or v2). The names stay, so the JSON keys stay."""
+    """The spec's files, from the feature's layout. The names stay, so the JSON keys stay."""
 
     def __init__(self, feature):
         self.feature = feature
@@ -86,7 +86,7 @@ class Paths:
         self.tasks = fl.tasks_dir
 
     def rel(self, path):
-        """A path inside the feature folder, as the folder sees it: spec.md or spec/spec.md."""
+        """A path inside the feature folder, as the folder sees it, like spec.md or work/spec.json."""
         return Path(path).relative_to(self.layout.folder).as_posix()
 
     def as_dict(self):
@@ -164,7 +164,6 @@ def prepare(ws, cfg, ref):
     smeta, _ = read_md(paths.md)
     repos = repo_dirs(cfg)
     s = helpers.settings(cfg)
-    # The old style files are in each repo's knowledge list now. "styles" keeps the old key.
     knowledge = {name: list(r.knowledge) for name, r in cfg.repos().items()} if cfg.repos_listed() else {}
     tasks_found = load_tasks(paths)
     size = stage.triage_size(feature) or (dmeta or {}).get("size")
@@ -182,9 +181,7 @@ def prepare(ws, cfg, ref):
         "tasks": {"count": len(tasks_found)},
         "repos": {k: str(v) for k, v in repos.items()},
         "profiles": profiles(ws, list(repos)),
-        "styles": {k: (v or None) for k, v in knowledge.items()},
         "knowledge": knowledge,
-        "guidelines": guidelines.info(ws, cfg),
         "team_rules": dict(zip(("file", "count"), ruleslib.writer_brief(ws, cfg, paths.work / "rules-for-writers.md"))),
         "reports": sorted(str(p) for p in (paths.work / "reports").glob("*")) if (paths.work / "reports").is_dir() else [],
         "helpers": dict(s, ask=not s["set"], calls={r: helpers.for_role(s, r) for r in helpers.ROLES}),
@@ -211,7 +208,6 @@ def print_prepare(d):
     if no_profile:
         print("Profiles: missing for %s. Make them with the code skill --profile <repo>, so tests have run commands."
               % ", ".join(no_profile))
-    print("Rules:    %s" % guidelines.describe(d["guidelines"]))
     tr = d["team_rules"]
     print("Team:     %s (%d team rule(s) and the policy documents). Give it to every writer and reviewer: the spec "
           "never breaks a must rule." % (tr["file"], tr["count"]))

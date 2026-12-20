@@ -1,16 +1,11 @@
 ---
 name: stories
-description: Copy an epic and all its stories, as they are, into the chopchop workspace as one requirement.md, from whatever tracker the team uses. Use when the user gives an epic id or link, asks to fetch, sync or resync requirements or stories, says a story changed, or passes -rs. Creates _chopchop/<NNN-EPIC-name>/requirements/requirement.md and updates it on resync.
+description: Copy an epic and all its stories, as they are, into the chopchop workspace as one requirement.md, from whatever tracker the team uses. Use when the user gives an epic id or link, asks to fetch, sync or resync requirements or stories, says a story changed, or passes -rs. Creates _chopchop/features/<NNN-EPIC-name>/requirement.md and updates it on resync.
 argument-hint: "<epic id or link> [--name <folder>] | -rs [<number|epic|name>|all] | --list"
 user-invocable: false
 ---
 
 # Stories
-
-**Paths.** File names below are those of an older (v1) feature folder. In a v2 feature (in
-`_chopchop/features/`) the documents sit on top (`requirement.md`, `scope.md` for the brief,
-`design.md`, `spec.md`), the design's data is in `work/design/`, `spec.json` is in `work/`, and the
-notes are in `_chopchop/notes/`. Always use the paths the script prints.
 
 Copy an epic and all its stories into one Markdown file, without changing the text. You get
 the stories with what the team already has. A script writes the file and works out what
@@ -19,14 +14,15 @@ changed, so the result is the same every time.
 ```
 _chopchop/
 ├── chopchop.yaml
-├── 001-PAY-120-refunds-for-customers/
-│   └── requirements/requirement.md
-└── 002-LOY-1-loyalty-points/
-    └── requirements/requirement.md
+└── features/
+    ├── 001-PAY-120-refunds-for-customers/
+    │   └── requirement.md
+    └── 002-LOY-1-loyalty-points/
+        └── requirement.md
 ```
 
-Later stages add their own subfolder to the same feature folder (`design/`, `tasks/`), so a
-number always means the same feature.
+Later stages add their own files to the same feature folder (`scope.md`, `design.md`,
+`spec.md`, `tasks/`, `work/`), so a number always means the same feature.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_stories.py`. Run it with `python3` from the
 user's project folder (it finds `_chopchop/` from there). If there is no `chopchop.yaml` yet,

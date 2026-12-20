@@ -52,11 +52,11 @@ def run(main, ws, *argv, code=0):
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
+        self.root = Path(self.tmp.name).resolve()
         self.ws = self.root / "_chopchop"
         self.ws.mkdir()
         self.repos = {name: self.make_repo(name) for name in ("app", "web")}
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\nrepos:\n" + "".join(
+        (self.ws / "chopchop.yaml").write_text("project:\n  base_branch: dev\nrepos:\n" + "".join(
             "  %s:\n    path: %s\n" % (n, p) for n, p in self.repos.items()))
         design = self.root / "design.md"
         design.write_text("# Design\n")
@@ -99,10 +99,14 @@ class Base(unittest.TestCase):
     def state(self):
         return json.loads((self.work / "auto.json").read_text())
 
+    def tree(self, repo):
+        """The feature's worktree of a repo: every task is built and committed there."""
+        return self.ws / ".worktrees" / self.feature.name / repo
+
     def build(self, tid, repo, files, blocked=None, commit=None):
         """What the builder agent does: write the code, run the code check (no tests), write the report."""
         for rel, text in files.items():
-            f = self.repos[repo] / rel
+            f = self.tree(repo) / rel
             if text is None:
                 f.unlink()
                 continue
@@ -139,18 +143,20 @@ class Base(unittest.TestCase):
 
 class LoopTest(Base):
     def test_whole_run(self):
-        app, web = self.repos["app"], self.repos["web"]
+        app, web = self.tree("app"), self.tree("web")
+        (self.repos["app"] / "mine.txt").write_text("the user's own work")   # the user's checkout is never looked at
         (app / "notes.txt").write_text("mine")
-        self.assertIn("app has uncommitted or new files: notes.txt", self.auto("--plan", code=1))
+        self.assertIn("The app worktree (%s) has uncommitted or new files: notes.txt" % app, self.auto("--plan", code=1))
         (app / "notes.txt").unlink()
         out = self.auto("--plan")
         self.assertIn("Order:    T01 (app) -> T02 (app) -> T03 (web) -> T04 (app)", out)
-        self.assertIn("new feature/001/build from feature/001-refunds · pushed at the end", out)
-        self.assertIn("one draft PR per repo, into feature/001-refunds. Never into dev.", out)
+        self.assertIn("worktree there on feature/001-refunds in %s · pushed at the end" % app, out)
+        self.assertIn("one draft PR per repo, from feature/001-refunds into dev. Your own checkouts are not touched.", out)
 
         out = self.auto("--start")
-        self.assertIn("created feature/001/build in app", out)
-        self.assertEqual(git(app, "branch", "--show-current"), "feature/001/build")
+        self.assertIn("Worktree: resumed feature/001-refunds in app", out)
+        self.assertEqual(git(self.repos["app"], "branch", "--show-current"), "dev")
+        self.assertEqual(git(app, "branch", "--show-current"), "feature/001-refunds")
         self.assertIn("A run is going", self.auto("--start", code=2))
 
         # T01: built, one fix round, parked ideas, committed
@@ -165,7 +171,7 @@ class LoopTest(Base):
         self.assertIn("A name is still fine as an object key and in a comment.", brief)
         self.assertNotIn("Team guidelines", brief)  # no guidelines file: none named
         self.assertEqual(plain.summary_points(brief)[:3], ["What: build task T01, Money, and nothing else.",
-                                                           "Where: app, on branch feature/001/build",
+                                                           "Where: app, on branch feature/001-refunds",
                                                            "Do not use: LegacyMoney"])
         self.assertEqual(features.read_front_matter(next((self.feature.path / "tasks").glob("T01-*.md")))["status"],
                          "in-progress")
@@ -244,7 +250,7 @@ class LoopTest(Base):
 
         # T03: the builder finds the plan cannot work, so web waits; T04 is left out by a person
         self.assertIn("Task:     T03", self.auto("--next"))
-        self.assertEqual(git(web, "branch", "--show-current"), "feature/001/build")
+        self.assertEqual(git(web, "branch", "--show-current"), "feature/001-refunds")
         self.assertNotIn("Do not use", (self.work / "auto" / "T03" / "brief.md").read_text())  # T03 forbids nothing
         self.build("T03", "web", {"src/ui/Button.tsx": "x\n"}, blocked="the UI kit has no Button")
         out = self.auto("--review", "T03", code=1)
@@ -254,22 +260,21 @@ class LoopTest(Base):
         self.auto("--stop", "T04", "--why", "not in this release")
         self.assertIn("Next:     nothing left to build.", self.auto("--next"))
 
-        out = self.auto("--finish")
-        self.assertIn("app            pushed, back on dev · feature/001/build (2 commits)", out)
-        self.assertEqual(git(app, "branch", "--show-current"), "dev")
-        self.assertIn("web            not pushed: waits for T03", out)
-        self.assertIn("open a draft PR from each pushed build branch into feature/001-refunds", out)
-        self.assertEqual(git(self.root / "app.git", "log", "-1", "--format=%s", "feature/001/build"), "T02 Refund Api")
-        body = (self.work / "auto" / "pr-app.md").read_text()
+        # --finish pushes and opens the PRs with gh: test_worktree_flow.py runs it with a fake gh. The PR text:
+        _, pr_file, _ = chopchop_auto.write_pr_file(
+            chopchop_auto.open_run(self.ws, chopchop_auto.build_parser().parse_args([])), "app", ["T01", "T02"])
+        body = pr_file.read_text()
         self.assertTrue(body.startswith("# 001: refunds (app)"))
         self.assertEqual(plain.summary_points(body)[:3], ["What: 2 tasks of refunds, in app.", "Tasks: T01, T02",
                                                           "Review: 3 fixed, 2 parked for the lead, 0 left for a person"])
+        self.assertIn("- **Into:** `dev`. Only a person merges it.", body)
         self.assertIn("## Review ideas not done (the spec decides)", body)
         self.assertIn("T01 · [approach, medium] src/contract/Money.java. Use BigDecimal instead of cents.", body)
         self.assertIn("T01 · [naming, low] src/other/Util.java. Rename Util.", body)
         self.assertIn("- `test ! -f FAIL` passed", body)
         self.assertIn("- T04 skipped: not in this release", body)
-
+        self.assertEqual(git(self.repos["app"], "branch", "--show-current"), "dev")
+        self.assertEqual((self.repos["app"] / "mine.txt").read_text(), "the user's own work")
         out = self.auto("--pr", "app", "https://git.example/app/pull/7")
         self.assertIn("T01, T02 now in review", out)
         meta = features.read_front_matter(next((self.feature.path / "tasks").glob("T02-*.md")))
@@ -278,14 +283,13 @@ class LoopTest(Base):
         self.assertIn("| committed `%s` |" % self.state()["tasks"]["T02"]["commit"], status)
         self.assertIn("| stopped: the builder could not build it as written: the UI kit has no Button |", status)
         self.assertFalse((self.feature.path / "tasks" / "board.html").exists())
-        self.assertIn("Next:     a person decides on T03. Then --retry T03 to go on, or plan a new run.", self.auto("--status"))
         # the activity log has one line for each thing a person would ask about
         log = events.read(self.feature)
-        for kind in ("run", "build", "review", "fix", "commit", "stop", "push", "pr"):
+        for kind in ("run", "build", "review", "fix", "commit", "stop", "pr"):
             self.assertIn(kind, [e["kind"] for e in log], kind)
         commit = next(e for e in log if e["kind"] == "commit")
         self.assertEqual((commit["task"], commit["repo"]), ("T01", "app"))
-        self.assertIn("T01 committed %s on feature/001/build" % self.state()["tasks"]["T01"]["commit"], commit["text"])
+        self.assertIn("T01 committed %s on feature/001-refunds" % self.state()["tasks"]["T01"]["commit"], commit["text"])
         self.assertIn("T01 review round 1 sorted: 2 fix, 2 park, 0 stop.", [e["text"] for e in log])
         self.assertIn("T03 stopped: the builder could not build it as written: the UI kit has no Button",
                       [e["text"] for e in log])
@@ -304,7 +308,7 @@ class LoopTest(Base):
         self.review("T01", [])
         out = self.stage_test("T01", code=1)
         self.assertIn("the tests still fail after 3 tries of the test stage (test)", out)
-        self.assertEqual((self.repos["app"] / "FAIL").read_text(), "x\n")  # left for a person, never discarded
+        self.assertEqual((self.tree("app") / "FAIL").read_text(), "x\n")  # left for a person, never discarded
         self.assertIn("Next:     nothing left to build.", self.auto("--next"))
         self.assertIn("not pushed: waits for T01", self.auto("--finish"))
         self.assertIn("Next:     a person decides on T01.", self.auto("--status"))
@@ -373,7 +377,7 @@ class RetryTest(Base):
         self.assertIn("T02 is skipped, not stopped", self.auto("--retry", "T02", code=2))
 
         out = self.auto("--retry", "T01", "--why", "The name is fine as an object key.")
-        self.assertIn("Retry:    T01 goes on. Its work is still in app, on feature/001/build.", out)
+        self.assertIn("Retry:    T01 goes on. Its work is still in app, on feature/001-refunds.", out)
         self.assertIn("Back:     T02, T04 queued again, they only waited for T01", out)
         self.assertIn("then --review T01", out)
         st = self.state()
@@ -467,7 +471,7 @@ class TestStageTest(Base):
         self.assertIn("## test failed: `test ! -f FAIL`", fix)
         self.assertIn("--code-only", fix)
 
-        (self.repos["app"] / "FAIL").unlink()
+        (self.tree("app") / "FAIL").unlink()
         self.build("T01", "app", {self.MONEY: "final class Money {}\n"})
         self.auto("--review", "T01")
         pack = (self.work / "auto" / "T01" / "review-2" / "pack.md").read_text()
@@ -493,7 +497,7 @@ class TestStageTest(Base):
         self.auto("--review", "T01")
         self.review("T01", [])
         self.stage_test("T01")  # fails: back to the builder, then a review
-        (self.repos["app"] / "FAIL").unlink()
+        (self.tree("app") / "FAIL").unlink()
         self.build("T01", "app", {self.MONEY: "class Money { long b; }\n"})
         self.auto("--review", "T01")
         out = self.review("T01", [{"file": self.MONEY, "line": 1, "kind": "bug", "severity": "high", "group": "fix", "what": "B"}])
@@ -515,7 +519,7 @@ class TestStageTest(Base):
         self.assertEqual(self.state()["tasks"]["T01"]["test_fails"], 0)
         note = Path(self.state()["tasks"]["T01"]["fix"]).read_text()
         self.assertIn("--code-only", note)
-        (self.repos["app"] / "FAIL").unlink()
+        (self.tree("app") / "FAIL").unlink()
         self.build("T01", "app", {self.MONEY: "final class Money {}\n"})
         self.auto("--review", "T01")
         self.review("T01", [])
@@ -551,12 +555,11 @@ class WaveTest(Base):
         self.assertNotIn("Pause:", out)  # the last task of the run: nothing waits, so it goes on to --finish
         self.assertIn("Next:     --finish", out)
 
-    def test_the_config_turns_it_on_and_step_still_works(self):
-        cfg = self.ws / "chopchop.yaml"
-        cfg.write_text(cfg.read_text() + "auto:\n  pause: wave\n")
-        self.assertIn("Pause:    after each wave", self.auto("--plan"))
+    def test_wave_and_step_from_the_flags(self):
+        self.assertNotIn("Pause:", self.auto("--plan"))
+        self.assertIn("Pause:    after each wave", self.auto("--plan", "--wave"))
         self.assertIn("Pause:    after each task", self.auto("--plan", "--step"))
-        self.auto("--start", "--max", "2")
+        self.auto("--start", "--max", "2", "--wave")
         self.assertEqual((self.state()["options"]["wave"], self.state()["options"]["step"]), (True, False))
         self.assertIn("Pause:    wave 0 is done (T01 committed)", self.whole_task("T01", "app", {"src/contract/M.java": "x\n"}))
         self.auto("--start", "--new", "--step", "--only", "T03")
@@ -566,25 +569,23 @@ class WaveTest(Base):
 
 class PackTest(Base):
     def test_risks_and_assumptions_have_their_own_headings(self):
-        (self.feature.path / "design" / "design.md").write_text(
+        (self.feature.path / "design.md").write_text(
             "# Design\n\n## 9. Impact and rollout\n\nNone.\n\n## 10. Risks\n\n| Risk | What we do |\n| --- | --- |\n"
             "| Two refunds race | One open refund per payment |\n\n## 11. How we prove it\n\nNone.\n")
-        (self.feature.path / "design" / "flow.json").write_text(json.dumps({"participants": ["a", "b"], "messages": [
+        self.feature.layout.flow.parent.mkdir(parents=True, exist_ok=True)
+        self.feature.layout.flow.write_text(json.dumps({"participants": ["a", "b"], "messages": [
             {"n": 1, "from": "a", "to": "b", "kind": "call", "say": "cancels", "line": "x",
              "failure": {"fails": "409.", "slow": "5 s.", "twice": "Nothing.",
                          "caller": {"risk": "Any support agent can cancel.", "accepted_by": "Asha"}}}]}))
-        (self.feature.path / "spec").mkdir()
-        (self.feature.path / "spec" / "spec.json").write_text(json.dumps({"assumptions": ["Refunds are in EUR only."]}))
-        (self.ws / "guidelines.md").write_text("# Rules\n\n- Money is always in cents.\n")
+        self.feature.layout.spec_json.write_text(json.dumps({"assumptions": ["Refunds are in EUR only."]}))
+        (self.ws / "guidelines.md").write_text("# Rules\n\n- Money is always in cents.\n")   # not read any more
         self.auto("--start", "--max", "1")
         self.auto("--next")
-        rules = "- Team guidelines for every repo (follow them; the style file wins if they disagree): `%s`" % (
-            self.ws.resolve() / "guidelines.md")
-        self.assertIn(rules, (self.work / "auto" / "T01" / "brief.md").read_text())
+        self.assertNotIn("guidelines", (self.work / "auto" / "T01" / "brief.md").read_text())
         self.build("T01", "app", {"src/contract/Money.java": "class Money {}\n"})
         self.auto("--review", "T01")
         pack = (self.work / "auto" / "T01" / "review-1" / "pack.md").read_text()
-        self.assertIn(rules, pack)
+        self.assertNotIn("guidelines", pack)
         self.assertIn("## Risks the design already lists, do not raise", pack)
         self.assertIn("- Design risk: Two refunds race: One open refund per payment", pack)  # the design's own table
         self.assertIn("- Flow message 1, caller: Accepted risk: Any support agent can cancel. (by Asha)", pack)

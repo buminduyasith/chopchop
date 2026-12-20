@@ -1,6 +1,4 @@
-"""The spec script on a v2 feature: spec.md on top, spec.json and the rest under work/.
-
-The sample project is built as v1, then moved to v2 with migrate, and the main flows run again."""
+"""The spec script and the feature layout: spec.md on top, spec.json and the rest under work/."""
 
 import json
 import re
@@ -11,15 +9,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import test_spec as v1  # noqa: E402  (puts the spec and tasks scripts on the path)
+import test_spec as base  # noqa: E402  (puts the spec and tasks scripts on the path)
 import chopchop_spec  # noqa: E402
-from chopchoplib import events, features, migrate  # noqa: E402
+from chopchoplib import events, features  # noqa: E402
 
 
-class V2Base(v1.Base):
+class V2Base(base.Base):
     def setUp(self):
         super().setUp()
-        migrate.workspace_v1_to_v2(self.ws)
         self.feature = features.resolve(self.ws, "")
         self.folder = self.feature.path
         self.paths = chopchop_spec.Paths(self.feature)
@@ -27,33 +24,35 @@ class V2Base(v1.Base):
     def write(self, spec=None, prose=True):
         self.spec_cmd("--scaffold")
         self.paths.flow.parent.mkdir(parents=True, exist_ok=True)
-        self.paths.flow.write_text(v1.FLOW.read_text())
+        self.paths.flow.write_text(base.FLOW.read_text())
         self.paths.json.write_text(json.dumps(spec or self.spec, indent=2))
         if prose:
             text = self.paths.md.read_text()
-            for n, line in v1.PROSE.items():
+            for n, line in base.PROSE.items():
                 m = re.search(r"(?m)^## %d\. [^\n]*\n\n<!--.*?-->\n" % n, text, re.S)
                 text = text[:m.end()] + "\n**In short:** %s\n" % line + text[m.end():]
             self.paths.md.write_text(text)
 
 
 class V2SpecTest(V2Base):
-    def test_paths_are_v2(self):
-        self.assertTrue(self.feature.layout.is_v2)
+    def test_paths(self):
+        self.assertEqual(self.feature.layout.folder.parent.name, "features")
         self.assertEqual(self.paths.md, self.folder / "spec.md")
         self.assertEqual(self.paths.json, self.folder / "work" / "spec.json")
         self.assertEqual(self.paths.flow, self.folder / "work" / "design" / "flow.json")
         self.assertEqual(self.paths.design, self.folder / "design.md")
         self.assertEqual(self.paths.proof, self.folder / "work" / "proof.json")
 
-    def test_prepare_names_the_v2_files_and_notes(self):
+    def test_prepare_names_the_files_and_notes(self):
         d = json.loads(self.spec_cmd("--prepare", "--json"))
         self.assertEqual(d["files"]["md"], str(self.folder / "spec.md"))
         self.assertEqual(d["files"]["json"], str(self.folder / "work" / "spec.json"))
         self.assertIn("payments-api", d["repos"])
-        # repo notes live in notes/ in a v2 workspace
+        # repo notes live in notes/
         self.assertEqual(Path(d["profiles"]["payments-api"]["file"]).parent.name, "notes")
-        self.assertEqual(set(d["styles"]), set(d["knowledge"]))
+        self.assertNotIn("styles", d)
+        self.assertNotIn("guidelines", d)
+        self.assertIn("payments-api", d["knowledge"])
         self.assertIn("Spec:     not started", self.spec_cmd("--prepare"))
 
     def test_scaffold_build_approve_sign(self):

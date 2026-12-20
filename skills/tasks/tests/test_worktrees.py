@@ -1,6 +1,5 @@
 """Worktrees per feature and repo, and the git helpers around them. Local repos with bare remotes, no network."""
 
-import json
 import shutil
 import subprocess
 import sys
@@ -180,29 +179,6 @@ class SyncAndRemoveTest(Base):
         self.assertEqual([r["status"] for r in out], ["removed"])
         self.assertFalse(where.exists())
         self.assertEqual([w for w in worktrees.listed(self.repo) if not w["main"]], [])
-
-
-class ModelTest(Base):
-    def test_which_git_model(self):
-        self.assertEqual(worktrees.model(self.feature), "worktree")
-        v1 = self.ws / "002-old"
-        (v1 / "design").mkdir(parents=True)
-        self.assertEqual(worktrees.model(v1), "build")
-        (self.feature / "work").mkdir()
-        (self.feature / "work" / "auto.json").write_text(json.dumps(
-            {"feature_branch": BRANCH, "repos": {"app": {"build_branch": "feature/PAY-1/build"}}}))
-        self.assertEqual(worktrees.model(self.feature), "build")  # a run that started the old way stays old
-        (self.feature / "work" / "auto.json").write_text(json.dumps(
-            {"feature_branch": BRANCH, "repos": {"app": {"build_branch": BRANCH, "worktree": True}}}))
-        self.assertEqual(worktrees.model(self.feature), "worktree")
-        (self.feature / "work" / "auto.json").unlink()
-        git(self.repo, "branch", "feature/PAY-1/build", "dev")
-        self.assertEqual(worktrees.model(self.feature, repo_paths={"app": self.repo},
-                                         build_branch="feature/PAY-1/build"), "build")
-        (self.feature / "tasks").mkdir()
-        (self.feature / "tasks" / "plan.md").write_text(features.render_front_matter({"git_model": "worktree"}))
-        self.assertEqual(worktrees.model(self.feature, repo_paths={"app": self.repo},
-                                         build_branch="feature/PAY-1/build"), "worktree")
 
 
 class StyleTest(Base):

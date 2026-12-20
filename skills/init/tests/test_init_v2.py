@@ -1,4 +1,4 @@
-"""init and the v2 workspace: --check, --move-to-v2, and a rerun that keeps the new-shape settings."""
+"""init and the workspace: --check, and a rerun that keeps the settings."""
 
 import contextlib
 import io
@@ -15,8 +15,6 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 
 import chopchop_init  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
-from chopchoplib import features, layout, stage  # noqa: E402
-from chopchoplib.config import parse_yaml  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 
@@ -43,61 +41,22 @@ class SampleBase(unittest.TestCase):
         self.tmp.cleanup()
 
 
-class MoveTest(SampleBase):
-    def test_move_a_v1_workspace(self):
-        old = features.all_features(self.ws)[0]
-        self.assertEqual(old.layout.version, layout.V1)
-        (self.ws / "system").mkdir()
-        (self.ws / "system" / "system-map.json").write_text("{}")
-        (self.ws / "repos").mkdir()
-        (self.ws / "repos" / "payments-api.md").write_text("# api\n")
-        (self.ws / "guidelines.md").write_text("# Rules\n\n<!--\n- an example only\n-->\n\n- No raw SQL.\n")
-        brief = old.path / "requirements" / "brief.md"
-        brief.write_text(features.render_front_matter({"status": "approved", "approved_by": "Asha"}) + "# Brief\n")
-
-        out = cli("--move-to-v2", "--workspace", str(self.ws))
-        self.assertIn("Backup:", out)
-        self.assertIn("Moved:     1 feature(s)", out)
-
-        new = features.all_features(self.ws)[0]
-        self.assertEqual(new.path, self.ws / "features" / old.name)
-        self.assertEqual(new.layout.version, layout.V2)
-        self.assertTrue((new.path / "requirement.md").is_file())
-        self.assertTrue((new.path / "scope.md").is_file())
-        self.assertFalse((self.ws / old.name).exists())
-        self.assertTrue((self.ws / "notes" / "system-map.json").is_file())
-        self.assertTrue((self.ws / "notes" / "payments-api.md").is_file())
-        self.assertFalse((self.ws / "guidelines.md").exists())
-        rules = parse_yaml((self.ws / "rules" / "all.yaml").read_text())["rules"]
-        self.assertEqual(rules, [{"for": "**/*", "rule": "No raw SQL.", "level": "should"}])
-
-        backup = next((self.ws / ".backup").iterdir())
-        for name in (old.name, "system", "repos", "guidelines.md", "chopchop.yaml"):
-            self.assertTrue((backup / name).exists(), name)
-        self.assertTrue((backup / old.name / "requirements" / "brief.md").is_file())
-
-        cfg = configlib.load(self.ws)
-        self.assertEqual(cfg.shape, "new")
-        self.assertEqual(cfg.base_branch(), "main")
-        self.assertEqual(sorted(cfg.repos()), sorted(json.loads((self.ws / "sample.json").read_text())["commits"]))
-        self.assertEqual(cfg.branches()["feature"], "feature/{key}-{slug}")
-        self.assertIn("team: payments", (self.ws / "chopchop.yaml.bak").read_text())
-
-        st = stage.read(new)
-        self.assertEqual(st["layout"], 2)
-        self.assertEqual(st["stage"], "design")  # the approved brief became an approved scope
-
-        again = cli("--move-to-v2", "--workspace", str(self.ws))
-        self.assertIn("nothing. The workspace is already v2", again)
-
+class CheckTest(SampleBase):
     def test_check_lists_problems_with_lines(self):
         out = cli("--check", "--workspace", str(self.ws))
-        self.assertIn("(old shape)", out)
-        self.assertIn("Old:       v1 folders here", out)
+        self.assertIn("Problems:  none", out)
         (self.ws / "chopchop.yaml").write_text("project:\n  base_branch: main\nrepos:\n  api: ../api\n"
                                                "land:\n  replies: loud\n")
         out = cli("--check", "--workspace", str(self.ws), code=1)
         self.assertIn("chopchop.yaml line 6: land.replies is 'loud'. Use one of: all, fixed, ask.", out)
+        (self.ws / "chopchop.yaml").write_text("team: payments\nbase_branch: main\nrepos:\n  api: api\n")
+        out = cli("--check", "--workspace", str(self.ws), code=1)
+        self.assertIn("team is a key of the old config. chopchop no longer reads the old config. Run the init skill", out)
+
+    def test_move_to_v2_is_gone(self):
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()):
+                chopchop_init.main(["--move-to-v2", "--workspace", str(self.ws)])
 
 
 class RerunNewShapeTest(unittest.TestCase):
@@ -128,12 +87,13 @@ class RerunNewShapeTest(unittest.TestCase):
             self.assertEqual(cfg.land()["replies"], "ask")
             self.assertEqual(cfg.limit("fix_rounds"), 3)
 
-    def test_old_helper_roles_become_new_roles(self):
-        agents, mx = chopchop_init.agents_block({"max": 5, "model": "inherit", "effort": "high",
-                                                 "roles": {"explorer": {"model": "haiku"}, "verifier": {"effort": "low"}}})
-        self.assertEqual(agents, {"default": {"effort": "high"}, "analyst": {"model": "haiku"},
-                                  "reviewer": {"effort": "low"}})
+    def test_helper_answers_become_agents_and_a_limit(self):
+        agents, mx = chopchop_init.agents_block({"max": 5, "model": "inherit", "effort": "high"})
+        self.assertEqual(agents, {"default": {"effort": "high"}})
         self.assertEqual(mx, 5)
+        agents, mx = chopchop_init.agents_block({"default": {"model": "opus"}, "reviewer": {"effort": "low"}})
+        self.assertEqual(agents, {"default": {"model": "opus"}, "reviewer": {"effort": "low"}})
+        self.assertIsNone(mx)
 
 
 if __name__ == "__main__":

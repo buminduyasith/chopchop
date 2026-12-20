@@ -1,6 +1,6 @@
 """Feature lists: _chopchop/lists/NNN-slug/list.json (the state) and list.md (the words a person approves).
 
-A list lives under lists/, never right under _chopchop/: a NNN-* folder there is read as a feature.
+A list lives under lists/, never in features/: a NNN-* folder there is read as a feature.
 One list is open at a time. Its items become features one by one, in order.
 """
 

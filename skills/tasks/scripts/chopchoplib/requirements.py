@@ -78,11 +78,9 @@ def story_ids(items):
 
 
 def triage_items(feature):
-    """The stories triage added (verdict gap, ids GAP-1...) in a v2 feature, as items. [] for v1."""
+    """The stories triage added (verdict gap, ids GAP-1...), as items."""
     from . import layout
     fl = layout.feature(feature)
-    if not fl.is_v2:
-        return []
     try:
         data = json.loads(fl.triage_json.read_text(encoding="utf-8"))
     except (OSError, ValueError):

@@ -53,5 +53,5 @@ At most 5 lines: the path, the number of choices, and your picks in one line eac
   release note tool). Name one only when you found it in the repo, with its file.
 - Simple English in every text field: short sentences, everyday words, no long dashes. The
   script writes options.md from your file, with a Summary on top.
-- When the brief names a `brief.md` or `grooming.md`, read them first. The brief wins on what
-  to build, and an answer in grooming is a decision already made: it is never a choice.
+- When the brief names a `scope.md` or `work/triage.md`, read them first. The scope wins on what
+  to build, and an answer in triage is a decision already made: it is never a choice.

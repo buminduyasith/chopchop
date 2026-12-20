@@ -16,9 +16,9 @@ user's project folder. It needs the `tasks` skill folder next to it.
 
 | User types | Compares |
 | --- | --- |
-| nothing, or a feature (`1`, `PAY-120`, `refund`) | the feature's `requirements/requirement.md` with its `design/` folder |
+| nothing, or a feature (`1`, `PAY-120`, `refund`) | the feature's `requirement.md` with its `design.md`, `work/design/options.md` and `spec.md` |
 | `1 --design new-spec.md` | the feature's requirements with another design file |
-| `--req brief.md stories/ --design design.md` | any files or folders, no feature needed |
+| `--req notes.md stories/ --design design.md` | any files or folders, no feature needed |
 | `1 --proof` | the finished change with the spec, before the PR opens. See "Proof" below |
 
 The requirements can come from anywhere: stories pulled in by the stories skill, a brief,
@@ -96,14 +96,13 @@ Put the findings in a temp file, in the shape the script's `--help` shows:
 ```
 
 For requirement files that are not a requirement.md, also add
-`"requirements": [{"id": "R1", "text": "...", "source": "brief.md:12"}]`.
+`"requirements": [{"id": "R1", "text": "...", "source": "notes.md:12"}]`.
 
 ```
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_check.py --write <findings.json> [feature] [--req ...] [--design ...]
 ```
 
-With a feature, the report goes to `check.md` in the feature folder (`work/check.md` in a
-feature under `features/`). Without one, pass
+With a feature, the report goes to `work/check.md` in the feature folder. Without one, pass
 `--out <file>` if the user wants a file, or show the printed report. If the script says a
 finding has a problem, fix it and run it again.
 

@@ -18,8 +18,6 @@ intake -> triage -> design -> spec -> build -> proof -> land -> done
 
 Who says yes at each gate comes from `_chopchop/chopchop.yaml` (`lines.factory.gates`): by
 default you for the scope and the spec, the lead for the design. Small work may skip the lead.
-A feature made by an older chopchop keeps its old steps (groom, brief, design, spec, tasks,
-build, review, done): the script says which, and you follow its lines the same way.
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_factory.py`. Run it with `python3` from the
 user's project folder. It needs the other chopchop skill folders next to it.
@@ -127,7 +125,6 @@ When the answer comes:
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_factory.py --approve <number> <scope|design|spec> --by "<name>" [--result approved|conditions|changes] [--note "..."]
 ```
 
-(`brief` is the old name of the scope gate. Use the gate name the `Gate:` line gives.)
 Exit 2 means the document is not ready: say why, fix it through its skill, and ask again.
 After a yes, go back to step 1 and carry on. After `changes`, give the notes to the design
 skill, then step 1.

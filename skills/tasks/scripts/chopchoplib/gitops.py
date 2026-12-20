@@ -62,49 +62,6 @@ def safe_name(name, base):
     return None
 
 
-def create_branch(path, name, base, push=True, remote="origin", start=None):
-    """Returns {"status": created | exists | failed, "message": ...}.
-
-    start: cut from this branch instead of base (a stacked feature). base is still the safety check."""
-    problem = safe_name(name, base)
-    if problem:
-        return {"status": "failed", "message": problem}
-    if not is_repo(path):
-        return {"status": "failed", "message": "%s is not a git repo" % path}
-
-    online = has_remote(path, remote)
-    if online:
-        code, _, err = git(path, "fetch", remote, base)
-        if code != 0:
-            return {"status": "failed", "message": "could not fetch %s from %s: %s" % (base, remote, err)}
-        if remote_branch_exists(path, name, remote):
-            return {"status": "exists", "message": "already on %s, left as is" % remote}
-    if local_branch_exists(path, name):
-        return {"status": "exists", "message": "already exists locally, left as is (not pushed)"}
-
-    if start and online and remote_branch_exists(path, start, remote):
-        git(path, "fetch", remote, start)
-        begin = "%s/%s" % (remote, start)
-    elif start:
-        begin = start  # a build branch that was never pushed: the local one
-    else:
-        begin = "%s/%s" % (remote, base) if online else base
-    if git(path, "rev-parse", "--verify", "--quiet", begin + "^{commit}")[0] != 0:
-        return {"status": "failed", "message": "base branch %s not found" % begin}
-    code, _, err = git(path, "branch", "--no-track", name, begin)
-    if code != 0:
-        return {"status": "failed", "message": "git branch failed: %s" % err}
-
-    if not online:
-        return {"status": "created", "message": "created from %s (no remote, not pushed)" % begin}
-    if not push:
-        return {"status": "created", "message": "created from %s (not pushed: --no-push)" % begin}
-    code, _, err = git(path, "push", "--set-upstream", remote, "refs/heads/%s:refs/heads/%s" % (name, name))
-    if code != 0:
-        return {"status": "failed", "message": "created locally but push failed: %s" % err}
-    return {"status": "created", "message": "created from %s and pushed to %s" % (begin, remote)}
-
-
 def push_refused(branch, base=None):
     """Why chopchop may not push this branch, or None. Every push in every script asks this first."""
     branch = str(branch or "").strip()

@@ -50,7 +50,7 @@ class Stations(Workspace):
     def check(self, n, stage, who, at, station_state):
         r = self.rows[n]
         self.assertEqual((r["stage"], r["waiting_on"]), (stage, who), r["waiting"])
-        self.assertEqual(r["layout"], 2)
+        self.assertNotIn("layout", r)
         self.assertTrue(r["factory"])
         line = r["line"]
         self.assertEqual(line["at"], at)

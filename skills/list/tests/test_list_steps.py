@@ -22,7 +22,7 @@ sys.path.insert(0, str(PLUGIN / "skills" / "tasks" / "scripts"))
 
 import chopchop_list  # noqa: E402
 import liststeps  # noqa: E402
-from chopchoplib import features, lists, reviewed  # noqa: E402
+from chopchoplib import features, layout, lists, reviewed  # noqa: E402
 
 TITLES = ["Refund reason", "Refund export", "Order notes", "Search the shop", "Wish list"]
 PR = "https://github.com/o/r/pull/7"
@@ -74,7 +74,7 @@ class Base(unittest.TestCase):
         return path
 
     def config(self, extra=""):
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\nrepos:\n" + "".join(
+        (self.ws / "chopchop.yaml").write_text("project:\n  base_branch: dev\nrepos:\n" + "".join(
             "  %s:\n    path: %s\n" % (n, p) for n, p in self.repos.items()) + extra)
 
     # -- the list and its features
@@ -86,10 +86,11 @@ class Base(unittest.TestCase):
         items = []
         for i, step in enumerate(steps, 1):
             title = TITLES[i - 1]
-            folder = self.ws / ("%03d-IDEA-%d-%s" % (first + i - 1, first + i - 1, features.slugify(title)))
-            (folder / "requirements").mkdir(parents=True)
-            (folder / "requirements" / "requirement.md").write_text(
-                features.render_front_matter({"title": title, "epic": "IDEA-%d" % (first + i - 1)}))
+            n = first + i - 1
+            folder = features.new_folder(self.ws, n, "IDEA-%d" % n, title)
+            folder.mkdir(parents=True)
+            layout.feature(folder).requirement.write_text(
+                features.render_front_matter({"title": title, "epic": "IDEA-%d" % n}))
             items.append({"n": i, "title": title, "slug": features.slugify(title), "needs": needs.get(i, []),
                           "feature": first + i - 1, "step": step, "tries": 0, "round": 0, "review_tries": 0,
                           "result": None, "reason": None})
@@ -125,13 +126,12 @@ class Base(unittest.TestCase):
     # -- the files an agent would write
 
     def docs(self, n, size="small", repos=("app",), mark=True):
-        folder = self.feature(n).path
-        (folder / "design").mkdir(exist_ok=True)
-        (folder / "spec").mkdir(exist_ok=True)
-        (folder / "design" / "design.md").write_text(
+        f = self.feature(n).layout
+        f.design.write_text(
             features.render_front_matter({"title": "d", "status": "draft", "size": size}) + "# Design\n\nWords.\n")
-        (folder / "spec" / "spec.md").write_text(features.render_front_matter({"title": "s"}) + "# Spec\n\nWords.\n")
-        (folder / "spec" / "spec.json").write_text(json.dumps({"packages": [
+        f.spec.write_text(features.render_front_matter({"title": "s"}) + "# Spec\n\nWords.\n")
+        f.spec_json.parent.mkdir(parents=True, exist_ok=True)
+        f.spec_json.write_text(json.dumps({"packages": [
             {"id": "P%d" % i, "repo": r} for i, r in enumerate(repos, 1)], "journeys": [], "checks": []}))
         if mark:
             for doc in liststeps.marked_docs(self.feature(n)):
@@ -499,9 +499,9 @@ class Steps(Base):
         self.make_list("building")
         self.assertIn("Start each builder and code reviewer with model sonnet, effort high, unless auto names its own "
                       "model.", self.nxt())                       # no agents: in chopchop.yaml
-        self.config("agents:\n  model: opus\n  effort: medium\n")
+        self.config("agents:\n  default: {model: opus, effort: medium}\n")
         self.assertIn("Start each builder and code reviewer with model opus, effort medium,", self.nxt())
-        self.config("agents:\n  model: inherit\n  effort: xhigh\n")
+        self.config("agents:\n  default: {model: inherit, effort: xhigh}\n")
         self.assertIn("Start each builder and code reviewer with model sonnet, effort xhigh,", self.nxt())
         skill = (PLUGIN / "skills" / "list" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("builders and code reviewers too: chopchop.yaml `agents:` when set, else `sonnet`", skill)
@@ -521,17 +521,17 @@ class Steps(Base):
         self.assertEqual(self.item(1)["step"], "building")
 
     def test_agent_lines_name_model_and_effort_from_the_config(self):
-        self.config("agents:\n  model: sonnet\n  effort: high\n  roles:\n    reviewer:\n      model: opus\n")
+        self.config("agents:\n  default: {model: sonnet, effort: high}\n  reviewer: {model: opus}\n")
         self.make_list("queued")
         self.assertIn("start a general-purpose agent (model sonnet, effort high) with ", self.nxt())
         self.docs(2, mark=False)
         self.assertIn("start chopchop:reviewer (model opus, effort high) with ", self.nxt())
-        self.config("agents:\n  model: inherit\n  effort: inherit\n")   # inherit: the cheaper default, named
+        self.config("agents:\n  default: {model: inherit, effort: inherit}\n")   # inherit: the cheaper default, named
         self.edit(1, step="queued")
         self.assertIn("start a general-purpose agent (model sonnet, effort high) with ", self.nxt())
         self.docs(2, mark=False)
         self.assertIn("start chopchop:reviewer (model sonnet, effort high) with ", self.nxt())
-        self.config("agents:\n  effort: max\n  roles:\n    reviewer:\n      model: inherit\n")   # a set effort still wins
+        self.config("agents:\n  default: {effort: max}\n  reviewer: {model: inherit}\n")   # a set effort still wins
         self.edit(1, step="queued")
         self.assertIn("start a general-purpose agent (model sonnet, effort max) with ", self.nxt())
         self.docs(2, mark=False)

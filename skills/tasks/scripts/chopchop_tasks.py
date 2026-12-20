@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""chopchop tasks: cut a design into small tasks and track them in _chopchop/<NNN-feature>/tasks/.
+"""chopchop tasks: cut a design into small tasks and track them in _chopchop/features/<NNN-feature>/tasks/.
 
 Usage (the same words you type after the tasks skill)
   chopchop_tasks.py --new design.md specs/ --name refunds   new feature 00N-refunds, design copied in
   chopchop_tasks.py --new design.md --feature 1             add or refresh the design of feature 001
-  chopchop_tasks.py --from-spec 1                           cut tasks from the feature's spec/spec.json
+  chopchop_tasks.py --from-spec 1                           cut tasks from the feature's work/spec.json
   chopchop_tasks.py --check 1                               check the task files, refresh plan.md and status.md
   chopchop_tasks.py --branch 1                              show the feature branch chopchop suggests
-  chopchop_tasks.py --branch 1 --create                     create it in every repo the tasks use, and push
+  chopchop_tasks.py --branch 1 --create [--base dev]        create it, with a worktree, in every repo the tasks use
   chopchop_tasks.py --status 1 [--open]                     write status.md (--open: start the dashboard)
   chopchop_tasks.py --set T02 in-review --feature 1 [--owner dev-b] [--pr URL]
   chopchop_tasks.py --list                                  list features and their tasks
-  chopchop_tasks.py --init --base dev [--repo api=../api]   create _chopchop/chopchop.yaml
-  chopchop_tasks.py --base dev | --repo api=../api          save the base branch or a repo in chopchop.yaml
+
+chopchop.yaml is written by the init skill.
 
 A feature is a number (1, 001), an epic key (PAY-120) or part of the folder name. With only one
 feature you can leave it out. Options: --json (machine-readable), --workspace PATH (the _chopchop folder).
@@ -24,7 +24,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import sys
 from pathlib import Path
@@ -33,10 +32,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from chopchoplib import board, cite, events, features, gitops, layout, plain, specdata, stage, tasks, worktrees  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
-from chopchoplib.config import ConfigError, exclude_workspace, find_workspace, git_toplevel, load_config  # noqa: E402
+from chopchoplib.config import ConfigError, find_workspace, git_toplevel, load_config  # noqa: E402
 from chopchoplib.features import FeatureError, parse_front_matter, render_front_matter  # noqa: E402
 
-SKILL_DIR = Path(__file__).resolve().parents[1]
 SOURCES_FILE = "SOURCES.md"
 
 
@@ -48,7 +46,7 @@ class UsageError(Exception):
 
 
 def load_cfg(ws):
-    """The raw map of chopchop.yaml, or {} when there is none. Kept for code that is not moved to the Config yet."""
+    """The raw map of chopchop.yaml, or {} when there is none."""
     try:
         return load_config(ws)
     except ConfigError:
@@ -65,7 +63,7 @@ def load_conf(ws):
 
 
 def as_config(cfg, ws):
-    """A Config from a Config, a raw map (older callers) or nothing. None when there is no config at all."""
+    """A Config from a Config, a raw map or nothing. None when there is no config at all."""
     if cfg is None:
         return None
     if hasattr(cfg, "repos") and callable(cfg.repos):
@@ -114,55 +112,6 @@ def repo_dir(ws, path):
     return p if p.is_absolute() else (Path(ws).parent / p).resolve()
 
 
-def set_scalar(cfg_path, key, value):
-    text = cfg_path.read_text(encoding="utf-8")
-    line = "%s: %s" % (key, value)
-    if re.search(r"(?m)^%s\s*:.*$" % re.escape(key), text):
-        text = re.sub(r"(?m)^%s\s*:.*$" % re.escape(key), lambda m: line, text, count=1)
-    else:
-        text = text.rstrip("\n") + "\n\n" + line + "\n"
-    cfg_path.write_text(text, encoding="utf-8")
-
-
-def set_repo(cfg_path, name, path):
-    lines = cfg_path.read_text(encoding="utf-8").split("\n")
-    entry = "  %s: %s" % (name, path)
-    head = next((i for i, l in enumerate(lines) if re.match(r"^repos\s*:", l)), None)
-    if head is None:
-        lines = [l for l in lines]
-        while lines and not lines[-1].strip():
-            lines.pop()
-        lines += ["", "repos:", entry, ""]
-    else:
-        lines[head] = "repos:"
-        end = head + 1
-        while end < len(lines) and (lines[end].startswith((" ", "\t")) or not lines[end].strip()):
-            end += 1
-        while end > head + 1 and not lines[end - 1].strip():
-            end -= 1
-        hit = next((i for i in range(head + 1, end)
-                    if re.match(r"^\s+%s\s*:" % re.escape(name), lines[i])), None)
-        if hit is not None:
-            if not lines[hit].split(":", 1)[1].strip():
-                raise UsageError("repos.%s has more settings than a path. Edit it in chopchop.yaml by hand." % name)
-            lines[hit] = entry
-        else:
-            lines.insert(end, entry)
-    cfg_path.write_text("\n".join(lines), encoding="utf-8")
-
-
-def parse_repo_args(values):
-    out = []
-    for v in values or []:
-        if "=" not in v:
-            raise UsageError("--repo needs name=path, for example payments-api=../payments-api")
-        name, path = v.split("=", 1)
-        if not re.match(r"^[A-Za-z0-9_.-]+$", name.strip()):
-            raise UsageError("Repo name '%s' may only use letters, numbers, dot, dash and underscore." % name)
-        out.append((name.strip(), path.strip() or "."))
-    return out
-
-
 # --------------------------------------------------------------------------- feature files
 
 
@@ -171,7 +120,7 @@ def tasks_dir(feature):
 
 
 def in_feature(feature, path):
-    """A path inside the feature folder, as text, like spec/spec.json (v1) or work/spec.json (v2)."""
+    """A path inside the feature folder, as text, like work/spec.json."""
     try:
         return Path(path).relative_to(layout.feature(feature).folder).as_posix()
     except ValueError:
@@ -279,17 +228,12 @@ def refresh(ws, feature, cfg):
     d = ensure_tasks_dir(feature)
     found = tasks.load_tasks(d)
     plan_meta, plan_text = read_plan(feature, cfg)
-    repos, _ = repos_of(cfg, ws)
-    patterns = patterns_of(cfg, ws)
     fbranch = plan_meta.get("feature_branch")
-    in_trees = fbranch and worktrees.model(feature) == worktrees.WORKTREE
-    c = as_config(cfg, ws) if in_trees else None
+    c = as_config(cfg, ws) if fbranch else None
     pr_into = (c.land().get("pr_into") if c is not None else None) or plan_meta.get("base_branch")
     for t in found:
-        branch = tasks.task_branch_name(feature, t, patterns)
-        tree = worktrees.path(ws, feature, t.get("repo")) if in_trees and t.get("repo") else None
-        section = tasks.branch_section(t, fbranch, branch, repos.get(t.get("repo"), None),
-                                       worktree=tree and _short(ws, tree), pr_into=pr_into)
+        tree = worktrees.path(ws, feature, t.get("repo")) if fbranch and t.get("repo") else None
+        section = tasks.branch_section(t, fbranch, worktree=tree and _short(ws, tree), pr_into=pr_into)
         t.body = tasks.replace_section(t.body, "Branch", section)
         t.save()
 
@@ -354,8 +298,6 @@ def cmd_new(args, ws):
                 else "%03d-%s" % (number, features.slugify(args.name)))
         if name.endswith("-"):
             raise UsageError("--name '%s' has no letters or numbers to use." % args.name)
-        # The layout picks the place: features/<name> in a v2 workspace, _chopchop/<name> in a v1 one.
-        # An empty workspace has no v2 folder yet, so it counts as v1 until init moves it.
         Path(ws).mkdir(parents=True, exist_ok=True)
         path = layout.workspace(ws).new_feature_dir(name)
         path.mkdir(parents=True)
@@ -392,11 +334,11 @@ def cmd_new(args, ws):
         lines.append("Design:   %s (%s)" % (in_feature(feature, layout.feature(feature).source(r["file"])), r["status"]))
     lines.append("Story:    %s" % (rel(ws, feature.file) if has_req else "no requirement.md (design only)"))
     lines.append("Tasks:    %s (%d task files)" % (rel(ws, tasks_dir(feature)), len(found)))
-    lines.append("Base:     %s" % (base or "NOT SET. Ask the user, then run --base <branch>"))
+    lines.append("Base:     %s" % (base or "NOT SET. Run the init skill to set the base branch"))
     lines.append("Repos:    %s%s" % (", ".join("%s = %s" % kv for kv in repos.items()),
-                                     "" if configured else "  (a guess. Confirm with the user, then run --repo name=path)"))
+                                     "" if configured else "  (a guess. Run the init skill to list the repos)"))
     if cfg is None:
-        lines.append("Config:   no chopchop.yaml yet. Run --init --base <branch>")
+        lines.append("Config:   no chopchop.yaml yet. Run the init skill first")
     changed = [r["file"] for r in report if r["status"] == "changed"]
     if changed and found:
         lines.append("Changed:  %s changed since the tasks were cut. Check which tasks it affects."
@@ -522,9 +464,8 @@ def branch_config(ws):
 def cmd_branch(args, ws):
     """The feature branch, the same name in every repo of the feature.
 
-    New features (git model "worktree"): the branch is cut from the base branch and checked out in
-    a worktree per repo under _chopchop/.worktrees/. It is pushed when the PR opens. No build or
-    task branches. Older features ("build"): the branch is cut and pushed, as before."""
+    The branch is cut from the base branch (or a --from branch) and checked out in a worktree per
+    repo under _chopchop/.worktrees/. It is pushed when the PR opens. No build or task branches."""
     cfg = load_cfg(ws)
     conf, repos, configured = branch_config(ws)
     feature = features.resolve(ws, args.branch)
@@ -554,23 +495,10 @@ def cmd_branch(args, ws):
         if repo not in used or not branch:
             raise UsageError("--from names %s, which is not one of this feature's repos: %s" % (repo, ", ".join(used)))
         starts[repo] = branch
-    model = worktrees.model(feature, repo_paths={r: repos[r] for r in used},
-                            build_branch=tasks.build_branch_name(feature, patterns))
-
     results = []
     for r in used:
         path = repos[r]
-        if model == worktrees.WORKTREE:
-            res = branch_worktree(ws, feature, r, path, name, base, starts.get(r), args.create)
-        elif args.create:
-            res = gitops.create_branch(path, name, base, push=not args.no_push, start=starts.get(r))
-        else:
-            exists = gitops.is_repo(path) and (gitops.local_branch_exists(path, name) or
-                                               (gitops.has_remote(path) and gitops.remote_branch_exists(path, name)))
-            res = {"status": "exists" if exists else "planned",
-                   "message": "already there" if exists else
-                   ("will be created from origin/%s and pushed" % starts.get(r, base) if gitops.is_repo(path)
-                    else "%s is not a git repo" % path)}
+        res = branch_worktree(ws, feature, r, path, name, base, starts.get(r), args.create)
         res.update({"repo": r, "path": str(path)})
         results.append(res)
 
@@ -578,7 +506,6 @@ def cmd_branch(args, ws):
     if args.create and any(r["status"] in ("created", "exists") for r in results):
         plan_meta["base_branch"] = base
         plan_meta["feature_branch"] = name
-        plan_meta["git_model"] = model
         cut = {r["repo"]: starts[r["repo"]] for r in results
                if r["status"] == "created" and r["repo"] in starts and r.get("branch_made", True)}
         if cut:  # only a branch that was really cut from the start branch is stacked on it
@@ -596,7 +523,7 @@ def cmd_branch(args, ws):
             events.log(feature, "tasks", "Feature branch %s created from %s in %s" % (name, base, ", ".join(made)))
 
     data = {"feature": feature.name, "branch": name, "base": base, "created": bool(args.create),
-            "ok": ok, "repos": results, "repos_configured": configured, "git_model": model}
+            "ok": ok, "repos": results, "repos_configured": configured}
     lines = ["Feature:  %s" % feature.name,
              "Branch:   %s (from %s)" % (name, base)]
     for r in results:
@@ -605,17 +532,15 @@ def cmd_branch(args, ws):
             lines.append("          worktree %s" % r["worktree"])
     if not args.create:
         lines.append("Next:     ask the user to approve this name, then run --branch %03d --create" % feature.number)
-    elif ok and model == worktrees.WORKTREE:
+    elif ok:
         lines.append("Done:     every task of this feature is built on %s, in the worktrees above. Your own "
                      "checkouts were not touched." % name)
-    elif ok:
-        lines.append("Done:     every task file now shows how to cut its branch from %s." % name)
     emit(args, data, lines)
     return 0 if ok else 1
 
 
 def branch_worktree(ws, feature, repo, path, name, base, start, create):
-    """One repo of a worktree-model feature: show the plan, or make the branch and the worktree."""
+    """One repo of the feature: show the plan, or make the branch and the worktree."""
     where = worktrees.path(ws, feature, repo)
     if not create:
         if not gitops.is_repo(path):
@@ -708,47 +633,6 @@ def cmd_list(args, ws):
     return 0
 
 
-def cmd_config(args, ws):
-    cfg_path = layout.workspace(ws).config
-    lines = []
-    if args.init:
-        ws.mkdir(parents=True, exist_ok=True)
-        if cfg_path.exists():
-            lines.append("Exists:   %s (left as is)" % cfg_path)
-        else:
-            top = git_toplevel(Path(ws).parent) or Path(ws).parent
-            text = (SKILL_DIR / "templates" / "chopchop.yaml").read_text(encoding="utf-8")
-            if args.repo:
-                text = text.replace("  my-app: .\n", "")  # the user named the repos
-            else:
-                text = text.replace("my-app: .", "%s: ." % re.sub(r"[^A-Za-z0-9_.-]", "-", Path(top).name))
-            cfg_path.write_text(text, encoding="utf-8")
-            lines.append("Created:  %s" % cfg_path)
-        lines += ignore_workspace(ws)
-    if not cfg_path.exists():
-        raise UsageError("No chopchop.yaml in %s. Run --init first." % ws)
-    if args.base:
-        set_scalar(cfg_path, "base_branch", args.base)
-        lines.append("Saved:    base_branch: %s" % args.base)
-    for name, path in parse_repo_args(args.repo):
-        set_repo(cfg_path, name, path)
-        lines.append("Saved:    repos.%s: %s" % (name, path))
-    cfg = load_conf(ws)
-    base = base_of(cfg, ws)
-    if not base:
-        lines.append("Next:     ask the user which branch they work from, then run --base <branch>")
-    emit(args, {"config": str(cfg_path), "base_branch": base,
-                "repos": repos_of(cfg, ws)[0]}, lines)
-    return 0
-
-
-def ignore_workspace(ws):
-    changed, already = exclude_workspace(ws)
-    if changed:
-        return ["Updated:  %s (added _chopchop/, local only, nothing to commit)" % changed]
-    return ["Ignored:  _chopchop/ is already ignored"] if already else []
-
-
 # --------------------------------------------------------------------------- main
 
 
@@ -760,12 +644,11 @@ def build_parser():
     p.add_argument("--name", help="short name for a new feature (with --new)")
     p.add_argument("--epic", help="epic key for a new feature (with --new --name)")
     p.add_argument("--feature", metavar="REF", help="which feature (with --new or --set)")
-    p.add_argument("--from-spec", nargs="?", const="", metavar="REF", help="cut tasks from spec/spec.json")
+    p.add_argument("--from-spec", nargs="?", const="", metavar="REF", help="cut tasks from work/spec.json")
     p.add_argument("--check", nargs="?", const="", metavar="REF", help="check the task files")
     p.add_argument("--branch", nargs="?", const="", metavar="REF", help="show or create the feature branch")
-    p.add_argument("--create", action="store_true", help="with --branch: create and push it")
+    p.add_argument("--create", action="store_true", help="with --branch: create it, with a worktree per repo")
     p.add_argument("--branch-name", help="with --branch: use this name instead of the suggested one")
-    p.add_argument("--no-push", action="store_true", help="with --branch --create: do not push")
     p.add_argument("--from", dest="from_branch", action="append", metavar="REPO=BRANCH",
                    help="with --branch --create: cut this repo's branch from BRANCH (a stacked feature)")
     p.add_argument("--status", nargs="?", const="", metavar="REF", help="write status.md and say where each task stands")
@@ -774,9 +657,7 @@ def build_parser():
     p.add_argument("--owner", help="with --set: who owns the task")
     p.add_argument("--pr", help="with --set: link to the PR")
     p.add_argument("--list", action="store_true", help="list features")
-    p.add_argument("--init", action="store_true", help="create _chopchop/chopchop.yaml")
-    p.add_argument("--base", help="save the base branch (for example dev) in chopchop.yaml")
-    p.add_argument("--repo", action="append", metavar="NAME=PATH", help="save a code repo in chopchop.yaml")
+    p.add_argument("--base", help="with --branch: the branch to cut it from (default: plan.md, then chopchop.yaml)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.add_argument("--workspace", help="path to the _chopchop folder")
     return p
@@ -790,16 +671,12 @@ def pick_command(args):
     if len(chosen) > 1:
         raise UsageError("Use one of --%s at a time." % ", --".join(chosen))
     if chosen:
-        if chosen[0] != "branch" and (args.init or args.repo):
-            raise UsageError("Run --init / --base / --repo on their own.")
         return chosen[0]
-    if args.init or args.base or args.repo:
-        return "config"
     raise UsageError("Nothing to do. See --help.")
 
 
 COMMANDS = {"new": cmd_new, "from_spec": cmd_from_spec, "check": cmd_check, "branch": cmd_branch, "status": cmd_status,
-            "set": cmd_set, "list": cmd_list, "config": cmd_config}
+            "set": cmd_set, "list": cmd_list}
 
 
 def main(argv=None):

@@ -94,24 +94,24 @@ class Base(unittest.TestCase):
         return next(r for r in home["features"] if r["number"] == n)
 
 
-# --------------------------------------------------------------------------- 1. both layouts and the line
+# --------------------------------------------------------------------------- 1. the features and the line
 
 
 class Layouts(Base):
-    def test_home_lists_v1_and_v2_features(self):
+    def test_home_lists_every_feature(self):
         home = data.home(self.ws)
         self.assertEqual([r["number"] for r in home["features"]], [1, 2, 3])
-        v1, v2 = self.row(home, 1), self.row(home, 2)
-        self.assertEqual((v1["layout"], v1["factory"]), (1, False))
-        self.assertEqual((v2["layout"], v2["factory"]), (2, True))
-        self.assertEqual(v2["folder"], fx.V2)
+        first, second = self.row(home, 1), self.row(home, 2)
+        self.assertTrue(first["factory"] and second["factory"])
+        self.assertNotIn("layout", first)
+        self.assertEqual(second["folder"], fx.V2)
 
     def test_every_feature_has_six_stations(self):
         for r in data.home(self.ws)["features"]:
             self.assertEqual([s["id"] for s in r["line"]["stations"]],
                              ["intake", "triage", "design", "spec", "build", "land"], r["folder"])
 
-    def test_v1_line_waits_on_you_at_triage(self):
+    def test_the_scope_gate_waits_on_you_at_triage(self):
         line = self.row(data.home(self.ws), 1)["line"]
         states = {s["id"]: s["state"] for s in line["stations"]}
         self.assertEqual(states["intake"], "done")
@@ -120,11 +120,11 @@ class Layouts(Base):
         gates = {s["id"]: s["gate"] for s in line["stations"] if s["gate"]}
         self.assertEqual(gates, {"triage": "you", "design": "lead", "spec": "you"})
 
-    def test_v1_feature_keeps_its_old_keys_and_gates(self):
+    def test_a_feature_without_triage_data_has_no_scope_view(self):
         f = data.feature(self.ws, 1)
-        self.assertEqual([d["key"] for d in f["docs"]][:3], ["requirement", "brief", "grooming"])
-        self.assertEqual([g["id"] for g in f["gates"]], ["brief", "design", "spec"])
-        self.assertEqual(f["paths"]["scope"], "requirements/brief.md")
+        self.assertEqual([d["key"] for d in f["docs"]][:3], ["requirement", "scope", "triage_notes"])
+        self.assertEqual([g["id"] for g in f["gates"]], ["scope", "design", "spec"])
+        self.assertEqual(f["paths"]["scope"], "scope.md")
         for key in ("scope", "land", "proof", "numbers"):
             self.assertIsNone(f[key], key)
         self.assertEqual(f["reviews"], {})
@@ -144,13 +144,13 @@ class Layouts(Base):
 
 
 class Line(unittest.TestCase):
-    def fl(self, tmp, v2=True):
-        folder = Path(tmp) / ("features" if v2 else "") / "001-X-1-a"
+    def fl(self, tmp):
+        folder = Path(tmp) / "features" / "001-X-1-a"
         folder.mkdir(parents=True)
-        (folder / ("requirement.md" if v2 else "x")).write_text("x", encoding="utf-8")
+        (folder / "requirement.md").write_text("x", encoding="utf-8")
         return layout.feature(folder)
 
-    def test_v2_stage_values(self):
+    def test_stage_values(self):
         with tempfile.TemporaryDirectory() as tmp:
             fl = self.fl(tmp)
             cases = {"intake": "intake", "triage": "triage", "design": "design", "spec": "spec", "build": "build",
@@ -176,22 +176,6 @@ class Line(unittest.TestCase):
             self.assertEqual(build["state"], "waiting")
             self.assertEqual(build["parts"][2]["state"], "done")
 
-    def test_v1_stage_values_map_to_stations(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fl = self.fl(tmp, v2=False)
-            for stage, station in {"brief": "triage", "tasks": "build", "prs": "land"}.items():
-                line = factory.line({"stage": stage, "waiting_on": "you", "steps": []}, fl)
-                self.assertEqual(line["at"], station)
-                self.assertFalse(line["factory"])
-            line = factory.line({"stage": "groom", "waiting_on": "chopchop", "steps": []}, fl)
-            self.assertEqual(line["at"], "intake")     # nothing written yet
-
-    def test_a_legacy_feature_skips_intake_and_triage(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            steps = [{"id": "groom", "state": "skipped"}, {"id": "brief", "state": "skipped"}]
-            line = factory.line({"stage": "spec", "waiting_on": "you", "steps": steps}, self.fl(tmp, v2=False))
-            self.assertEqual([s["state"] for s in line["stations"]][:4], ["skipped", "skipped", "done", "waiting"])
-
     def test_a_broken_row_has_no_stations(self):
         with tempfile.TemporaryDirectory() as tmp:
             line = factory.line({"stage": None, "error": "x"}, self.fl(tmp))
@@ -200,26 +184,25 @@ class Line(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "needs node to run the page functions")
 class LinePage(unittest.TestCase):
-    def test_doc_paths_per_layout(self):
+    def test_doc_paths(self):
         got = run_page(["dp", "docId"], ["DOC_PATH", "DOC_KEYS"],
-                       'const v2 = {paths: {scope: "scope.md", design: "design.md", spec: "spec.md"}};'
-                       'console.log(JSON.stringify([dp(v2, "brief"), dp(v2, "scope"), dp(v2, "design"), dp({}, "brief"),'
-                       ' dp(null, "spec"), docId(v2, "scope.md"), docId({}, "design/design.md")]));')
-        self.assertEqual(got, ["scope.md", "scope.md", "design.md", "requirements/brief.md", "spec/spec.md", "brief", "design"])
+                       'const f = {paths: {scope: "scope.md", design: "design.md", spec: "spec.md"}};'
+                       'console.log(JSON.stringify([dp(f, "scope"), dp(f, "design"), dp({}, "scope"),'
+                       ' dp(null, "spec"), docId(f, "scope.md"), docId({}, "design.md"), dp(f, "brief")]));')
+        self.assertEqual(got, ["scope.md", "design.md", "scope.md", "spec.md", "scope", "design", None])
 
     def test_line_falls_back_to_the_old_steps(self):
         got = run_page(["lineOf", "stationOf"], [],
-                       'const a = {line: {stations: [{id: "intake"}], at: "intake"}, stage: "groom", steps: [{id: "groom"}]};'
-                       'const b = {line: {stations: []}, stage: "prs", steps: [{id: "groom"}]};'
+                       'const a = {line: {stations: [{id: "intake"}], at: "intake"}, stage: "triage", steps: [{id: "x"}]};'
+                       'const b = {line: {stations: []}, stage: "land", steps: [{id: "triage"}]};'
                        'console.log(JSON.stringify([lineOf(a)[0].id, lineOf(b)[0].id, stationOf(a), stationOf({stage: "done"})]));')
-        self.assertEqual(got, ["intake", "groom", "intake", "done"])
+        self.assertEqual(got, ["intake", "triage", "intake", "done"])
 
-    def test_tab_words_per_layout(self):
+    def test_tab_words(self):
         got = run_page(["tabLabel"], [],
-                       'console.log(JSON.stringify([tabLabel({layout: 2, factory: true}, "brief", "Brief"),'
-                       ' tabLabel({layout: 1}, "brief", "Brief"), tabLabel({factory: true}, "tasks", "Tasks"),'
-                       ' tabLabel({}, "review", "Review"), tabLabel({land: {}}, "review", "Review")]));')
-        self.assertEqual(got, ["Scope", "Brief", "Build", "Review", "Land"])
+                       'console.log(JSON.stringify([tabLabel({}, "scope", "Scope"), tabLabel({}, "tasks", "Tasks"),'
+                       ' tabLabel({}, "review", "Review"), tabLabel({}, "design", "Design")]));')
+        self.assertEqual(got, ["Scope", "Build", "Land", "Design"])
 
     def test_factory_mark_and_six_station_bars(self):
         text = page()
@@ -256,8 +239,8 @@ class Documents(Base):
         self.assertEqual(extra["reason"], "The export job already has the column.")
         self.assertTrue(next(s for s in sc["stories"] if s["id"] == "GAP-1")["added"])
 
-    def test_old_grooming_shape_and_broken_file_give_no_scope(self):
-        fl = layout.feature(self.ws / fx.V1)
+    def test_a_triage_file_with_no_stories_and_a_broken_file_give_no_scope(self):
+        fl = layout.feature(self.ws / "features" / fx.OLD)
         fx.write(fl.triage_json, {"open_dev": 1})
         self.assertIsNone(factory.scope_view(fl))
         fl2 = layout.feature(self.ws / "features" / fx.V2)
@@ -602,9 +585,9 @@ class Waiting(Base):
         kinds = [(w["kind"], w.get("number")) for w in waits]
         self.assertEqual(kinds, [("gate", 1), ("comment", 2), ("lesson", 2)])
         gate, comment, les = waits
-        self.assertEqual((gate["who"], gate["at"], gate["link"]), ("you", "triage", "doc/brief"))
-        self.assertEqual(gate["say"], "approve the brief")
-        self.assertIn("Read the brief", gate["do"])
+        self.assertEqual((gate["who"], gate["at"], gate["link"]), ("you", "triage", "doc/scope"))
+        self.assertEqual(gate["say"], "approve the scope")
+        self.assertIn("Read the scope", gate["do"])
         self.assertEqual(comment["say"], "/chopchop:factory 2")
         self.assertEqual(comment["reply"], "Not in this PR. The scope says support only.")
         self.assertEqual((les["id"], les["link"]), (fx.LESSON, "lessons"))
@@ -612,15 +595,15 @@ class Waiting(Base):
 
     def test_gates_tasks_and_turns_from_rows(self):
         rows = [
-            {"number": 4, "folder": "004-a", "title": "A", "stage": "design", "waiting_on": "lead", "layout": 2,
+            {"number": 4, "folder": "004-a", "title": "A", "stage": "design", "waiting_on": "lead",
              "waiting": "The lead reads the design.", "next": {"say": "approve the design"}, "line": {"factory": True, "at": "design"}},
-            {"number": 5, "folder": "005-b", "title": "B", "stage": "build", "waiting_on": "you", "layout": 2,
+            {"number": 5, "folder": "005-b", "title": "B", "stage": "build", "waiting_on": "you",
              "waiting": "T02 stopped.", "auto": {"stopped": ["T02"]}, "line": {"factory": True, "at": "build"}},
-            {"number": 6, "folder": "006-c", "title": "C", "stage": "prs", "waiting_on": "you", "layout": 1,
-             "waiting": "2 review comment(s) need your call.", "line": {"factory": False, "at": "land"}},
+            {"number": 6, "folder": "006-c", "title": "C", "stage": "land", "waiting_on": "you",
+             "waiting": "2 review comment(s) need your call.", "line": {"factory": True, "at": "land"}},
             {"number": 7, "folder": "007-d", "title": "D", "stage": "done", "waiting_on": None, "line": {}},
             {"number": 8, "folder": "008-e", "error": "broken"},
-            {"number": 9, "folder": "009-f", "title": "F", "stage": "triage", "waiting_on": "ba", "layout": 2,
+            {"number": 9, "folder": "009-f", "title": "F", "stage": "triage", "waiting_on": "ba",
              "waiting": "1 question waits for the BA.", "line": {"factory": True, "at": "triage"}},
         ]
         waits = factory.waiting(self.ws, rows, factory.load_cfg(self.ws), lands={4: None, 5: None, 6: None, 9: None})
@@ -659,11 +642,11 @@ class WaitingPage(unittest.TestCase):
                        "const hrefs = []; (function walk(n) { if (n.attrs && n.attrs.href) hrefs.push(n.attrs.href); (n.childNodes || []).forEach(walk); })(b);"
                        "console.log(JSON.stringify([txt(b), txt(e), hrefs]));" % json.dumps(waits))
         text, empty, hrefs = got
-        for word in ("Waiting for a person: 3", "Approval", "Review comment", "Lesson", "approve the brief",
+        for word in ("Waiting for a person: 3", "Approval", "Review comment", "Lesson", "approve the scope",
                      "/chopchop:factory 2", "Suggested reply: Not in this PR."):
             self.assertIn(word, text)
         self.assertIn("Nothing waits for a person", empty)
-        self.assertEqual(hrefs, ["#/f/1/doc/brief", "#/f/2/review", "#/lessons"])
+        self.assertEqual(hrefs, ["#/f/1/doc/scope", "#/f/2/review", "#/lessons"])
 
     def test_home_shows_the_waiting_list(self):
         self.assertIn("waitList(d.waiting", body(page(), "viewHome"))

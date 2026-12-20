@@ -1,19 +1,21 @@
 ---
 name: code
-description: Build one chopchop task end to end in one go. Claim it, work where the feature says (new features: the feature branch in its git worktree, no task branch; older ones: a task branch cut from the feature branch), learn how the repo codes and tests, write the unit tests and code, run the code check, review the pending changes, then run the tests, commit, and for older features push and open a PR into the feature branch with the tools the team already uses. Use when the user gives a task id (T02) or asks to build, code or implement a task; --done marks a task done. Also use to fix review comments on a task's PR, or when the user asks what to work on next.
+description: Build one chopchop task end to end in one go. Claim it, work on the feature branch in the feature's git worktree (there is no task branch), learn how the repo codes and tests, write the unit tests and code, run the code check, review the pending changes, then run the tests and commit. The feature's PRs open once every task is built. Use when the user gives a task id (T02) or asks to build, code or implement a task; --done marks a task done. Also use to fix review comments on a task's PR, or when the user asks what to work on next.
 argument-hint: "<task-id> | --done <task-id>"
 user-invocable: false
 ---
 
 # Code
 
-Take one task file from `_chopchop/<feature>/tasks/` and turn it into an open PR in one repo.
+Take one task file from `_chopchop/features/<feature>/tasks/` and turn it into one tested commit on the
+feature branch, in the feature's worktree of its repo (`_chopchop/.worktrees/<feature>/<repo>`).
+The user's own checkout is never touched.
 
 ## What the user types
 
 | User types | What happens |
 | --- | --- |
-| `T02` | The whole job, in one go: look, start, code, unit tests, code check, review, test, commit, push, PR. |
+| `T02` | The whole job, in one go: look, start, code, unit tests, code check, review, test, commit. |
 | `--done T02` | Mark it done: `python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py --done T02`. |
 | nothing | `python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py --ready`, then ask which task. |
 
@@ -28,7 +30,6 @@ For `T02`, do not stop between steps. Stop and ask only when:
 - the task is unclear or conflicts with the code
 - the same check still fails after three tries, or the tests fail in the test stage three times
 - the review has a stop finding
-- there is no way to open the PR (step 7)
 
 The script is `${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py`. Run it with `python3` from the
 user's project folder. This skill needs the `tasks` skill folder next to it. If there is
@@ -48,23 +49,22 @@ everything about the task, the repo, the branch and the profile. Read all of it.
 - Waiting on another task: ask if they want to build against its contract now. If yes,
   add `--force` in step 4.
 - Owned by someone else: ask before taking it over. If yes, add `--take` in step 4.
-- Uncommitted changes in the repo: ask them to commit or stash. Never do it for them.
+- Uncommitted changes in the worktree: another task may be open there. Ask what to do. Never
+  stash or discard them.
 - No feature branch: they need the tasks skill (`--branch`) first.
 
 ## 2. Learn the repo
 
 How to code, in this order. The first one wins when they disagree:
 
-1. **The style file(s) from `chopchop.yaml`** (`repos.<name>.style`, shown as `Style:` in the
-   look step). This is the team's own code style. Read all of it and follow it every time,
+1. **The style file(s) from `chopchop.yaml`** (`repos.<name>.knowledge`, shown as `Style:` in
+   the look step). This is the team's own code style. Read all of it and follow it every time,
    for code and tests. If a file is missing, the look step says `Blocked:`: ask the user to
    fix the path.
-2. **The team guidelines for every repo** (`_chopchop/guidelines.md`, shown as `Rules:` in the
-   look step). Follow them for code and tests, like the style file. If the look step says the
-   file has only placeholders, or there is none, ignore it: the examples in its comments are
-   not rules.
+2. **The team's rules** in `_chopchop/rules/` (`all.yaml` and `<repo>.yaml`). The review checks
+   them, so follow them while you write. `chopchop_review.py --rules <file>` lists the ones for a file.
 3. **The repo's own guides:** CLAUDE.md, AGENTS.md, CONTRIBUTING.md.
-4. **The profile** at `_chopchop/repos/<repo>.md`: build, lint and test commands, how PRs are
+4. **The profile** at `_chopchop/notes/<repo>.md`: build, lint and test commands, how PRs are
    opened, and rules learned from the code.
 5. **The code itself.** With no style file, copy how nearby code is written: structure,
    naming, errors, logging, tests.
@@ -76,9 +76,9 @@ If there is no profile, make one and keep going:
    CI shows how the team really tests, so trust it over guesses.
 3. Fix the commands in the front matter if needed. Fill in `## Rules` with short, real
    rules: folders and layers, naming, errors, logging, test style, what to copy, what to
-   avoid. Fill in `pr:` once you know how PRs are opened here (step 7).
+   avoid. Fill in `pr:` once you know how PRs are opened here.
 
-Use the draft for this task. At the end, ask the user once to check it (step 7).
+Use the draft for this task, and say its commands in one line in your reply.
 
 ## 3. Read the task
 
@@ -100,9 +100,10 @@ Otherwise go straight on.
 python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py T02 --start
 ```
 
-This sets the task to in-progress and creates the task branch from the feature branch (or
-resumes it and brings in the latest feature branch). If that merge conflicts, it undoes it
-and stops. Tell the user. Never resolve it yourself.
+This sets the task to in-progress and makes or resumes the feature's worktree of the task's
+repo, on the feature branch, and brings in what others pushed to it. If that merge conflicts,
+it undoes it and stops. Tell the user. Never resolve it yourself. Work in the worktree folder
+the script prints, never in the user's own checkout.
 
 Then build:
 
@@ -140,9 +141,9 @@ for is tested. Nothing is reviewed after the last test run.
 
    If it fails, fix the cause, run the code check, and review the fix (step 2 again) before
    you run the tests again. Three failed test runs: stop and tell the user.
-4. **Commit**, only after the test stage passes. Use the repo's commit style (`git log`) with
-   the task id in the subject, for example `T02 add refund endpoint`. Never commit secrets or
-   unrelated changes.
+4. **Commit**, only after the test stage passes, in the worktree, on the feature branch. Use the
+   repo's commit style (`git log`) with the task id in the subject, for example
+   `T02 add refund endpoint`. Never commit secrets or unrelated changes.
 
 ## 6. Log changes
 
@@ -156,37 +157,14 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_code.py T02 --log --change "amounts
 It finds the affected tasks and adds a heads-up to the todo ones. Mention the rest in your
 reply (owners to tell, follow-up tasks to suggest).
 
-## 7. Push and open the PR
+## 7. Reply
 
-Push only the task branch, with the user's own git setup. Never force-push:
-
-```
-git push -u origin <task branch>
-```
-
-Open the PR from the task branch into the feature branch, never the base branch. Look for
-an existing way, in this order:
-
-1. The profile's `pr:` line.
-2. A tool connected to this session that can open PRs (for example an MCP server for the
-   team's git host).
-3. A CLI the repo's guides mention that is already installed and logged in.
-
-Title `T02: <task title>`. Description: what changed and how it was tested, the task's
-`## Done when` list, and this task's changelog entries.
-
-If there is no way, ask the user. Never ask for a token, log in or install anything. Say:
-"I pushed T02. Please open the PR from `<task branch>` into `<feature branch>` and send me
-the link."
-
-When the PR exists:
-
-```
-python3 ${CLAUDE_SKILL_DIR}/../tasks/scripts/chopchop_tasks.py --set T02 in-review --pr <url> --feature <ref>
-```
+There is no PR per task. When every task of the feature is built, the feature is proved and one
+PR per repo opens from the feature branch into the base branch: the factory does it (the auto
+skill's `--finish`, then the land skill). Do not push here.
 
 Reply with:
-- the PR link
+- the commit
 - the checks that passed
 - any changelog entries and who to tell
 - if you made the repo profile in this run: the commands and the PR method, in one line. Do
@@ -194,11 +172,9 @@ Reply with:
 
 ## Review comments
 
-When the user asks to fix review comments on a task in review, run steps 4, 5 and 7 again
-on the same branch:
-- Read the comments with the same tool that opens PRs, or ask the user to paste them.
-- After pushing, the PR is the same one, so skip `--set`.
-- Reply with one line per comment: what you changed, or why you did not.
+Review comments on the feature's PRs are the land skill's job (or the comments skill's). When
+the user asks you to fix one in a task, run steps 4 and 5 again in the same worktree, then reply
+with one line per comment: what you changed, or why you did not.
 
 ## Done
 
@@ -206,8 +182,7 @@ Done is always set by a person (`--done T02`). Never set it yourself.
 
 ## Safety rules
 
-- Push only the task's own branch. Never the feature branch, the base branch or main.
-  Never force-push. Never merge a PR.
+- Never push from here. Never force-push. Never merge a PR. Never touch the user's own checkout.
 - Never ask for, store or set up logins, tokens or tools. Use what is already there.
 - Never resolve merge conflicts. Never stash, reset or discard the user's changes.
 - Change statuses only through the scripts.

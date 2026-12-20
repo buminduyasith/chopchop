@@ -1,4 +1,4 @@
-"""The tasks script on a v2 feature (documents on top, machine files in work/), from the sample project."""
+"""The tasks script on a feature (documents on top, machine files in work/), from the sample project."""
 
 import contextlib
 import io
@@ -15,7 +15,7 @@ sys.path.insert(0, str(HERE.parent / "scripts"))
 
 import chopchop_tasks  # noqa: E402
 from chopchoplib import config as configlib  # noqa: E402
-from chopchoplib import events, features, migrate  # noqa: E402
+from chopchoplib import events, features  # noqa: E402
 
 SETUP = PLUGIN / "evals" / "sample-project" / "setup.py"
 
@@ -27,14 +27,13 @@ SPEC = {"title": "Refunds", "packages": [
 
 
 def sample_v2(tmp):
-    """Build the sample project and move its workspace to v2. Returns (root, ws, feature)."""
+    """Build the sample project. Returns (root, ws, feature)."""
     out = subprocess.run([sys.executable, str(SETUP), "--to", str(Path(tmp) / "s"), "--json"],
                          capture_output=True, text=True)
     if out.returncode != 0:
         raise AssertionError(out.stderr)
     info = json.loads(out.stdout)
     ws = Path(info["workspace"])
-    migrate.workspace_v1_to_v2(ws)
     return Path(info["root"]), ws, features.all_features(ws)[0]
 
 
@@ -59,8 +58,8 @@ class V2TasksTest(unittest.TestCase):
         self.fl.spec_json.write_text(json.dumps(SPEC))
         (self.fl.work / "spec-build.json").write_text(json.dumps({"ready": ready}))
 
-    def test_the_sample_feature_is_v2(self):
-        self.assertTrue(self.fl.is_v2)
+    def test_the_sample_feature_is_in_features(self):
+        self.assertEqual(self.fl.folder.parent.name, "features")
         self.assertEqual(self.feature.path.parent, self.ws / "features")
         self.assertTrue((self.feature.path / "requirement.md").is_file())
 
@@ -105,7 +104,7 @@ class V2TasksTest(unittest.TestCase):
         self.assertEqual(self.fl.design_dir, self.feature.path / "work" / "design")
         self.assertTrue(self.fl.sources.is_file())
         self.assertFalse((self.feature.path / "design").exists())
-        self.assertTrue(self.fl.is_v2)
+        self.assertEqual(self.fl.folder.parent.name, "features")
         self.assertIn("(../work/design/notes.md)", (self.fl.tasks_dir / "plan.md").read_text())
 
     def test_a_design_md_handed_in_is_the_feature_design_on_top(self):
@@ -116,7 +115,7 @@ class V2TasksTest(unittest.TestCase):
         self.assertEqual(self.fl.design.read_text(), "# Design\n")
         self.assertFalse((self.fl.design_dir / "design.md").exists())
         self.assertIn("(../design.md)", (self.fl.tasks_dir / "plan.md").read_text())
-        self.assertTrue(self.fl.is_v2)
+        self.assertEqual(self.fl.folder.parent.name, "features")
 
     def test_new_feature_in_a_v2_workspace(self):
         design = self.root / "d.md"

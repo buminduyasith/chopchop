@@ -1,6 +1,6 @@
-"""The groom script's commands for new (v2) features: triage and scope.md.
+"""The groom script's commands: triage and scope.md.
 
-chopchop_groom.py parses the command line, finds the feature, and sends a v2 feature here.
+chopchop_groom.py parses the command line, finds the feature, and sends it here.
 Each command keeps the state in triage.json and prints the one next move.
 """
 
@@ -567,7 +567,7 @@ def idea_of(feature):
 
 
 def run(args, ws, feature, cfg):
-    """Send one command for a v2 feature. Returns the exit code."""
+    """Send one command for a feature. Returns the exit code."""
     c = Ctx(ws, feature, cfg)
     if args.prepare:
         return cmd_prepare(args, c)
@@ -589,7 +589,7 @@ def run(args, ws, feature, cfg):
         return cmd_round(args, c)
     if args.questions:
         return cmd_questions(args, c)
-    if args.scope or args.brief:
+    if args.scope:
         return cmd_scope(args, c)
     if args.approve is not None:
         return cmd_approve(args, c)

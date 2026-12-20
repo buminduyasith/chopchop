@@ -70,7 +70,6 @@ def task_setup(args):
     base = "origin/%s" % ctx["feature_branch"] if ctx["feature_branch"] else None
     extra = {"task": review.task_rules(task), "task_file": str(task.path),
              "style": [s["path"] for s in ctx["style"] if s["exists"]],
-             "guidelines": ctx["guidelines"]["path"] if ctx["guidelines"]["filled"] else None,
              "guides": [str(repo / g) for g in ctx["guides"]],
              "profile": ctx["profile"]["path"] if ctx["profile"]["exists"] else None,
              "workspace": str(ws), "feature_dir": str(feature.path)}
@@ -79,7 +78,7 @@ def task_setup(args):
 
 
 def team_rules(repo, workspace=None):
-    """The style files, team guidelines and profile chopchop.yaml sets for this repo, when there is a workspace."""
+    """The style files and profile chopchop.yaml sets for this repo, when there is a workspace."""
     try:
         from chopchoplib.config import find_workspace, load_config
         import os
@@ -93,23 +92,22 @@ def team_rules(repo, workspace=None):
         sys.path.insert(0, str(CODE_SCRIPTS))
         import chopchop_code
         from codelib import profile
-        from chopchoplib import guidelines
     except Exception:  # no workspace, or no code skill: a plain review
-        return None, [], None, None, None
+        return None, [], None, None
     paths, _ = chopchop_code.chopchop_tasks.repos_of(cfg, ws)
     for name, raw in paths.items():
         if chopchop_code.chopchop_tasks.repo_dir(ws, raw).resolve() == repo.resolve():
             _, options = chopchop_code.repo_of(ws, cfg, name)
             style = [x["path"] for x in chopchop_code.style_files(repo, options, ws) if x["exists"]]
             prof = profile.path_for(ws, name)
-            return name, style, str(prof) if prof.is_file() else None, guidelines.active(ws, cfg), ws
-    return None, [], None, None, ws
+            return name, style, str(prof) if prof.is_file() else None, ws
+    return None, [], None, ws
 
 
 def plain_setup(args):
     repo = review.toplevel(Path(args.repo or ".").expanduser().resolve())
-    name, style, prof, rules, ws = team_rules(repo, args.workspace)
-    extra = {"task": None, "task_file": None, "style": style, "guidelines": rules, "profile": prof,
+    name, style, prof, ws = team_rules(repo, args.workspace)
+    extra = {"task": None, "task_file": None, "style": style, "profile": prof,
              "guides": [str(repo / g) for g in review.GUIDES if (repo / g).is_file()],
              "workspace": str(ws) if ws else None, "feature_dir": None}
     return repo, name or repo.name, None, extra, lambda n: review.git_dir(repo) / "chopchop-review" / ("r%d" % n)
@@ -221,7 +219,7 @@ def cmd_sort(args):
 def cmd_rules(args):
     """The review rules that match some files of a repo. For a builder about to add a file."""
     repo = review.toplevel(Path(args.repo or ".").expanduser().resolve())
-    name, _, _, _, ws = team_rules(repo, args.workspace)
+    name, _, _, ws = team_rules(repo, args.workspace)
     rc = ruleslib.context(ws, name or repo.name, args.rules, repo)
     m = rc["match"]
     data = {"repo": name or repo.name, "match": m, "problems": rc["problems"]}

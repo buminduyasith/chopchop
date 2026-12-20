@@ -2,7 +2,7 @@
 
 <!-- How to read this spec: Part A explains the feature to anyone in about 10 minutes. Part B is
 for the people and agents who build it. Part C says how we prove it works. Part D says how it
-ships and where it stands. Sections marked "generated" come from spec/spec.json: do not edit
+ships and where it stands. Sections marked "generated" come from work/spec.json: do not edit
 them here, change spec.json and build again. -->
 
 # Part A · Understand
@@ -10,7 +10,7 @@ them here, change spec.json and build again. -->
 ## 1. Summary
 
 <!-- "**In short:**" and one or two lines. Then what we build, for whom, and what done looks
-like, in plain words. Link the approved design: design/design.md. -->
+like, in plain words. Link the approved design: design.md. -->
 
 ## 2. Words we use
 
@@ -53,7 +53,7 @@ End with the closest feature to copy. -->
 
 ## 8. Flows, step by step
 
-<!-- "**In short:**" and one line. Then each message of the main flow (design/flow.json), in
+<!-- "**In short:**" and one line. Then each message of the main flow (work/design/flow.json), in
 order: what happens, and the file and function that handles it. For example:
 "2. web-app calls POST /refunds. `RefundController.create` in payments-api/src/refunds/api/
 reads the body and calls `RefundService.request`." -->

@@ -1,6 +1,6 @@
 ---
 name: init
-description: Set up chopchop for a team. Asks a few questions and writes _chopchop/chopchop.yaml (project, base branch, the code repos and the documents each repo's agents read), makes the folders chopchop keeps its work in, and can move an older workspace to the new layout with a backup. Use when the user runs init, says set up, configure or init chopchop, wants to change repos, documents or the base branch, when chopchop.yaml has a problem, or when another chopchop skill finds no chopchop.yaml. Safe to run again; it keeps a backup.
+description: Set up chopchop for a team. Asks a few questions and writes _chopchop/chopchop.yaml (project, base branch, the code repos and the documents each repo's agents read), and makes the folders chopchop keeps its work in. Use when the user runs init, says set up, configure or init chopchop, wants to change repos, documents or the base branch, when chopchop.yaml has a problem, or when another chopchop skill finds no chopchop.yaml. Safe to run again; it keeps a backup.
 argument-hint: "(no arguments)"
 user-invocable: false
 ---
@@ -21,18 +21,13 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_init.py --detect --json
 
 It finds the git repos here and next to this one, their branches, style files and guides,
 and any `chopchop.yaml` that already exists. If one exists, say in one line that you will update
-it (a backup is kept) and make its current values the recommended answers. `existing_shape` says
-if it is the old or the new shape; an old one is turned into the new shape on write.
+it (a backup is kept) and make its current values the recommended answers.
 
-If `v1_to_move` is set, the workspace has folders in the old layout. After step 5, ask once:
-**"Move the old feature folders to the new layout now? A backup is kept."** "Yes (Recommended)",
-"Later". On yes:
-
-```
-python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_init.py --move-to-v2 --workspace <_chopchop path>
-```
-
-Say where the backup is. Old folders keep working if the user says later.
+`existing_old` true means the file has the old shape (`team:` and `base_branch:` at the top). chopchop no longer reads
+it: say so in one line, ask the questions below as for a new team, and write a new file. Its
+settings are dropped (the write names each one) and the old file stays as `chopchop.yaml.bak`.
+Feature folders in the old layout (right in `_chopchop/`, with `requirements/`) are not
+read either: start those features again with `/chopchop:factory`.
 
 ## 2. First questions
 
@@ -71,8 +66,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_init.py --style-skeleton <repo> --r
 Then fill in every section of the file it names (`_chopchop/notes/<repo>-style.md`). Read the
 repo's guides, its formatter and linter configs, and four or five real files from different
 layers, plus two tests. Write short rules that you actually saw, each with a file to look at. Do
-not invent rules. Mark anything unsure with "(check)". Use the `style:` path it prints as that
-repo's style. Say where the file is in one line; do not ask the user to read it. A style file never says the opposite
+not invent rules. Mark anything unsure with "(check)". Put the path it prints in that repo's
+`knowledge` list. Say where the file is in one line; do not ask the user to read it. A style file never says the opposite
 of a rule in `_chopchop/rules/`: the team rule wins.
 
 ## 4. Helpers
@@ -106,9 +101,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/chopchop_init.py --write <answers.json>
 
 If it fails, fix the answer it names (often a style path) and run it again.
 
-It writes `chopchop.yaml` in the new shape (`project`, `repos`, and any settings the old file
-had), keeps the old file as `chopchop.yaml.bak`, and prints `Dropped:` for old settings that
-are not read any more. It makes `features/`, `rules/`, `notes/` and `lessons/inbox/`, and a
+It writes `chopchop.yaml` (`project`, `repos`, and the settings the file already had), keeps the
+old file as `chopchop.yaml.bak`, and prints `Dropped:` for settings that are not read any more. It makes `features/`, `rules/`, `notes/` and `lessons/inbox/`, and a
 starter `rules/all.yaml` with no rules when there is none. It never overwrites one. The team's
 review rules go there (docs/factory/PLAN.md section 7). Do not fill it in yourself: the rules
 are the team's choice.
@@ -162,4 +156,4 @@ Keep it short:
   committed, so the tree stays clean) when the folder sits inside that repo. Mention it. If
   `.gitignore` already has the line, nothing is added.
 - Running init again changes only what the user answers. It keeps the other settings and saves
-  `chopchop.yaml.bak`. Moving to the new layout keeps a full backup in `_chopchop/.backup/`.
+  `chopchop.yaml.bak`.

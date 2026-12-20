@@ -167,7 +167,7 @@ REVIEW_DIR = "list-review"
 
 
 def feature_layout(feature):
-    """The FeatureLayout of a Feature, a FeatureLayout or a folder path (v1 or v2)."""
+    """The FeatureLayout of a Feature, a FeatureLayout or a folder path."""
     return getattr(feature, "layout", None) or layout.feature(feature)
 
 

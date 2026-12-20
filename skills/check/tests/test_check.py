@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.ws = self.root / "_chopchop"
         self.ws.mkdir()
-        (self.ws / "chopchop.yaml").write_text("team: t\nbase_branch: dev\n")
+        (self.ws / "chopchop.yaml").write_text("project: {name: t, base_branch: dev}\nrepos: {api: ../api}\n")
         stories = {"epic": {"id": "PAY-120", "title": "Refunds", "description": "Money back."},
                    "stories": [{"id": "PAY-121", "title": "Request a refund", "description": "As a customer...",
                                 "acceptance_criteria": "- Refunds are allowed within 30 days.\n- Minimum 0.01."},
@@ -50,10 +50,10 @@ class Base(unittest.TestCase):
         out = subprocess.run([sys.executable, str(SKILLS / "stories" / "scripts" / "chopchop_stories.py"), "--ingest", str(path),
                               "--workspace", str(self.ws)], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.feature = self.ws / "001-PAY-120-refunds"
-        (self.feature / "design").mkdir()
-        (self.feature / "design" / "refund-design.md").write_text(DESIGN)
-        (self.feature / "design" / "SOURCES.md").write_text("ignored")
+        self.feature = self.ws / "features" / "001-PAY-120-refunds"
+        (self.feature / "design.md").write_text(DESIGN)
+        (self.feature / "work" / "design").mkdir(parents=True)
+        (self.feature / "work" / "design" / "SOURCES.md").write_text("ignored")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -75,12 +75,12 @@ class Base(unittest.TestCase):
 
 
 CONFLICT = {"kind": "conflict", "severity": "high", "req": "PAY-121.AC1",
-            "req_quote": "Refunds are allowed within 30 days.", "design": "refund-design.md §4.1 (line 7)",
+            "req_quote": "Refunds are allowed within 30 days.", "design": "design.md §4.1 (line 7)",
             "design_quote": "Reject refund requests older than 14 days.",
             "problem": "The story allows 30 days, the design blocks after 14.", "fix": "Use 30 days.", "ask": "BA"}
 MISSING = {"kind": "missing", "severity": "high", "req": "PAY-122", "req_quote": "An admin can cancel.",
            "problem": "Nothing in the design lets an admin cancel a refund.", "ask": "design owner"}
-EXTRA = {"kind": "extra", "severity": "low", "design": "refund-design.md §5 (line 15)",
+EXTRA = {"kind": "extra", "severity": "low", "design": "design.md §5 (line 15)",
          "design_quote": "Refunds can go to a wallet.", "problem": "No story asks for wallet refunds."}
 
 
@@ -95,31 +95,31 @@ class PrepareTest(Base):
         self.assertEqual(next(r for r in data["requirements"] if r["id"] == "PAY-122.AC2")["text"],
                          "A cancelled refund sends an email.")
         design = data["design"]
-        self.assertEqual([Path(d["file"]).name for d in design], ["refund-design.md"])  # SOURCES.md left out
+        self.assertEqual([Path(d["file"]).name for d in design], ["design.md"])  # SOURCES.md left out
         self.assertIn({"line": 5, "level": 3, "title": "4.1 Window"}, design[0]["headings"])
-        self.assertTrue(data["report"].endswith("001-PAY-120-refunds/check.md"))
+        self.assertTrue(data["report"].endswith("001-PAY-120-refunds/work/check.md"))
         self.assertIsNone(data["previous"])
 
     def test_needs_inputs(self):
-        self.assertIn("No design", self.cli("--prepare", "--req", str(self.feature / "requirements"), code=2))
+        self.assertIn("No design", self.cli("--prepare", "--req", str(self.feature / "requirement.md"), code=2))
         self.assertIn("Use --prepare or --write", self.cli(code=2))
 
 
 class WriteTest(Base):
     def test_report_and_recheck(self):
-        cov = [{"req": "PAY-121.AC1", "status": "partly", "design": "refund-design.md §4.1"},
-               {"req": "PAY-121.AC2", "status": "covered", "design": "refund-design.md §4.2"},
+        cov = [{"req": "PAY-121.AC1", "status": "partly", "design": "design.md §4.1"},
+               {"req": "PAY-121.AC2", "status": "covered", "design": "design.md §4.2"},
                {"req": "PAY-122", "status": "missing"}]
         out = self.cli("--write", self.findings([CONFLICT, MISSING, EXTRA], cov), "1")
         self.assertIn("Result:   not ready · 1 conflict(s), 1 missing, 1 extra, 0 question(s)", out)
         self.assertIn("Coverage: 1 covered, 1 partly, 1 missing", out)
-        text = (self.feature / "check.md").read_text()
+        text = (self.feature / "work" / "check.md").read_text()
         meta, body = parse_front_matter(text)
         self.assertEqual((meta["result"], meta["conflicts"]), ("not ready", 1))
         self.assertIn("**Result: not ready.** Fix 1 conflict and 1 important gap before cutting tasks.", body)
-        self.assertIn("### F1 · high · PAY-121.AC1 vs refund-design.md §4.1 (line 7)", body)
+        self.assertIn("### F1 · high · PAY-121.AC1 vs design.md §4.1 (line 7)", body)
         self.assertIn("**Requirement** (PAY-121.AC1):\n\n> Refunds are allowed within 30 days.", body)
-        self.assertIn("**Design** (refund-design.md §4.1 (line 7)):\n\n> Reject refund requests older than 14 days.", body)
+        self.assertIn("**Design** (design.md §4.1 (line 7)):\n\n> Reject refund requests older than 14 days.", body)
         self.assertIn("- **Ask:** BA", body)
         self.assertLess(body.index("## Conflicts"), body.index("## Missing in the design"))
         self.assertLess(body.index("## Missing in the design"), body.index("## Extra in the design"))
@@ -137,12 +137,12 @@ class WriteTest(Base):
 
         # the design was fixed for the window, a question came up
         question = {"kind": "question", "severity": "medium", "req": "PAY-121.AC2", "req_quote": "Minimum 0.01.",
-                    "design": "refund-design.md §4.2 (line 9)", "design_quote": "Amounts are decimals.",
+                    "design": "design.md §4.2 (line 9)", "design_quote": "Amounts are decimals.",
                     "problem": "Is 0.01 in the account currency?", "ask": "BA"}
         out = self.cli("--write", self.findings([MISSING, question]), "1")
         self.assertIn("Since:    2 fixed, 1 new since the last check", out)
-        body = (self.feature / "check.md").read_text()
-        self.assertIn("## Fixed since the last check\n\n- conflict PAY-121.AC1 vs refund-design.md", body)
+        body = (self.feature / "work" / "check.md").read_text()
+        self.assertIn("## Fixed since the last check\n\n- conflict PAY-121.AC1 vs design.md", body)
         self.assertIn("(new)", body)
         self.assertIn("_Open since ", body)
         self.assertIn("Fix 1 important gap", body)
@@ -150,7 +150,7 @@ class WriteTest(Base):
     def test_ready_when_only_small_points(self):
         low = dict(MISSING, severity="low")
         self.cli("--write", self.findings([low, EXTRA]), "1")
-        body = (self.feature / "check.md").read_text()
+        body = (self.feature / "work" / "check.md").read_text()
         self.assertIn("**Result: ready.** No conflicts and nothing important missing. 2 smaller points below.", body)
 
     def test_bad_findings(self):
@@ -160,43 +160,43 @@ class WriteTest(Base):
         for needle in ("'PAY-999' is not a known id", "kind must be one of", "'problem' is empty",
                        "an extra finding needs 'design'", "a missing finding needs 'req'", "status must be one of"):
             self.assertIn(needle, out)
-        self.assertFalse((self.feature / "check.md").exists())
+        self.assertFalse((self.feature / "work" / "check.md").exists())
 
     def test_simple_english_in_the_words_you_wrote(self):
         dash = dict(MISSING, problem="Nothing lets an admin cancel \u2014 at all.")
         out = self.cli("--write", self.findings([dash]), "1", code=2)
         self.assertIn("finding 1: 'problem' has a long dash. Use a comma, a full stop or a colon.", out)
-        self.assertFalse((self.feature / "check.md").exists())
+        self.assertFalse((self.feature / "work" / "check.md").exists())
         # a quote is someone else's words: a dash in it is kept and never blocks. Hard words only warn.
         wordy = dict(CONFLICT, req_quote="Refunds are allowed within 14\u201330 days.",
                      fix="Utilize 30 days in the design.")
         out = self.cli("--write", self.findings([wordy]), "1")
         self.assertIn("Warning:  finding 1, fix: \"utilize\": use \"use\"", out)
-        self.assertIn("> Refunds are allowed within 14\u201330 days.", (self.feature / "check.md").read_text())
+        self.assertIn("> Refunds are allowed within 14\u201330 days.", (self.feature / "work" / "check.md").read_text())
 
 
 class AnyFilesTest(Base):
     def test_any_files_without_a_feature(self):
-        brief = self.root / "brief.md"
-        brief.write_text("# Brief\n\nUsers can export a CSV.\n")
+        req = self.root / "notes.md"
+        req.write_text("# Notes\n\nUsers can export a CSV.\n")
         design = self.root / "spec.yaml"
         design.write_text("paths:\n  /export:\n    get: {}\n")
-        data = json.loads(self.cli("--prepare", "--req", str(brief), "--design", str(design), "--json"))
+        data = json.loads(self.cli("--prepare", "--req", str(req), "--design", str(design), "--json"))
         self.assertIsNone(data["feature"])
         self.assertEqual(data["requirements"], [])
-        self.assertEqual(Path(data["requirement_files"][0]["file"]).name, "brief.md")
+        self.assertEqual(Path(data["requirement_files"][0]["file"]).name, "notes.md")
         f = self.findings([{"kind": "question", "severity": "low", "req": "R1", "req_quote": "Users can export a CSV.",
                             "design": "spec.yaml (line 2)", "problem": "Which columns go in the CSV?", "ask": "BA"}],
                           [{"req": "R1", "status": "partly", "design": "spec.yaml /export"}],
-                          extra=[{"id": "R1", "text": "Users can export a CSV.", "source": "brief.md:3"}])
-        printed = self.cli("--write", f, "--req", str(brief), "--design", str(design))
+                          extra=[{"id": "R1", "text": "Users can export a CSV.", "source": "notes.md:3"}])
+        printed = self.cli("--write", f, "--req", str(req), "--design", str(design))
         self.assertIn("# Check · design vs requirements", printed)
         self.assertIn("## Summary\n\n- **What:** where the design and the requirements do not agree.", printed)
         out = self.root / "report.md"
-        self.cli("--write", f, "--req", str(brief), "--design", str(design), "--out", str(out))
+        self.cli("--write", f, "--req", str(req), "--design", str(design), "--out", str(out))
         self.assertIn("**Result: ready.**", out.read_text())
         self.assertIn("'R9' is not a known id", self.cli("--write", self.findings([dict(MISSING, req="R9")], extra=[{"id": "R1"}]),
-                                                         "--req", str(brief), "--design", str(design), code=2))
+                                                         "--req", str(req), "--design", str(design), code=2))
 
 
 class SplitTest(unittest.TestCase):

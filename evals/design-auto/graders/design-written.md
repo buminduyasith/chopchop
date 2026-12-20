@@ -1,4 +1,4 @@
 ---
 type: file_exists
-path: "_chopchop/*/design/design.md"
+path: "_chopchop/features/*/design.md"
 ---

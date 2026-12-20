@@ -106,7 +106,7 @@ class Server(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.ws = sample(cls.tmp.name)
-        cls.feature = sorted(p for p in cls.ws.iterdir() if p.is_dir() and p.name[:3].isdigit())[0]
+        cls.feature = sorted((cls.ws / "features").iterdir())[0]
         work = cls.feature / "work"
         (work / "comments").mkdir(parents=True, exist_ok=True)
         (work / "comments" / "triage.json").write_text('{"items": {', encoding="utf-8")  # half written
@@ -152,7 +152,7 @@ class Server(unittest.TestCase):
         self.assertIn("changes", body)   # None until there is a spec
 
     def test_changes_from_the_spec(self):
-        spec = self.feature / "spec"
+        spec = self.feature / "work"   # work/spec.json
         spec.mkdir(exist_ok=True)
         (spec / "spec.json").write_text(json.dumps({"packages": [
             {"id": "P1", "repo": "payments-api", "files": [{"path": "src/a.js", "change": "new", "what": "x"},
@@ -169,7 +169,7 @@ class Server(unittest.TestCase):
             (spec / "spec.json").unlink()
 
     def test_doc_and_refusals(self):
-        status, body = self.get("/api/doc/%d?path=requirements/requirement.md" % self.number)
+        status, body = self.get("/api/doc/%d?path=requirement.md" % self.number)
         self.assertEqual(status, 200, body)
         self.assertIn("html", body)
         self.assertGreaterEqual(self.get("/api/doc/%d?path=../chopchop.yaml" % self.number)[0], 400)
@@ -209,7 +209,7 @@ class Server(unittest.TestCase):
         t = threading.Thread(target=listen, daemon=True)
         t.start()
         time.sleep(0.8)
-        (self.feature / "requirements" / "note.md").write_text("## Summary\n\n- touched %s\n" % time.time(), encoding="utf-8")
+        (self.feature / "note.md").write_text("## Summary\n\n- touched %s\n" % time.time(), encoding="utf-8")
         t.join(8)
         self.assertEqual(got, ["event: changed"])
 

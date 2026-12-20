@@ -268,8 +268,10 @@ note for every later run.
 /chopchop:update
 ```
 
-Then run `/reload-plugins`. It installs releases only, never unreleased work. Folders and config
-made by older versions keep working.
+Then run `/reload-plugins`. It installs releases only, never unreleased work. chopchop reads only
+the current folders (`_chopchop/features/`) and config. An old workspace (feature folders right in
+`_chopchop/`, or `team:` at the top of `chopchop.yaml`) is not read: say "set up chopchop" and the
+init skill writes a new config.
 
 ## Work on chopchop
 

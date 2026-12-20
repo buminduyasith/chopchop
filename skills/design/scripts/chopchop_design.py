@@ -16,15 +16,15 @@ Usage
 
 REF is a feature (number, epic key or part of the name). With one feature it can be left out.
 
-Files, in the feature folder (v2 place first, then the older v1 place; layout.py knows both):
-  design.md (design/design.md)       for leads: 12 fixed sections (chopchop writes it, the script fills 4 blocks)
-  work/design/options.md (design/)   the choices (the script writes it from work/options.json)
+Files, in the feature folder (layout.py knows every path):
+  design.md                          for leads: 12 fixed sections (chopchop writes it, the script fills 4 blocks)
+  work/design/options.md             the choices (the script writes it from work/options.json)
   work/design/architecture.json      the high-level design (written with the diagram skill)
   work/design/flow.json              the main flow, with failure answers (written with the diagram skill)
   work/options.json                  the choices as data (the architect helper writes it)
   work/answers.json                  the questions asked and the answers
-  scope.md (requirements/brief.md)   what to build, approved by a person (from triage, when there is one)
-  work/triage.md (requirements/grooming.md)   the questions already asked, and their answers
+  scope.md                           what to build, approved by a person (from triage, when there is one)
+  work/triage.md                     the questions already asked, and their answers
 
 Everything is Markdown. The dashboard skill shows it: --open starts it.
 
@@ -72,7 +72,7 @@ class Inputs(Exception):
 
 
 class Paths:
-    """The design's files, from the feature's layout (v1 or v2). The names stay, so the JSON keys stay."""
+    """The design's files, from the feature's layout."""
 
     def __init__(self, feature):
         self.feature = feature
@@ -89,11 +89,11 @@ class Paths:
         self.reports = fl.work / "reports"
         self.build = fl.work / "build.json"
         self.approved = fl.work / "approved"
-        self.brief = fl.scope
-        self.grooming = fl.triage_notes
+        self.scope = fl.scope
+        self.triage_notes = fl.triage_notes
 
     def rel(self, path):
-        """A path inside the feature folder, as the folder sees it: design.md or design/design.md."""
+        """A path inside the feature folder, as the folder sees it, like design.md or work/design/flow.json."""
         return Path(path).relative_to(self.layout.folder).as_posix()
 
     def as_dict(self):
@@ -154,7 +154,7 @@ def prepare(ws, cfg, ref):
     meta, _ = read_design(paths)
     opts = load_json(paths.options, "work/options.json")
     team = layout.workspace(ws).team_decisions
-    bmeta = features.read_front_matter(paths.brief)
+    smeta = features.read_front_matter(paths.scope)
     size = stage.triage_size(feature)
     return {
         "feature": feature.as_dict(),
@@ -162,10 +162,10 @@ def prepare(ws, cfg, ref):
         "workspace": str(ws),
         "requirements": {"file": str(feature.file) if feature.file.is_file() else None, "stories": stories,
                          "items": [{"id": r["id"], "kind": r["kind"], "text": r["text"][:300]} for r in items]},
-        "brief": {"file": str(paths.brief), "exists": paths.brief.is_file(), "status": bmeta.get("status"),
-                  "approved_by": bmeta.get("approved_by"),
-                  "changed_since_approval": bool(bmeta.get("changed_since_approval"))},
-        "grooming": {"file": str(paths.grooming), "exists": paths.grooming.is_file()},
+        "scope": {"file": str(paths.scope), "exists": paths.scope.is_file(), "status": smeta.get("status"),
+                  "approved_by": smeta.get("approved_by"),
+                  "changed_since_approval": bool(smeta.get("changed_since_approval"))},
+        "triage_notes": {"file": str(paths.triage_notes), "exists": paths.triage_notes.is_file()},
         "repos": {k: str(v) for k, v in repos.items()},
         "helpers": dict(s, ask=not s["set"],
                         calls={r: helpers.for_role(s, r) for r in helpers.ROLES}),
@@ -193,7 +193,7 @@ def print_prepare(d):
         print("Team:     %s (%d team rule(s) and the policy documents). Give it to every helper: no decision "
               "breaks a must rule." % (tr["file"], tr.get("count") or 0))
     req = d["requirements"]
-    b = d["brief"]
+    b = d["scope"]
     if req["stories"]:
         print("Stories:  %s" % ", ".join(req["stories"]))
     elif b["exists"]:  # an idea that went through triage: the scope says what to build
@@ -205,9 +205,9 @@ def print_prepare(d):
         state = "approved by %s" % b["approved_by"] if b["approved_by"] else (b["status"] or "draft") + ", not approved yet"
         if b["approved_by"] and b["changed_since_approval"]:
             state += ", changed since"
-        print("Brief:    %s (%s). Read it first: it wins on what to build." % (b["file"], state))
-    if d["grooming"]["exists"]:
-        print("Grooming: %s. Its answers are decisions already made: do not ask them again." % d["grooming"]["file"])
+        print("Scope:    %s (%s). Read it first: it wins on what to build." % (b["file"], state))
+    if d["triage_notes"]["exists"]:
+        print("Triage:   %s. Its answers are decisions already made: do not ask them again." % d["triage_notes"]["file"])
     h = d["helpers"]
     print("Helpers:  %s" % ("not set yet: ask the 3 helper questions once" if h["ask"] else
                             "max %d, model %s, effort %s" % (h["max"], h["model"], h["effort"])))
@@ -628,14 +628,12 @@ def main(argv=None):
             s = helpers.settings(cfg)
             try:
                 path = helpers.write_block(str(cfg.path), args.max if args.max is not None else s["max"],
-                                           args.model or s["model"], args.effort or s["effort"], s["roles"],
-                                           shape=cfg.shape)
+                                           args.model or s["model"], args.effort or s["effort"], s["roles"])
             except ValueError as e:
                 raise UsageError(str(e))
-            backup = path + ".bak" if cfg.shape == "old" else None
-            out = {"config": path, "backup": backup}
+            out = {"config": path}
             if not args.json:
-                print("Saved:    helper settings in %s%s" % (path, " (old file kept as %s)" % backup if backup else ""))
+                print("Saved:    helper settings in %s" % path)
                 return 0
         elif args.scaffold:
             out = scaffold(ws, args.ref, args.size, args.title)

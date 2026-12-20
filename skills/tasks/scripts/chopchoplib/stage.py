@@ -1,10 +1,6 @@
 """Where a feature stands, read from its files. This module keeps no state of its own.
 
-A v1 feature (made by an older chopchop) moves through:
-
-  groom -> brief -> design -> spec -> tasks -> build -> prs -> done
-
-A v2 feature moves along the factory line (docs/factory/PLAN.md):
+A feature moves along the factory line (docs/factory/PLAN.md):
 
   intake -> triage -> design -> spec -> build -> proof -> land -> done
               scope gate   design gate  spec gate
@@ -16,7 +12,7 @@ same question: which step is the feature on, who is it waiting for, and what is 
 Stations built by other streams plug in through their data files (docs/factory/CONTRACTS.md 6.3):
 proof_view() reads work/proof-data.json, land_view() reads work/land.json, lessons_view() reads
 lessons/inbox/. A station is on when its code is installed (STATION_FILES). While it is off,
-the feature moves as before.
+the feature skips it.
 """
 
 import json
@@ -29,12 +25,11 @@ from . import reviewed as reviewed_lib
 from . import tasks as tasklib
 from .features import read_front_matter
 
-STAGES = ["groom", "brief", "design", "spec", "tasks", "build", "prs", "done"]
-STAGES_V2 = ["intake", "triage", "design", "spec", "build", "proof", "land", "done"]
-LABELS = {"groom": "Groom", "brief": "Brief", "design": "Design", "spec": "Spec", "tasks": "Tasks",
-          "build": "Build", "prs": "Review", "done": "Done", "intake": "Intake", "triage": "Triage",
-          "scope": "Scope", "proof": "Proof", "land": "Land", "dropped": "Dropped", "lessons": "Lessons"}
-GATES = {"brief": "you", "design": "lead", "spec": "you"}  # the defaults; the config decides (gate_owners)
+STAGES = ["intake", "triage", "design", "spec", "build", "proof", "land", "done"]
+LABELS = {"intake": "Intake", "triage": "Triage", "design": "Design", "spec": "Spec", "build": "Build",
+          "proof": "Proof", "land": "Land", "done": "Done", "scope": "Scope", "dropped": "Dropped",
+          "lessons": "Lessons"}
+GATES = {"scope": "you", "design": "lead", "spec": "you"}  # the defaults; the config decides (gate_owners)
 WHO = {"you": "you", "lead": "the lead", "ba": "the BA", "reviewers": "the reviewers", "chopchop": "chopchop",
        "agent": "an agent"}
 VERDICTS = ["real", "false-positive", "negotiable", "question", "praise", "outdated"]
@@ -46,7 +41,7 @@ STATION_FILES = {"proof": Path(__file__).resolve().parent / "proof.py",
                  "land": _SKILLS / "land" / "SKILL.md",
                  "lessons": _SKILLS / "lessons" / "SKILL.md"}
 # The skill each gate's document belongs to (the agent review and the changes go there).
-GATE_SKILL = {"brief": "groom", "scope": "groom", "design": "design", "spec": "spec"}
+GATE_SKILL = {"scope": "groom", "design": "design", "spec": "spec"}
 
 
 def station_on(name):
@@ -54,13 +49,12 @@ def station_on(name):
 
 
 def paths(feature):
-    """The feature's files by name, for either layout. "brief" and "scope" are the same file."""
+    """The feature's files by name."""
     fl = layout.feature(feature)
     return {
         "requirement": fl.requirement,
-        "grooming": fl.triage_notes,
+        "triage_notes": fl.triage_notes,
         "triage": fl.triage_json,
-        "brief": fl.scope,
         "scope": fl.scope,
         "design": fl.design,
         "options": fl.options,
@@ -69,7 +63,6 @@ def paths(feature):
         "tasks": fl.tasks_dir,
         "auto": fl.auto,
         "comments": fl.comments_dir,
-        "check": fl.proof,
         "proof": fl.proof,
         "proof_data": fl.proof_data,
         "land": fl.land,
@@ -93,7 +86,7 @@ def _text(path):
 
 
 def approved(meta):
-    """True when a design.md, spec.md or brief.md front matter says a person approved it and it has not changed since."""
+    """True when a scope.md, design.md or spec.md front matter says a person approved it and it has not changed since."""
     if not meta:
         return False
     status = str(meta.get("status") or "")
@@ -176,7 +169,7 @@ def auto_view(auto):
 
 
 def title_of(feature, metas):
-    for key in ("brief", "design", "spec"):
+    for key in ("scope", "design", "spec"):
         if metas.get(key) and metas[key].get("title"):
             return str(metas[key]["title"])
     return str(feature.meta.get("title") or feature.slug.replace("-", " "))
@@ -184,7 +177,7 @@ def title_of(feature, metas):
 
 def summary_of(f):
     """A few plain lines for the feature card: the newest document that has a Summary wins."""
-    for key in ("brief", "design", "spec"):
+    for key in ("scope", "design", "spec"):
         text = _text(f[key])
         points = plain.summary_points(text, 3) if text else []
         if points:
@@ -269,16 +262,13 @@ def load_config(fl):
 
 
 def gate_owners(fl, cfg=None, size=None):
-    """{gate: owner} with the gate names of this layout: you, lead, agent or none."""
-    fl = layout.feature(fl)
+    """{gate: owner}: you, lead, agent or none."""
     if cfg is not None:
-        owners = cfg.gates("factory", size)
-    else:
-        owners = {"scope": GATES["brief"], "design": GATES["design"], "spec": GATES["spec"]}
-        if size == "small" and owners["design"] == "lead":
-            owners["design"] = "you"
-    names = dict(zip(("scope", "design", "spec"), fl.gates))
-    return {names[k]: v for k, v in owners.items()}
+        return cfg.gates("factory", size)
+    owners = dict(GATES)
+    if size == "small" and owners["design"] == "lead":
+        owners["design"] = "you"
+    return owners
 
 
 def passed(meta, path, owner, exists, agent_mark=True):
@@ -293,7 +283,7 @@ def passed(meta, path, owner, exists, agent_mark=True):
 
 
 def feature_size(fl, metas, triage):
-    for value in ((triage or {}).get("size"), (metas.get("brief") or {}).get("size"),
+    for value in ((triage or {}).get("size"), (metas.get("scope") or {}).get("size"),
                   (metas.get("design") or {}).get("size")):
         if str(value or "").lower() in ("small", "medium", "large"):
             return str(value).lower()
@@ -343,12 +333,12 @@ SHORT_FORM = {"design": "a short design, under about 80 lines: the Summary, the 
 
 
 def triage_size(feature):
-    """small, medium, large or None: the size triage gave the feature (v2 triage.json), else the scope's
-    (or brief's) front matter. Small work gets the short form of the design and the spec."""
+    """small, medium, large or None: the size triage gave the feature (triage.json), else the scope's
+    front matter. Small work gets the short form of the design and the spec."""
     fl = layout.feature(feature)
-    triage = _json(fl.triage_json) if fl.is_v2 else None
+    triage = _json(fl.triage_json)
     scope = read_front_matter(fl.scope) if fl.scope.is_file() else None
-    return feature_size(fl, {"brief": scope}, triage if isinstance(triage, dict) else None)
+    return feature_size(fl, {"scope": scope}, triage if isinstance(triage, dict) else None)
 
 
 # --------------------------------------------------------------------------- the stage
@@ -360,26 +350,21 @@ def read(feature, cfg=None, _ignore_drop=False):
     cfg is the workspace's Config. Left out, it is loaded from the feature's workspace.
     A dropped feature has stage "dropped", and `reached`: the station it was on when it was dropped."""
     fl = layout.feature(feature)
-    v2 = fl.is_v2
     if cfg is None:
         cfg = load_config(fl)
     f = paths(feature)
     exists = {k: (v.is_dir() if k in ("tasks", "comments") else v.is_file()) for k, v in f.items()}
-    metas = {k: (read_front_matter(f[k]) if exists[k] else None) for k in ("grooming", "brief", "design", "spec")}
-    triage = _json(f["triage"]) if v2 and exists["triage"] else None
+    metas = {k: (read_front_matter(f[k]) if exists[k] else None) for k in ("triage_notes", "scope", "design", "spec")}
+    triage = _json(f["triage"]) if exists["triage"] else None
     triage = triage if isinstance(triage, dict) else None
     found = tasklib.load_tasks(f["tasks"]) if exists["tasks"] else []
     counts = {s: sum(1 for t in found if t.get("status") == s) for s in tasklib.STATUSES}
     auto = auto_view(_json(f["auto"])) if exists["auto"] else None
     com = comments_view(f["comments"])
-    groom, brief, design, spec = metas["grooming"], metas["brief"], metas["design"], metas["spec"]
+    notes, scope, design, spec = metas["triage_notes"], metas["scope"], metas["design"], metas["spec"]
     size = feature_size(fl, metas, triage)
     owners = gate_owners(fl, cfg, size)
-    scope_gate = fl.scope_gate
 
-    # A v1 feature made before grooming existed has a design but no brief: do not send it back.
-    legacy = not v2 and not exists["grooming"] and not exists["brief"] and \
-        (exists["design"] or exists["spec_json"] or bool(found))
     committed = set()
     if auto:
         committed = {tid for tid, st in auto["task_state"].items() if st == "committed"}
@@ -403,42 +388,36 @@ def read(feature, cfg=None, _ignore_drop=False):
         return at(s, owner, sentence, None, None, "approve the %s" % doc_word)
 
     dropped = _json(f["dropped"]) if exists["dropped"] and not _ignore_drop else None
-    first = "intake" if v2 else "groom"
-    scope_stage = "triage" if v2 else "brief"
-    tasks_stage = "build" if v2 else "tasks"
-    prs_stage = "land" if v2 else "prs"
 
     if dropped is not None:
         why = (dropped or {}).get("why") if isinstance(dropped, dict) else None
         stage, who, text, nxt = "dropped", None, "Dropped%s. The branches and PRs are kept." % (
             ": %s" % why if why else ""), None
-    elif not legacy and not exists["brief"]:
-        g = groom or {}
+    elif not exists["scope"]:
+        n = notes or {}
         t_open = (triage or {}).get("open") if isinstance((triage or {}).get("open"), dict) else {}
-        open_dev = int(t_open.get("dev") or g.get("open_dev") or 0)
-        open_ba = int(t_open.get("ba") or g.get("open_ba") or 0)
-        checked = exists["grooming"] or triage is not None
+        open_dev = int(t_open.get("dev") or n.get("open_dev") or 0)
+        open_ba = int(t_open.get("ba") or n.get("open_ba") or 0)
+        checked = exists["triage_notes"] or triage is not None
         if not exists["requirement"] and not checked:
-            stage, who, text, nxt = at(first, "chopchop", "Nothing is written yet. %s starts it."
-                                       % ("Intake" if v2 else "Grooming"), "groom")
+            stage, who, text, nxt = at("intake", "chopchop", "Nothing is written yet. Intake starts it.", "groom")
         elif not checked:
-            stage, who, text, nxt = at(scope_stage if v2 else "groom", "chopchop",
-                                       "The stories are in. Next: check them against the code.", "groom")
+            stage, who, text, nxt = at("triage", "chopchop", "The stories are in. Next: check them against the code.",
+                                       "groom")
         elif open_dev:
-            stage, who, text, nxt = at(scope_stage if v2 else "groom", "you",
-                                       "%d question(s) wait for your answer." % open_dev, "groom")
+            stage, who, text, nxt = at("triage", "you", "%d question(s) wait for your answer." % open_dev, "groom")
         elif open_ba:
-            stage, who, text, nxt = at(scope_stage if v2 else "groom", "ba", "%d question(s) wait for the BA. Paste "
-                                       "the answers when you have them." % open_ba, "groom")
+            stage, who, text, nxt = at("triage", "ba", "%d question(s) wait for the BA. Paste the answers when you "
+                                       "have them." % open_ba, "groom")
         elif triage is not None and not triage.get("ready"):
-            stage, who, text, nxt = at(scope_stage, "chopchop", "Some stories still clash or are unclear. Next: "
+            stage, who, text, nxt = at("triage", "chopchop", "Some stories still clash or are unclear. Next: "
                                        "settle them.", "groom")
         else:
-            stage, who, text, nxt = at(scope_stage if v2 else "groom", "chopchop",
-                                       "All questions are answered. Next: write the %s." % scope_gate, "groom")
-    elif not legacy and not passed(brief, f["brief"], owners[scope_gate], exists["brief"], agent_mark=False):
-        stage, who, text, nxt = waiting_gate(scope_stage, scope_gate, scope_gate)
-        gate = scope_gate
+            stage, who, text, nxt = at("triage", "chopchop", "All questions are answered. Next: write the scope.",
+                                       "groom")
+    elif not passed(scope, f["scope"], owners["scope"], exists["scope"], agent_mark=False):
+        stage, who, text, nxt = waiting_gate("triage", "scope", "scope")
+        gate = "scope"
     elif not exists["design"]:
         stage, who, text, nxt = at("design", "chopchop", "Next: write the design.", "design")
     elif str((design or {}).get("status") or "") == "changes-needed":
@@ -454,8 +433,8 @@ def read(feature, cfg=None, _ignore_drop=False):
         stage, who, text, nxt = waiting_gate("spec", "spec", "spec")
         gate = "spec"
     elif not found:
-        stage, who, text, nxt = at(tasks_stage, "chopchop", "Next: cut the spec into tasks.", "tasks")
-    elif found and counts["done"] == len(found) and not (v2 and station_on("land")):
+        stage, who, text, nxt = at("build", "chopchop", "Next: cut the spec into tasks.", "tasks")
+    elif found and counts["done"] == len(found) and not station_on("land"):
         stage, who, text, nxt = at("done", None, "Every task is done.")
     elif open_tasks:
         stopped = (auto or {}).get("stopped") or []
@@ -469,14 +448,14 @@ def read(feature, cfg=None, _ignore_drop=False):
             stage, who, text, nxt = at("build", "chopchop", "%d task(s) left to build." % left, "auto",
                                        "--resume" if auto and not auto.get("finished") else num)
     else:
-        pv = proof_view(fl, cfg) if v2 and station_on("proof") else None
+        pv = proof_view(fl, cfg) if station_on("proof") else None
         spec_match = cfg.proof()["spec_match"] if cfg is not None else True
-        lv = land_view(fl) if v2 and station_on("land") else None
-        if v2 and station_on("proof") and spec_match and (pv is None or pv["state"] != "done"):
+        lv = land_view(fl) if station_on("land") else None
+        if station_on("proof") and spec_match and (pv is None or pv["state"] != "done"):
             sentence = {"back": "Missing spec items went back to the build.", "running": "The proof is running."}.get(
                 (pv or {}).get("state"), "Everything is built. Next: prove it matches the spec.")
             stage, who, text, nxt = at("proof", "chopchop", sentence, "check", num + " --proof")
-        elif v2 and station_on("land"):
+        elif station_on("land"):
             if lv is None:
                 stage, who, text, nxt = at("land", "chopchop", "Next: open the PRs and stay with them.", "land")
             elif lv["state"] == "merged":
@@ -491,26 +470,26 @@ def read(feature, cfg=None, _ignore_drop=False):
                 not any(t.get("pr") for t in found)
             pushed_all = bool(auto) and bool(auto["repos"]) and all(r in auto["pushed"] for r in auto["repos"])
             if no_pr and pushed_all:
-                stage, who, text, nxt = at(prs_stage, "you", "Everything is built and pushed. Open the PR for %s, "
+                stage, who, text, nxt = at("land", "you", "Everything is built and pushed. Open the PR for %s, "
                                            "then give chopchop the link." % ", ".join(auto["repos"]), "auto", "--status")
             elif no_pr:
-                stage, who, text, nxt = at(prs_stage, "chopchop", "Everything is built. Next: push and open the PRs.",
+                stage, who, text, nxt = at("land", "chopchop", "Everything is built. Next: push and open the PRs.",
                                            "auto", "--resume")
             elif com["new"]:
-                stage, who, text, nxt = at(prs_stage, "chopchop", "%d new review comment(s) to explain." % com["new"],
+                stage, who, text, nxt = at("land", "chopchop", "%d new review comment(s) to explain." % com["new"],
                                            "comments")
             elif com["undecided"]:
-                stage, who, text, nxt = at(prs_stage, "you", "%d review comment(s) need your call: fix, reply or skip."
+                stage, who, text, nxt = at("land", "you", "%d review comment(s) need your call: fix, reply or skip."
                                            % com["undecided"], "comments")
             elif com["to_fix"]:
-                stage, who, text, nxt = at(prs_stage, "chopchop", "%d review comment(s) to fix." % com["to_fix"],
+                stage, who, text, nxt = at("land", "chopchop", "%d review comment(s) to fix." % com["to_fix"],
                                            "comments", num + " --fix")
             else:
-                stage, who, text, nxt = at(prs_stage, "reviewers", "The PRs wait for review and merge.", "comments")
+                stage, who, text, nxt = at("land", "reviewers", "The PRs wait for review and merge.", "comments")
 
     lessons = None
     mode = cfg.lessons() if cfg is not None else "ask"
-    if v2 and stage == "done" and station_on("lessons") and mode != "off":
+    if stage == "done" and station_on("lessons") and mode != "off":
         lessons = lessons_view(fl.workspace, fl, cfg)
         if lessons["candidate"]:  # the retro has not sorted them yet: that is chopchop's work
             who, text = "chopchop", "%d lesson candidate(s). Next: the retro sorts them." % lessons["candidate"]
@@ -518,16 +497,16 @@ def read(feature, cfg=None, _ignore_drop=False):
         elif lessons["proposed"] and mode == "ask":
             who, text = "you", "%d lesson(s) wait for your yes or no." % lessons["proposed"]
             nxt = {"skill": "lessons", "args": num, "say": None}
-    if v2 and stage == "done" and not nxt and map_is_older_than_merge(fl):
+    if stage == "done" and not nxt and map_is_older_than_merge(fl):
         who, text = "chopchop", "The PRs are merged. Next: refresh the system map with what changed."
         nxt = {"skill": "learn", "args": "", "say": None}
 
-    order = STAGES_V2 if v2 else STAGES
+    order = STAGES
     steps = []
     reached = read(feature, cfg, _ignore_drop=True)["stage"] if stage == "dropped" else None
     i = order.index(stage) if stage in order else order.index(reached) if reached in order else len(order)
     for n, s in enumerate(order):
-        if (legacy and s in ("groom", "brief")) or (s == "proof" and not station_on("proof")):
+        if s == "proof" and not station_on("proof"):
             state = "skipped"
         elif stage == "dropped":
             state = "done" if n < i else "skipped"
@@ -541,16 +520,16 @@ def read(feature, cfg=None, _ignore_drop=False):
 
     return {
         "number": feature.number, "folder": feature.name, "path": str(feature.path), "epic": feature.epic,
-        "layout": fl.version, "stages": list(order),
-        "title": title_of(feature, metas), "mode": (groom or triage or {}).get("mode") or (
+        "stages": list(order),
+        "title": title_of(feature, metas), "mode": (notes or triage or {}).get("mode") or (
             "locked" if feature.epic and not str(feature.epic).upper().startswith("IDEA") else "open"),
         "stage": stage, "label": LABELS[stage], "steps": steps, "gate": gate, "gates": owners, "size": size,
         "waiting_on": who, "waiting_who": WHO.get(who) if who else None, "waiting": text, "next": nxt,
         "summary": summary_of(f),
         "docs": {k: str(v) for k, v in f.items() if exists.get(k) and k not in
                  ("tasks", "comments", "auto", "triage", "proof_data", "land_json", "dropped")},
-        "status": {"brief": (brief or {}).get("status"), "design": (design or {}).get("status"),
-                   "spec": (spec or {}).get("status"), "brief_ok": approved(brief), "design_ok": approved(design),
+        "status": {"scope": (scope or {}).get("status"), "design": (design or {}).get("status"),
+                   "spec": (spec or {}).get("status"), "scope_ok": approved(scope), "design_ok": approved(design),
                    "spec_ok": approved(spec), "design_reviewed": reviewed(design, f["design"]),
                    "spec_reviewed": reviewed(spec, f["spec"]),
                    "reviewed_by": (spec or {}).get("reviewed_by") or (design or {}).get("reviewed_by")},
@@ -560,7 +539,7 @@ def read(feature, cfg=None, _ignore_drop=False):
         "reached": reached,
         "auto": auto, "comments": {k: v for k, v in com.items() if k != "prs"}, "prs": com["prs"],
         "triage": {k: triage.get(k) for k in ("size", "has_states", "ready", "open")} if triage else None,
-        "proof": proof_view(fl, cfg) if v2 else None, "land": land_view(fl) if v2 else None, "lessons": lessons,
+        "proof": proof_view(fl, cfg), "land": land_view(fl), "lessons": lessons,
         "dropped": dropped if isinstance(dropped, dict) else None,
     }
 
